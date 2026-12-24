@@ -1,0 +1,116 @@
+// src/sedim/testing.ts
+// Starts your real app on a free port and signs people up, for your own tests. The recipe is in auth/AGENTS.md.
+// Every start gets a new, empty database.
+
+import { execSync, spawn } from 'node:child_process'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { createServer } from 'node:net'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+
+const AUTH = '/auth'
+const START = 'npm start'
+
+export interface Answer {
+  status: number
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- tests read answers of every shape
+  body: any
+}
+
+/** One browser: keeps its cookies and sends the CSRF token. */
+export class Person {
+  private cookies = new Map<string, string>()
+  private csrf = ''
+
+  constructor(private base: string) {}
+
+  async request(method: string, url: string, body?: unknown): Promise<Answer> {
+    if (url.startsWith(AUTH) && method !== 'GET' && !this.csrf) this.csrf = (await this.get(`${AUTH}/csrf-token`)).body.token
+    const res = await fetch(this.base + url, {
+      method,
+      redirect: 'manual',
+      headers: {
+        cookie: [...this.cookies].map(([name, value]) => `${name}=${value}`).join('; '),
+        'content-type': 'application/json',
+        'x-csrf-token': this.csrf,
+      },
+      ...(method !== 'GET' && { body: JSON.stringify(body ?? {}) }),
+    })
+    for (const cookie of res.headers.getSetCookie()) {
+      const [, name, value] = /^([^=]+)=([^;]*)/.exec(cookie) ?? []
+      if (name) this.cookies.set(name, value ?? '')
+    }
+    const text = await res.text()
+    try {
+      return { status: res.status, body: JSON.parse(text) }
+    } catch {
+      return { status: res.status, body: text }
+    }
+  }
+
+  get = (url: string) => this.request('GET', url)
+  post = (url: string, body?: unknown) => this.request('POST', url, body)
+  patch = (url: string, body?: unknown) => this.request('PATCH', url, body)
+  delete = (url: string) => this.request('DELETE', url)
+}
+
+const freePort = () =>
+  new Promise<number>(resolve => {
+    const server = createServer().listen(0, () => {
+      const address = server.address()
+      server.close(() => resolve(typeof address === 'object' && address ? address.port : 0))
+    })
+  })
+
+/** `command` starts the app, which has to listen on PORT. */
+export async function startApp({ env = {}, command = START }: { env?: Record<string, string>; command?: string } = {}) {
+  const port = await freePort()
+  const base = `http://localhost:${port}`
+  const dir = mkdtempSync(path.join(tmpdir(), 'app-test-'))
+  const all: NodeJS.ProcessEnv = {
+    ...process.env,
+    AUTH_SECRET: 'only-for-tests-only-for-tests-only-for-tests',
+    APP_URL: base,
+    DATABASE_URL: `file:${path.join(dir, 'test.db')}`,
+    ...env,
+    PORT: String(port),
+  }
+  execSync('npx drizzle-kit push --force', { env: all, stdio: ['ignore', 'ignore', 'pipe'] })
+
+  const unix = process.platform !== 'win32'
+  const app = spawn(command, { env: all, shell: true, detached: unix, stdio: ['ignore', 'pipe', 'pipe'] })
+  let log = ''
+  for (const stream of [app.stdout, app.stderr]) stream.on('data', data => (log += data))
+  const stop = () => {
+    // the command starts other processes, and all of them have to end
+    try {
+      if (unix) process.kill(-app.pid!, 'SIGKILL')
+      else execSync(`taskkill /pid ${app.pid} /t /f`, { stdio: 'ignore' })
+    } catch {
+      // it has ended already
+    }
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5 })
+  }
+
+  for (let i = 0; !(await fetch(`${base}${AUTH}/csrf-token`).then(r => r.ok, () => false)); i++) {
+    if (i === 150 || app.exitCode !== null) {
+      stop()
+      throw new Error(`The app did not start:\n${log.slice(-2000)}`)
+    }
+    await new Promise(resolve => setTimeout(resolve, 200))
+  }
+
+  return {
+    stop,
+    /** What the app printed so far. */
+    log: () => log,
+    visitor: () => new Person(base),
+    /** Someone who just signed up. `more` goes along with the request, for your rules. */
+    signUp: async (email: string, more: Record<string, unknown> = {}) => {
+      const person = new Person(base)
+      const answer = await person.post(`${AUTH}/signup`, { email, password: 'correct horse battery', ...more })
+      if (answer.status !== 201) throw new Error(`signup: ${answer.status} ${JSON.stringify(answer.body)}\n${log.slice(-1000)}`)
+      return person
+    },
+  }
+}
