@@ -101,7 +101,7 @@ export async function detectDB(projectRoot: string): Promise<Detected<DBType>> {
     if (await exists(filePath)) {
       try {
         const content = await readText(filePath)
-        const match = content.match(/DATABASE_URL=["']?([^\s"']+)/)
+        const match = content.match(/^\s*(?:export\s+)?DATABASE_URL\s*=\s*["']?([^\s"']+)/m)
         if (match?.[1]) {
           const dbType = dbTypeFromURL(match[1])
           if (dbType) {

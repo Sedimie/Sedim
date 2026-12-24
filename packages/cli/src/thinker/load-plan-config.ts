@@ -1,13 +1,15 @@
-import { createWriteStream } from 'node:fs'
+import { createWriteStream, existsSync } from 'node:fs'
 import https from 'node:https'
 import os from 'node:os'
 import path from 'node:path'
 import { pipeline } from 'node:stream'
+import { pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
 import type { DetectedContext, ModuleManifest, PlanConfig } from '../planning/types'
 import { DEFAULT_PACKAGES_URL } from '../shared/constants'
 import { RegistryError } from '../shared/errors.js'
 import { manifestToPlanConfig } from './manifest-to-plan-config.js'
+import { findMonorepoPackagesRoot } from './resolve-template.js'
 
 const streamPipeline = promisify(pipeline)
 
@@ -101,24 +103,12 @@ export async function loadPlanConfig(
 ): Promise<PlanConfig> {
   const fnName = `create${capitalize(moduleName)}PlanConfig`
 
-  // 1a. try SEDIM_LOCAL_PATH override
-  if (process.env['SEDIM_LOCAL_PATH']) {
-    try {
-      const localPlanJs = path.resolve(
-        process.env['SEDIM_LOCAL_PATH'],
-        moduleName,
-        'planConfig/plan-config.js',
-      )
-      const mod = await import(localPlanJs)
-      if (mod && typeof mod[fnName] === 'function') {
-        return (mod[fnName] as (ctx: DetectedContext, features: string[]) => PlanConfig)(
-          ctx,
-          selectedFeatures,
-        )
-      }
-    } catch {
-      // fall through
-    }
+  // 1a. the same local packages folder the templates come from
+  const packagesRoot = findMonorepoPackagesRoot()
+  const localPlan = packagesRoot && path.join(packagesRoot, moduleName, 'planConfig/plan-config.js')
+  if (localPlan && existsSync(localPlan)) {
+    const mod = await import(pathToFileURL(localPlan).href)
+    if (typeof mod[fnName] === 'function') return mod[fnName](ctx, selectedFeatures)
   }
 
   // 1b. try workspace package import — monorepo dev mode

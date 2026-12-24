@@ -1,3 +1,5 @@
+import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
@@ -30,5 +32,15 @@ describe('detectDB', () => {
   it('returns unknown for empty directory', async () => {
     const result = await detectDB(fix('empty'))
     expect(result.value).toBe('unknown')
+  })
+
+  it('skips commented-out DATABASE_URL lines', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sedim-db-'))
+    fs.writeFileSync(
+      path.join(dir, '.env'),
+      '# DATABASE_URL=postgres://old\nexport DATABASE_URL="mysql://new"\n',
+    )
+    expect((await detectDB(dir)).value).toBe('mysql')
+    fs.rmSync(dir, { recursive: true })
   })
 })

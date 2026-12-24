@@ -4568,11 +4568,6 @@ function createAuthPlanConfig(ctx, selectedFeatures) {
   if (orm !== "drizzle" && orm !== "prisma") {
     unsupportedReasons.push(`ORM "${orm}" is not supported yet. Use Drizzle or Prisma.`);
   }
-  if (ctx.frontend && ctx.frontend.framework === "vue") {
-    unsupportedReasons.push(
-      "Vue frontend companions are not yet supported for auth UI components \u2014 coming in v1.2. React frontend companions are supported."
-    );
-  }
   const schemaTables = getRequiredTables(features);
   const templates = [];
   templates.push({

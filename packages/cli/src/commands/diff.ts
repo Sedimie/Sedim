@@ -1,5 +1,5 @@
 import path from 'node:path'
-import { isSedimInitialised } from '../config/index'
+import { applyConfigOverrides, isSedimInitialised, readSedimConfig } from '../config/index'
 import { detect } from '../detector/index'
 import type { DetectedContext, InstallPlan, ModuleManifest } from '../planning/types'
 import { ensureProjectRoot } from '../shared/ensure-project'
@@ -23,7 +23,7 @@ export async function runDiff(moduleName: string): Promise<void> {
   let ctx: DetectedContext
   const spinner = ui.spinDetecting()
   try {
-    ctx = await detect(projectRoot)
+    ctx = applyConfigOverrides(await detect(projectRoot), await readSedimConfig(projectRoot))
     spinner.stop('Stack detected')
   } catch (err) {
     spinner.stop('Detection failed')

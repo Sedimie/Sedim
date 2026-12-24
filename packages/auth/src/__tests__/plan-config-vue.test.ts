@@ -48,7 +48,7 @@ function createFakeContext(overrides: Partial<DetectedContext> = {}): DetectedCo
 }
 
 describe('createAuthPlanConfig with frontend companions', () => {
-  it('reports unsupported reason and skips React UI stamping for Vue frontend companion', () => {
+  it('installs the backend and skips the React UI for a Vue companion', () => {
     const ctx = createFakeContext({
       frontend: {
         name: 'frontend',
@@ -60,12 +60,8 @@ describe('createAuthPlanConfig with frontend companions', () => {
     })
     const planConfig = createAuthPlanConfig(ctx, ['email-password'])
 
-    expect((planConfig as any)._unsupportedReasons).toBeDefined()
-    expect(
-      (planConfig as any)._unsupportedReasons.some((r: string) =>
-        r.includes('Vue frontend companions are not yet supported'),
-      ),
-    ).toBe(true)
+    expect(planConfig).not.toHaveProperty('_unsupportedReasons')
+    expect(planConfig.templates.map(t => t.templateKey)).toContain('auth/adapters/framework/express')
 
     // Verify React UI templates are NOT stamped into Vue frontend dir
     const frontendTemplates = planConfig.templates.filter(t =>
@@ -86,7 +82,7 @@ describe('createAuthPlanConfig with frontend companions', () => {
     })
     const planConfig = createAuthPlanConfig(ctx, ['email-password'])
 
-    expect((planConfig as any)._unsupportedReasons).toBeUndefined()
+    expect(planConfig).not.toHaveProperty('_unsupportedReasons')
 
     const frontendTemplates = planConfig.templates.filter(t =>
       t.outputPath(ctx).includes('/frontend/'),

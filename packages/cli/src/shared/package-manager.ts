@@ -8,7 +8,7 @@ export function detectPackageManager(projectRoot: string): PackageManager {
   const has = (file: string) => fs.existsSync(path.join(projectRoot, file))
 
   if (has('pnpm-lock.yaml')) return 'pnpm'
-  if (has('bun.lockb')) return 'bun'
+  if (has('bun.lock') || has('bun.lockb')) return 'bun'
   if (has('yarn.lock')) return 'yarn'
   return 'npm'
 }
@@ -17,7 +17,7 @@ export async function installDependencies(
   packages: string[],
   projectRoot: string,
   dev = false,
-  timeoutMs = 120_000,
+  timeoutMs = 600_000,
 ): Promise<void> {
   const pm = detectPackageManager(projectRoot)
 

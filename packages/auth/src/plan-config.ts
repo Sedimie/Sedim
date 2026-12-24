@@ -33,11 +33,6 @@ export function createAuthPlanConfig(
   if (orm !== 'drizzle' && orm !== 'prisma') {
     unsupportedReasons.push(`ORM "${orm}" is not supported yet. Use Drizzle or Prisma.`)
   }
-  if (ctx.frontend && ctx.frontend.framework === 'vue') {
-    unsupportedReasons.push(
-      'Vue frontend companions are not yet supported for auth UI components — coming in v1.2. React frontend companions are supported.',
-    )
-  }
 
   // ── schema tables — only what selected features need ──────
   const schemaTables = getRequiredTables(features)

@@ -10,6 +10,15 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
 // Locates the local monorepo `packages/` directory if running within the repository
 // or if the SEDIM_LOCAL_PATH environment variable is configured.
+function isSedimRepo(packagesDir: string): boolean {
+  try {
+    const pkg = fs.readFileSync(path.join(packagesDir, 'cli', 'package.json'), 'utf8')
+    return JSON.parse(pkg).name === '@sedim/cli'
+  } catch {
+    return false
+  }
+}
+
 export function findMonorepoPackagesRoot(startDir = __dirname): string | null {
   if (process.env['SEDIM_LOCAL_PATH']) {
     const override = path.resolve(process.env['SEDIM_LOCAL_PATH'])
@@ -20,9 +29,9 @@ export function findMonorepoPackagesRoot(startDir = __dirname): string | null {
 
   let cur = startDir
   while (cur !== path.dirname(cur)) {
-    const workspaceYaml = path.join(cur, 'pnpm-workspace.yaml')
     const packagesDir = path.join(cur, 'packages')
-    if (fs.existsSync(workspaceYaml) && fs.existsSync(packagesDir)) {
+    // Only this repository. A user's own monorepo can have a packages/auth too.
+    if (isSedimRepo(packagesDir)) {
       return packagesDir
     }
     cur = path.dirname(cur)
