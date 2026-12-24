@@ -57,6 +57,12 @@ describe('injectImport', () => {
     expect(content).not.toContain('signIn')
   })
 
+  it('adds a stylesheet import only once', async () => {
+    await writeFile(path.join(tmpDir, 'layout.tsx'), 'export default 1\n')
+    expect(await injectImport(tmpDir, 'layout.tsx', "import './tokens.css'")).toBe('injected')
+    expect(await injectImport(tmpDir, 'layout.tsx', "import './tokens.css'")).toBe('skipped')
+  })
+
   it('throws WriteError when file does not exist', async () => {
     await expect(
       injectImport(tmpDir, 'nonexistent.ts', "import { auth } from './lib/auth'"),

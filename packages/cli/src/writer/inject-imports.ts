@@ -35,8 +35,8 @@ export async function injectImport(
     const sf = project.addSourceFileAtPath(absPath)
 
     // extract the module specifier from the import statement
-    // e.g. `import { auth } from './lib/auth'` → './lib/auth'
-    const specifierMatch = importStatement.match(/from\s+['"]([^'"]+)['"]/)
+    // e.g. `import { auth } from './lib/auth'` or `import './lib/auth'` → './lib/auth'
+    const specifierMatch = importStatement.match(/(?:from|import)\s+['"]([^'"]+)['"]/)
     const specifier = specifierMatch?.[1]
 
     // check if this import already exists — skip if so
