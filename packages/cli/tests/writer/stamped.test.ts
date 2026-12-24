@@ -11,8 +11,8 @@ let dir: string
 beforeEach(async () => void (dir = await mkdtemp(path.join(tmpdir(), 'sedim-stamped-'))))
 afterEach(() => rm(dir, { recursive: true, force: true }))
 
-const file = (content: string) => ({ path: 'src/a.ts', templateKey: 'x/a', content, overwriteStrategy: 'skip' as const })
-const onDisk = (p = 'src/a.ts') => readFile(path.join(dir, p), 'utf8')
+const file = (content: string) => ({ path: 'src/sedim/auth/a.ts', templateKey: 'x/a', content, overwriteStrategy: 'skip' as const })
+const onDisk = (p = 'src/sedim/auth/a.ts') => readFile(path.join(dir, p), 'utf8')
 
 describe('running add again', () => {
   it('updates a file the user never touched', async () => {
@@ -24,10 +24,10 @@ describe('running add again', () => {
 
   it('keeps an edited file, --force included, and puts the new version next to it', async () => {
     await writeFile(dir, file('v1'))
-    await write(path.join(dir, 'src/a.ts'), 'v1 with my change')
+    await write(path.join(dir, 'src/sedim/auth/a.ts'), 'v1 with my change')
     expect(await writeFile(dir, file('v2'), 'overwrite')).toBe('kept-edited')
     expect(await onDisk()).toBe('v1 with my change')
-    expect(await onDisk('.sedim/new/src/a.ts')).toBe('v2')
+    expect(await onDisk('.sedim/new/src/sedim/auth/a.ts')).toBe('v2')
   })
 
   it('treats files from before it kept track as edited', async () => {
@@ -49,16 +49,16 @@ describe('running add again', () => {
   })
 
   it('asks only about files that would lose an edit', async () => {
-    expect(await wouldLoseEdits(dir, 'src/a.ts', 'v1')).toBe(false)
+    expect(await wouldLoseEdits(dir, 'src/sedim/auth/a.ts', 'v1')).toBe(false)
     await writeFile(dir, file('v1'))
-    expect(await wouldLoseEdits(dir, 'src/a.ts', 'v2')).toBe(false)
-    await write(path.join(dir, 'src/a.ts'), 'mine')
-    expect(await wouldLoseEdits(dir, 'src/a.ts', 'v2')).toBe(true)
+    expect(await wouldLoseEdits(dir, 'src/sedim/auth/a.ts', 'v2')).toBe(false)
+    await write(path.join(dir, 'src/sedim/auth/a.ts'), 'mine')
+    expect(await wouldLoseEdits(dir, 'src/sedim/auth/a.ts', 'v2')).toBe(true)
   })
 
   it('does not take its own auth for another library', async () => {
     await write(path.join(dir, 'package.json'), '{"dependencies":{"jose":"1"}}')
-    await mkdir(path.join(dir, 'src'))
+    await mkdir(path.join(dir, 'src'), { recursive: true })
     expect((await detect(dir)).conflicts.existingAuthDetected).toBe(true)
     await recordFeatures(dir, 'auth', ['email-password'])
     expect((await detect(dir)).conflicts).toMatchObject({ existingAuthDetected: false, signals: [] })

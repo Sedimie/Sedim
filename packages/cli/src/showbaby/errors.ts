@@ -1,6 +1,7 @@
 import * as clack from '@clack/prompts'
 import chalk from 'chalk'
 import { formatError } from '../shared/errors'
+import { isUnattended } from './prompts'
 
 export interface DoctorCheck {
   name: string
@@ -15,6 +16,12 @@ export interface DoctorCheck {
 
 export function showError(err: unknown): void {
   const { message, cause, nextAction } = formatError(err)
+
+  if (isUnattended()) {
+    const known = cause === 'No additional cause information.' || cause.includes(message)
+    console.error(`Error: ${message}${known ? '' : `\nCause: ${cause}`}`)
+    return
+  }
 
   clack.log.error(chalk.red(message))
 

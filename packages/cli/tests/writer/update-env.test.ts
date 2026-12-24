@@ -31,6 +31,19 @@ describe('updateEnv', () => {
     expect(content).toContain('# Added by sedim')
   })
 
+  it('keeps .env out of git, once, and leaves other lines alone', async () => {
+    const ignore = path.join(tmpDir, '.gitignore')
+    await updateEnv(tmpDir, [{ key: 'A', description: 'a' }])
+    expect(await readFile(ignore, 'utf-8')).toBe('node_modules/\n.env\n')
+    await updateEnv(tmpDir, [{ key: 'B', description: 'b' }])
+    expect(await readFile(ignore, 'utf-8')).toBe('node_modules/\n.env\n')
+    for (const [before, after] of [['dist', 'dist\n.env\n'], ['.env*\n', '.env*\n'], ['.env.local\n', '.env.local\n.env\n']] as const) {
+      await writeFile(ignore, before)
+      await updateEnv(tmpDir, [{ key: `K${before.length}`, description: 'k' }])
+      expect(await readFile(ignore, 'utf-8')).toBe(after)
+    }
+  })
+
   it('appends to existing .env without overwriting existing keys', async () => {
     await writeFile(
       path.join(tmpDir, '.env'),

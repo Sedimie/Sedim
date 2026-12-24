@@ -23,6 +23,8 @@ export async function writeFile(
   if (fileExists && file.overwriteStrategy === 'skip' && file.content) {
     const current = await readText(filePath)
     if (!(await isUntouched(projectRoot, file.path, current))) {
+      // the app's own file, such as its database client. Sedim uses it as it is.
+      if (!file.path.includes('sedim/')) return 'skipped'
       await writeText(path.join(projectRoot, SEDIM_DIR, 'new', file.path), file.content)
       return 'kept-edited'
     }

@@ -96,6 +96,62 @@ export async function promptModuleFeatures(
 }
 
 /**
+ * Checks features given on the command line, and fills in the rest: what is installed stays,
+ * then the configured UI style, then the first option of a question with one answer.
+ */
+export function resolveRequestedFeatures(
+  manifest: ModuleManifest,
+  requested: string[],
+  installed: string[] = [],
+  defaultUI?: string,
+): string[] {
+  const features = manifest.features as Record<string, string[] | undefined>
+  const selected = [...new Set(requested)]
+  const known = getAllManifestFeatures(manifest)
+  const choices = Object.entries(features)
+    .map(([group, options]) => `  ${group}: ${options?.join(', ')}`)
+    .join('\n')
+
+  const unknown = selected.filter(f => !known.includes(f))
+  if (unknown.length > 0) {
+    throw new Error(
+      `${manifest.name} has no feature "${unknown.join('", "')}". Choose from:\n${choices}`,
+    )
+  }
+
+  for (const [group, meta] of Object.entries(manifest.featureMeta ?? {})) {
+    const options = features[group] ?? []
+    const subs = Object.entries(meta.subPrompts ?? {})
+    // a variant such as "minimal" also answers the question it belongs to
+    for (const [parent, sub] of subs) {
+      const names = Object.keys(sub.options ?? {})
+      if (selected.some(f => names.includes(f)) && !selected.includes(parent)) selected.push(parent)
+    }
+
+    const picked = options.filter(o => selected.includes(o))
+    const has = picked.length > 0 || options.some(o => installed.includes(o))
+    if (meta.type === 'multiselect') {
+      if (!has) throw new Error(`Say what to install with --with, separated by commas:\n${choices}`)
+      continue
+    }
+    if (picked.length > 1) throw new Error(`Choose one ${group}, not ${picked.join(' and ')}.`)
+    if (has || meta.allowNone) continue
+    const choice =
+      group === 'ui' && defaultUI && options.includes(defaultUI) ? defaultUI : options[0]
+    if (choice) selected.push(choice)
+  }
+
+  for (const meta of Object.values(manifest.featureMeta ?? {})) {
+    for (const [parent, sub] of Object.entries(meta.subPrompts ?? {})) {
+      const names = Object.keys(sub.options ?? {})
+      const answered = names.some(n => selected.includes(n) || installed.includes(n))
+      if (selected.includes(parent) && !answered && names[0]) selected.push(names[0])
+    }
+  }
+  return selected
+}
+
+/**
  * Generically flattens all features declared in a module manifest.
  * Used by the `plan` command to generate an exhaustive plan of all capabilities.
  */

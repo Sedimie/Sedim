@@ -2,7 +2,7 @@
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Command } from 'commander'
-import { runAdd } from './commands/add'
+import { runAddAll } from './commands/add'
 import { runContinue } from './commands/continue'
 import { runDiff } from './commands/diff'
 import { runDoctor } from './commands/doctor'
@@ -24,8 +24,10 @@ export function createProgram(): Command {
       '--cwd <path>',
       'Run as if sedim was started in <path> instead of the current directory',
     )
-    .hook('preAction', thisCommand => {
+    .option('-y, --yes', 'Ask nothing and use the defaults. Automatic when there is no terminal')
+    .hook('preAction', (thisCommand, actionCommand) => {
       const opts = thisCommand.opts()
+      ui.setUnattended(Boolean(opts.yes || actionCommand.opts().yes || !process.stdin.isTTY))
       if (opts.cwd) {
         const cwd = path.isAbsolute(opts.cwd) ? opts.cwd : path.resolve(process.cwd(), opts.cwd)
         process.chdir(cwd)
@@ -41,12 +43,16 @@ export function createProgram(): Command {
     })
 
   program
-    .command('add <module>')
-    .description('Install a module into your project')
+    .command('add <modules...>')
+    .description('Install one or more modules into your project')
+    .option('--with <features>', 'What to install, separated by commas, instead of being asked')
+    .option('-y, --yes', 'Ask nothing and use the defaults')
     .option('--dry-run', 'Preview the plan without writing any files')
     .option('-f, --force', 'Skip conflict checks. Stamped files you own are still kept')
-    .action(async (module, opts) => {
-      await runAdd(module, { dryRun: opts.dryRun, force: opts.force }).catch(handleTopLevelError)
+    .action(async (modules, opts) => {
+      await runAddAll(modules, { dryRun: opts.dryRun, force: opts.force, with: opts.with }).catch(
+        handleTopLevelError,
+      )
     })
 
   program

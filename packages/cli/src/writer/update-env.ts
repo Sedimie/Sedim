@@ -51,7 +51,16 @@ export async function updateEnv(
 
   try {
     await writeText(envPath, existing + newLines.join('\n') + '\n')
+    await ignoreEnvInGit(projectRoot)
   } catch (err) {
     throw new WriteError(`Failed to update .env`, err)
   }
+}
+
+// .env holds secrets now, so it must not end up in a commit
+async function ignoreEnvInGit(projectRoot: string): Promise<void> {
+  const file = path.join(projectRoot, '.gitignore')
+  const text = (await exists(file)) ? await readText(file) : 'node_modules/\n'
+  if (/^\/?\.env(\*|\s*$)/m.test(text)) return
+  await writeText(file, `${text.replace(/\n*$/, '\n')}.env\n`)
 }

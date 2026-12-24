@@ -2,6 +2,7 @@ import * as clack from '@clack/prompts'
 import chalk from 'chalk'
 import figlet from 'figlet'
 import { CLI_VERSION } from '../shared/constants'
+import { isUnattended } from './prompts'
 
 // the sedim wordmark — shown once at the start of every command
 const WORDMARK = chalk.bold.white('sedim') + chalk.dim(` v${CLI_VERSION}`)
@@ -17,6 +18,7 @@ export function showIntro(command: string): void {
 // ============================================================
 
 export function showBanner(command: string): void {
+  if (isUnattended()) return // an agent pays for every line it reads
   const c = chalk
   const cyan = c.bold.cyan
   const white = c.bold.white

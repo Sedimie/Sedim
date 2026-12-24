@@ -8,6 +8,10 @@ import * as ui from '../showbaby/index'
 import { writeAuditEntry } from '../telemetry/audit-log'
 import { logger } from '../telemetry/logger'
 
+/** What the detector found, as the preselected answer. */
+const likely = <T extends string>(value: T) =>
+  value === 'unknown' ? undefined : (value as Exclude<T, 'unknown'>)
+
 export async function runInit(options: { force?: boolean } = {}): Promise<void> {
   ui.showBanner('init')
 
@@ -62,38 +66,54 @@ export async function runInit(options: { force?: boolean } = {}): Promise<void> 
 
   let framework = ctx.framework.value
   if (ctx.framework.confidence !== 'high') {
-    framework = await ui.select('Which framework are you using?', [
-      { value: 'nextjs', label: 'Next.js' },
-      { value: 'express', label: 'Express' },
-      { value: 'hono', label: 'Hono' },
-      { value: 'fastify', label: 'Fastify' },
-    ])
+    framework = await ui.select(
+      'Which framework are you using?',
+      [
+        { value: 'nextjs', label: 'Next.js' },
+        { value: 'express', label: 'Express' },
+        { value: 'hono', label: 'Hono' },
+        { value: 'fastify', label: 'Fastify' },
+      ],
+      likely(ctx.framework.value),
+    )
   }
 
   let orm = ctx.orm.value
   if (ctx.orm.confidence !== 'high') {
-    orm = await ui.select('Which ORM are you using?', [
-      { value: 'drizzle', label: 'Drizzle' },
-      { value: 'prisma', label: 'Prisma' },
-      { value: 'none', label: 'None' },
-    ])
+    orm = await ui.select(
+      'Which ORM are you using?',
+      [
+        { value: 'drizzle', label: 'Drizzle' },
+        { value: 'prisma', label: 'Prisma' },
+        { value: 'none', label: 'None' },
+      ],
+      likely(ctx.orm.value),
+    )
   }
 
   let db = ctx.db.value
   if (ctx.db.confidence !== 'high') {
-    db = await ui.select('Which database?', [
-      { value: 'postgres', label: 'PostgreSQL' },
-      { value: 'mysql', label: 'MySQL' },
-      { value: 'sqlite', label: 'SQLite' },
-      { value: 'mongodb', label: 'MongoDB' },
-    ])
+    db = await ui.select(
+      'Which database?',
+      [
+        { value: 'postgres', label: 'PostgreSQL' },
+        { value: 'mysql', label: 'MySQL' },
+        { value: 'sqlite', label: 'SQLite' },
+        { value: 'mongodb', label: 'MongoDB' },
+      ],
+      likely(ctx.db.value),
+    )
   }
 
-  const uiLevel = await ui.select('Default UI style for components?', [
-    { value: 'headless', label: 'Headless', hint: 'unstyled, full control' },
-    { value: 'tailwind', label: 'Tailwind', hint: 'pre-styled with tailwind' },
-    { value: 'themed', label: 'Themed', hint: 'pre-built theme variants' },
-  ])
+  const uiLevel = await ui.select(
+    'Default UI style for components?',
+    [
+      { value: 'headless', label: 'Headless', hint: 'unstyled, full control' },
+      { value: 'tailwind', label: 'Tailwind', hint: 'pre-styled with tailwind' },
+      { value: 'themed', label: 'Themed', hint: 'pre-built theme variants' },
+    ],
+    'headless',
+  )
 
   // ── write config ─────────────────────────────────────────
   const overrides: Partial<SedimConfig> = {
@@ -121,5 +141,6 @@ export async function runInit(options: { force?: boolean } = {}): Promise<void> 
   await writeAuditEntry(projectRoot, { command: 'init', status: 'success' })
   await logger.info(projectRoot, 'init complete')
 
-  ui.showOutro('Initialised. Run `sedim add <module>` to install your first feature.')
+  if (!ui.isUnattended())
+    ui.showOutro('Initialised. Run `sedim add <module>` to install your first feature.')
 }

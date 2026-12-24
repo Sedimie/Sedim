@@ -4,7 +4,7 @@ import type { DetectedContext } from '../planning/types'
 import { packagesRoot } from '../shared/module-files'
 import { stripFeatureBlocks } from './feature-blocks'
 
-const EXTENSIONS = ['ts', 'tsx', 'css', 'prisma']
+const EXTENSIONS = ['ts', 'tsx', 'css', 'prisma', 'md']
 
 async function readTemplate(moduleName: string, relPath: string): Promise<string | null> {
   const src = path.join(packagesRoot(), moduleName, 'src')
@@ -51,7 +51,12 @@ export async function resolveTemplate(
   }
 
   // Apply substitutions and strip .js extensions
-  content = stripFeatureBlocks(applySubstitutions(content, ctx, selectedFeatures, moduleName), selectedFeatures)
+  content = stripFeatureBlocks(applySubstitutions(content, ctx, selectedFeatures, moduleName), [
+    ...selectedFeatures,
+    ctx.orm.value,
+    ctx.framework.value,
+    ctx.db.value,
+  ])
   if (!relPath.endsWith('.css') && !relPath.endsWith('.prisma')) {
     content = stripRelativeJsExtensions(content)
   }

@@ -44,7 +44,8 @@ export async function installDependencies(
   try {
     await execa(pm, [...args, ...extraFlags[pm]], {
       cwd: projectRoot,
-      stdio: 'inherit',
+      // without a terminal only a failure is worth reading, and execa puts that into the error
+      stdio: process.stdout.isTTY ? 'inherit' : ['ignore', 'pipe', 'pipe'],
       timeout: timeoutMs,
     })
   } catch (err: unknown) {
