@@ -164,6 +164,7 @@ describe.each<Dialect>(['sqlite', 'postgres'])('chat on %s', dialect => {
     const at = `/conversations/${group.id}`
     const status = async (method: string, path: string, body?: unknown, headers?: Record<string, string>) => (await app.call('ann', method, path, body, headers)).status
     expect(await status('POST', `${at}/messages`, { body: 'x', clientId: 'form-post-1' }, { 'content-type': 'text/plain' })).toBe(415)
+    expect(await status('DELETE', '/blocks/ben', '', { 'content-type': '' })).toBe(200)
     expect(await status('POST', `${at}/messages`, '{"body":')).toBe(400)
     expect(await status('POST', `${at}/messages`, '[]')).toBe(400)
     expect(await status('POST', `${at}/messages`, { body: '  ', clientId: 'client-id-1' })).toBe(400)
