@@ -5,6 +5,7 @@ import { generatePkcePair, buildAuthorizationUrl } from '../../core/pkce.js'
 import { verifyTotpCode, buildTotpUri } from '../../core/totp.js'
 import { decryptTotpSecret, encryptTotpSecret } from '../../core/totp-crypto.js'
 import { validateIdToken, extractEmailFromClaims, hasOIDC } from '../../core/oidc.js'
+import { buildEmailKey, buildLoginKey, buildSignupKey, buildTotpKey, emailLimiter, loginLimiter, signupLimiter, totpLimiter } from '../../core/rate-limit.js'
 import { createAccessToken, hashRefreshToken, ACCESS_TOKEN_TTL_MS } from '../../core/jwt.js'
 import { requireRole, hasPermission, hasMinimumRole, type Action, type Resource } from '../../core/rbac.js'
 import { evaluateAbac, type AbacResult, type AbacPolicy, type AbacContext, type SubjectAttributes, type ResourceAttributes } from '../../core/abac.js'
@@ -34,77 +35,6 @@ export type AuthError =
   | 'account-locked'
   | 'rate-limited'
 
-// ── Signup ────────────────────────────────────────────────────
-
-// ── Rate limiter — sliding window, in-memory (swap for Redis in prod) ────
-
-interface RateLimitEntry {
-  count: number
-  oldest: number
-  blockedUntil: number | null
-}
-
-type RateLimitStore = Map<string, RateLimitEntry>
-
-function createRateLimiter(maxAttempts: number, windowMs: number, blockMs: number) {
-  const store: RateLimitStore = new Map()
-
-  return {
-    check(key: string): { allowed: boolean; retryAfterMs?: number } {
-      const now = Date.now()
-      const entry = store.get(key)
-
-      if (!entry) return { allowed: true }
-
-      if (entry.blockedUntil !== null && now < entry.blockedUntil) {
-        return { allowed: false, retryAfterMs: entry.blockedUntil - now }
-      }
-
-      if (now - entry.oldest > windowMs) {
-        if (entry.count === 1) {
-          store.delete(key)
-          return { allowed: true }
-        }
-        entry.count = 0
-        entry.oldest = now
-        entry.blockedUntil = null
-        store.set(key, entry)
-        return { allowed: true }
-      }
-
-      if (entry.count >= maxAttempts) {
-        entry.blockedUntil = now + blockMs
-        store.set(key, entry)
-        return { allowed: false, retryAfterMs: blockMs }
-      }
-
-      return { allowed: true }
-    },
-    hit(key: string) {
-      const now = Date.now()
-      const entry = store.get(key)
-      if (!entry || now - entry.oldest > windowMs) {
-        store.set(key, { count: 1, oldest: now, blockedUntil: null })
-        return
-      }
-      entry.count++
-      store.set(key, entry)
-    },
-    clear(key: string) {
-      store.delete(key)
-    },
-  }
-}
-
-const loginLimiter = createRateLimiter(5, 15 * 60 * 1000, 15 * 60 * 1000)
-const signupLimiter = createRateLimiter(5, 15 * 60 * 1000, 15 * 60 * 1000)
-const emailLimiter = createRateLimiter(3, 15 * 60 * 1000, 15 * 60 * 1000)
-const totpLimiter = createRateLimiter(5, 5 * 60 * 1000, 5 * 60 * 1000)
-
-function loginKey(ip: string, email: string) { return `login:${ip}:${email.toLowerCase()}` }
-function emailKey(email: string) { return `email:${email.toLowerCase()}` }
-function totpKey(userId: string) { return `totp:${userId}` }
-
 /** True if every value is a non-empty string. Request bodies are untrusted, so check before use. */
 export function isText(...values: unknown[]): boolean {
   return values.every(v => typeof v === 'string' && v !== '')
@@ -129,14 +59,11 @@ export async function signupWithPassword(
   password: string,
 ): Promise<AuthResult<{ user: User; token: string; session: Session }>> {
   email = normalizeEmail(email)
-  const limited = signupLimiter.check(loginKey(ip, email))
-  if (!limited.allowed) {
-    return { ok: false, error: 'rate-limited' }
-  }
+  const limitKey = buildSignupKey(ip, email)
+  if (!(await signupLimiter.take(limitKey))) return { ok: false, error: 'rate-limited' }
 
   const existing = await db.findUserByEmail(email)
   if (existing) {
-    signupLimiter.hit(loginKey(ip, email))
     return { ok: false, error: 'email-taken' }
   }
 
@@ -147,7 +74,7 @@ export async function signupWithPassword(
   const session = buildSession(hashSessionToken(token), user.id)
   await db.createSession(session)
 
-  signupLimiter.clear(loginKey(ip, email))
+  await signupLimiter.clear(limitKey)
   return { ok: true, data: { user, token, session } }
 }
 
@@ -160,14 +87,11 @@ export async function loginWithPassword(
   password: string,
 ): Promise<AuthResult<{ user: User; token: string; session: Session; needsTotp: boolean }>> {
   email = normalizeEmail(email)
-  const limited = loginLimiter.check(loginKey(ip, email))
-  if (!limited.allowed) {
-    return { ok: false, error: 'rate-limited' }
-  }
+  const limitKey = buildLoginKey(ip, email)
+  if (!(await loginLimiter.take(limitKey))) return { ok: false, error: 'rate-limited' }
 
   const user = await db.findUserByEmail(email)
   if (!user || !user.passwordHash) {
-    loginLimiter.hit(loginKey(ip, email))
     decoyHash ??= hashPassword(generateOtpToken())
     await verifyPassword(await decoyHash, password)
     return { ok: false, error: 'invalid-credentials' }
@@ -180,7 +104,6 @@ export async function loginWithPassword(
 
   const valid = await verifyPassword(user.passwordHash, password)
   if (!valid) {
-    loginLimiter.hit(loginKey(ip, email))
     const attempts = (user.failedLoginAttempts ?? 0) + 1
     const updates: Partial<Pick<User, 'failedLoginAttempts' | 'lockedAt'>> = { failedLoginAttempts: attempts }
     if (attempts >= MAX_FAILED_ATTEMPTS) {
@@ -190,7 +113,8 @@ export async function loginWithPassword(
     return { ok: false, error: 'invalid-credentials' }
   }
 
-  // Successful login — reset lockout counters
+  // Correct password: forget the failed attempts
+  await loginLimiter.clear(limitKey)
   if (user.failedLoginAttempts > 0 || user.lockedAt !== null) {
     await db.updateUser(user.id, { failedLoginAttempts: 0, lockedAt: null })
   }
@@ -210,7 +134,6 @@ export async function loginWithPassword(
   const session = buildSession(hashSessionToken(token), user.id)
   await db.createSession(session)
 
-  loginLimiter.clear(loginKey(ip, email))
   return { ok: true, data: { user, token, session, needsTotp: false } }
 }
 
@@ -259,10 +182,8 @@ export async function createMagicLink(
   ip?: string,
 ): Promise<AuthResult<{ token: string; userId: string }>> {
   email = normalizeEmail(email)
-  if (ip) {
-    const limited = emailLimiter.check(emailKey(email))
-    if (!limited.allowed) return { ok: false, error: 'rate-limited' }
-    emailLimiter.hit(emailKey(email))
+  if (ip && !(await emailLimiter.take(buildEmailKey(email)))) {
+    return { ok: false, error: 'rate-limited' }
   }
 
   let user = await db.findUserByEmail(email)
@@ -517,10 +438,8 @@ export async function completeTotpLogin(
   code: string,
   ip?: string,
 ): Promise<AuthResult<{ user: User; token: string; session: Session }>> {
-  if (ip) {
-    const limited = totpLimiter.check(totpKey(userId))
-    if (!limited.allowed) return { ok: false, error: 'rate-limited' }
-    totpLimiter.hit(totpKey(userId))
+  if (ip && !(await totpLimiter.take(buildTotpKey(userId)))) {
+    return { ok: false, error: 'rate-limited' }
   }
 
   const credential = await db.findTotpCredential(userId)
@@ -542,7 +461,7 @@ export async function completeTotpLogin(
     await db.updateTotpLastUsedCounter(userId, usedCounter)
   }
 
-  if (ip) totpLimiter.clear(totpKey(userId))
+  if (ip) await totpLimiter.clear(buildTotpKey(userId))
   const user = await db.findUserById(userId)
   if (!user) return { ok: false, error: 'user-not-found' }
 
@@ -558,6 +477,8 @@ export async function verifyBackupCode(
   userId: string,
   rawCode: string,
 ): Promise<AuthResult<{ user: User; token: string; session: Session }>> {
+  if (!(await totpLimiter.take(buildTotpKey(userId)))) return { ok: false, error: 'rate-limited' }
+
   const codeHash = hashBackupCode(rawCode)
   const backupCode = await db.findBackupCode(userId, codeHash)
 
@@ -566,6 +487,7 @@ export async function verifyBackupCode(
   }
 
   await db.markBackupCodeUsed(backupCode.id)
+  await totpLimiter.clear(buildTotpKey(userId))
 
   const user = await db.findUserById(userId)
   if (!user) return { ok: false, error: 'user-not-found' }
@@ -630,8 +552,7 @@ export async function createPasswordResetToken(
   // always return ok — don't leak whether email exists, or that the inbox hit its limit
   const nothingToSend = { ok: true, data: { token: '', userId: '' } } as const
   const key = `reset:${email}`
-  if (!emailLimiter.check(key).allowed) return nothingToSend
-  emailLimiter.hit(key)
+  if (!(await emailLimiter.take(key))) return nothingToSend
 
   const user = await db.findUserByEmail(email)
   if (!user) return nothingToSend

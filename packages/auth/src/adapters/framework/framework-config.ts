@@ -1,6 +1,7 @@
 import type { DatabaseAdapter } from '../types.js'
 import type { EmailTransportConfig } from '../../core/email-transport.js'
-import { type RateLimitStore, InMemoryRateLimitStore } from '../../core/rate-limit-store.js'
+import { setRateLimitStore } from '../../core/rate-limit.js'
+import type { RateLimitStore } from '../../core/rate-limit-store.js'
 
 // ── OAuth provider config ─────────────────────────────────────
 
@@ -140,13 +141,12 @@ export interface ResolvedAuthConfig {
   secureCookies: boolean
   basePath: string
   providerMap: Map<string, OAuthProviderConfig>
-  rateLimiter: { store: RateLimitStore }
   email: EmailTransportConfig
 }
 
 export function resolveConfig(config: AuthConfig): ResolvedAuthConfig {
   const providers = config.providers ?? []
-  const store = config.rateLimiter?.store ?? new InMemoryRateLimitStore()
+  if (config.rateLimiter?.store) setRateLimitStore(config.rateLimiter.store)
   return {
     ...config,
     providers,
@@ -154,7 +154,6 @@ export function resolveConfig(config: AuthConfig): ResolvedAuthConfig {
     cookieName: config.cookieName ?? 'auth_session',
     secureCookies: config.secureCookies ?? process.env['NODE_ENV'] === 'production',
     basePath: config.basePath ?? '/auth',
-    rateLimiter: { store },
     email: config.email ?? { transport: 'nodemailer' as const, smtp: { host: process.env.SMTP_HOST!, port: parseInt(process.env.SMTP_PORT ?? '587'), user: process.env.SMTP_USER!, pass: process.env.SMTP_PASS!, from: process.env.SMTP_FROM ?? 'Sedim <noreply@sedim.dev>' } },
   }
 }

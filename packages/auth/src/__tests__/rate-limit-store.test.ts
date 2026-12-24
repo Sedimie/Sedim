@@ -1,178 +1,86 @@
-import { describe, expect, it, vi } from 'vitest'
-import {
-  InMemoryRateLimitStore,
-  type RedisClientLike,
-  RedisRateLimitStore,
-} from '../core/rate-limit-store'
-import { createRateLimiter } from '../core/rate-limit'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { loginWithPassword, signupWithPassword } from '../adapters/framework/operations.js'
+import { resolveConfig } from '../adapters/framework/framework-config.js'
+import type { DatabaseAdapter } from '../adapters/types.js'
+import { setRateLimitStore } from '../core/rate-limit.js'
+import { InMemoryRateLimitStore, RedisRateLimitStore } from '../core/rate-limit-store.js'
+import { createMockDb } from './mock-db.js'
 
-describe('RateLimitStore', () => {
-  describe('InMemoryRateLimitStore', () => {
-    it('sets, gets, and deletes entries in memory', () => {
-      const store = new InMemoryRateLimitStore()
-      expect(store.get('user-1')).toBeUndefined()
+function fakeRedis() {
+  const counts = new Map<string, number>()
+  return {
+    counts,
+    incr: vi.fn(async (key: string) => {
+      counts.set(key, (counts.get(key) ?? 0) + 1)
+      return counts.get(key) ?? 0
+    }),
+    expire: vi.fn(async () => 1),
+    del: vi.fn(async (key: string) => counts.delete(key)),
+  }
+}
 
-      store.set('user-1', { count: 1, oldest: 1000, blockedUntil: null })
-      expect(store.get('user-1')).toEqual({ count: 1, oldest: 1000, blockedUntil: null })
+const newDb = () => createMockDb() as unknown as DatabaseAdapter
 
-      store.delete('user-1')
-      expect(store.get('user-1')).toBeUndefined()
-    })
+afterEach(() => {
+  setRateLimitStore(new InMemoryRateLimitStore())
+  vi.restoreAllMocks()
+  vi.useRealTimers()
+})
 
-    it('clears all entries', () => {
-      const store = new InMemoryRateLimitStore()
-      store.set('a', { count: 1, oldest: 100, blockedUntil: null })
-      store.set('b', { count: 2, oldest: 200, blockedUntil: null })
-      store.clear()
-      expect(store.get('a')).toBeUndefined()
-      expect(store.get('b')).toBeUndefined()
-    })
+describe('rate limits', () => {
+  it('stops guesses that arrive at the same time', async () => {
+    const db = newDb()
+    await signupWithPassword(db, '1.1.1.1', 'burst@example.com', 'right password 1')
+    const results = await Promise.all(
+      Array.from({ length: 30 }, (_, i) => loginWithPassword(db, '9.9.9.9', 'burst@example.com', `wrong ${i}`)),
+    )
+    expect(results.filter(r => !r.ok && r.error === 'invalid-credentials')).toHaveLength(5)
+    expect(results.filter(r => !r.ok && r.error === 'rate-limited')).toHaveLength(25)
   })
 
-  describe('RedisRateLimitStore (hash commands)', () => {
-    it('interacts with Redis using hgetall, hset, expire, and del', async () => {
-      const redisData = new Map<string, Record<string, string>>()
-
-      const mockRedis: RedisClientLike = {
-        hgetall: vi.fn(async (key: string) => redisData.get(key) ?? null),
-        hset: vi.fn(async (key: string, ...args: (string | number)[]) => {
-          const obj = redisData.get(key) ?? {}
-          for (let i = 0; i < args.length; i += 2) {
-            obj[String(args[i])] = String(args[i + 1])
-          }
-          redisData.set(key, obj)
-        }),
-        expire: vi.fn(async () => 1),
-        del: vi.fn(async (key: string) => {
-          redisData.delete(key)
-        }),
-      }
-
-      const store = new RedisRateLimitStore(mockRedis, { prefix: 'test:rl:' })
-
-      // Initial state
-      const initial = await store.get('ip:1.2.3.4')
-      expect(initial).toBeUndefined()
-      expect(mockRedis.hgetall).toHaveBeenCalledWith('test:rl:ip:1.2.3.4')
-
-      // Set entry
-      await store.set('ip:1.2.3.4', { count: 3, oldest: 5000, blockedUntil: 15000 }, 300)
-      expect(mockRedis.hset).toHaveBeenCalledWith(
-        'test:rl:ip:1.2.3.4',
-        'count',
-        3,
-        'oldest',
-        5000,
-        'blockedUntil',
-        15000,
-      )
-      expect(mockRedis.expire).toHaveBeenCalledWith('test:rl:ip:1.2.3.4', 300)
-
-      // Get entry
-      const retrieved = await store.get('ip:1.2.3.4')
-      expect(retrieved).toEqual({
-        count: 3,
-        oldest: 5000,
-        blockedUntil: 15000,
-      })
-
-      // Delete entry
-      await store.delete('ip:1.2.3.4')
-      expect(mockRedis.del).toHaveBeenCalledWith('test:rl:ip:1.2.3.4')
-      const afterDel = await store.get('ip:1.2.3.4')
-      expect(afterDel).toBeUndefined()
-    })
-
-    it('handles redis errors gracefully without throwing', async () => {
-      const failingRedis: RedisClientLike = {
-        hgetall: vi.fn().mockRejectedValue(new Error('Connection timeout')),
-        hset: vi.fn().mockRejectedValue(new Error('Connection timeout')),
-        del: vi.fn().mockRejectedValue(new Error('Connection timeout')),
-      }
-
-      const store = new RedisRateLimitStore(failingRedis)
-      const res = await store.get('broken-key')
-      expect(res).toBeUndefined()
-
-      await expect(
-        store.set('broken-key', { count: 1, oldest: 100, blockedUntil: null }),
-      ).resolves.not.toThrow()
-
-      await expect(store.delete('broken-key')).resolves.not.toThrow()
-    })
+  it('does not count correct logins', async () => {
+    const db = newDb()
+    await signupWithPassword(db, '1.1.1.1', 'often@example.com', 'right password 1')
+    for (let i = 0; i < 8; i++) {
+      expect((await loginWithPassword(db, '9.9.9.9', 'often@example.com', 'right password 1')).ok).toBe(true)
+    }
   })
 
-  describe('RedisRateLimitStore (JSON get/set commands)', () => {
-    it('supports string-based Redis clients like Upstash or simple set/get', async () => {
-      const redisStorage = new Map<string, string>()
-
-      const mockRedis: RedisClientLike = {
-        get: vi.fn(async (key: string) => redisStorage.get(key) ?? null),
-        set: vi.fn(async (key: string, value: string) => {
-          redisStorage.set(key, value)
-        }),
-        del: vi.fn(async (key: string) => {
-          redisStorage.delete(key)
-        }),
-      }
-
-      const store = new RedisRateLimitStore(mockRedis)
-      await store.set('key-json', { count: 2, oldest: 1000, blockedUntil: null })
-      expect(mockRedis.set).toHaveBeenCalled()
-
-      const retrieved = await store.get('key-json')
-      expect(retrieved).toEqual({ count: 2, oldest: 1000, blockedUntil: null })
-
-      await store.delete('key-json')
-      expect(await store.get('key-json')).toBeUndefined()
-    })
+  it('login uses the store from the auth config', async () => {
+    const redis = fakeRedis()
+    const db = newDb()
+    resolveConfig({ db, secret: 's'.repeat(32), rateLimiter: { store: new RedisRateLimitStore(redis) } })
+    await loginWithPassword(db, '9.9.9.9', 'redis@example.com', 'wrong')
+    expect([...redis.counts.keys()][0]).toMatch(/^sedim:rl:login:9\.9\.9\.9:redis@example\.com:\d+$/)
+    expect(redis.expire).toHaveBeenCalledWith(expect.any(String), 900)
   })
 
-  describe('createRateLimiter with RedisRateLimitStore', () => {
-    it('operates asynchronously and enforces rate limits across attempts', async () => {
-      const memory = new Map<string, Record<string, string>>()
-      const mockRedis: RedisClientLike = {
-        hgetall: vi.fn(async (key: string) => memory.get(key) ?? null),
-        hset: vi.fn(async (key: string, ...args: (string | number)[]) => {
-          const obj = memory.get(key) ?? {}
-          for (let i = 0; i < args.length; i += 2) {
-            obj[String(args[i])] = String(args[i + 1])
-          }
-          memory.set(key, obj)
-        }),
-        expire: vi.fn(async () => 1),
-        del: vi.fn(async (key: string) => {
-          memory.delete(key)
-        }),
-      }
+  it('shares one count between servers', async () => {
+    const redis = fakeRedis()
+    const [a, b] = [new RedisRateLimitStore(redis), new RedisRateLimitStore(redis)]
+    vi.useFakeTimers({ now: 0 })
+    await a.increment('k', 1000)
+    expect(await b.increment('k', 1000)).toBe(2)
+    await a.delete('k', 1000)
+    expect(await b.increment('k', 1000)).toBe(1)
+  })
 
-      const store = new RedisRateLimitStore(mockRedis)
-      const limiter = createRateLimiter({
-        maxAttempts: 2,
-        windowMs: 10000,
-        blockMs: 20000,
-        store,
-      })
+  it('still limits while Redis is down', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const down = async () => Promise.reject(new Error('down'))
+    const store = new RedisRateLimitStore({ incr: down, expire: down, del: down })
+    await store.increment('k', 60_000)
+    expect(await store.increment('k', 60_000)).toBe(2)
+    await expect(store.delete('k', 60_000)).resolves.toBeUndefined()
+  })
 
-      // 1st attempt: allowed
-      const check1 = await limiter.check('test-action')
-      expect(check1.allowed).toBe(true)
-      await limiter.hit('test-action')
-
-      // 2nd attempt: allowed
-      const check2 = await limiter.check('test-action')
-      expect(check2.allowed).toBe(true)
-      await limiter.hit('test-action')
-
-      // 3rd attempt: blocked (maxAttempts reached)
-      const check3 = await limiter.check('test-action')
-      expect(check3.allowed).toBe(false)
-      expect(check3.retryAfterMs).toBeDefined()
-
-      // Clear allows actions again
-      await limiter.clear('test-action')
-      const check4 = await limiter.check('test-action')
-      expect(check4.allowed).toBe(true)
-    })
+  it('starts again after the window and forgets old keys', () => {
+    vi.useFakeTimers({ now: 0 })
+    const store = new InMemoryRateLimitStore()
+    store.increment('old', 1000)
+    vi.setSystemTime(61_000)
+    expect(store.increment('new', 1000)).toBe(1)
+    expect((store as unknown as { entries: Map<string, unknown> }).entries.has('old')).toBe(false)
+    expect(store.increment('old', 1000)).toBe(1)
   })
 })

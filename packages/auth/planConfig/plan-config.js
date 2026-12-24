@@ -4631,13 +4631,11 @@ function createAuthPlanConfig(ctx, selectedFeatures) {
     outputPath: () => `${authDir}/core/rate-limit-store.ts`,
     overwriteStrategy: "skip"
   });
-  if (selectedFeatures.some((f) => ["email-password", "magic-link", "totp"].includes(f))) {
-    templates.push({
-      templateKey: "auth/core/rate-limit",
-      outputPath: () => `${authDir}/core/rate-limit.ts`,
-      overwriteStrategy: "skip"
-    });
-  }
+  templates.push({
+    templateKey: "auth/core/rate-limit",
+    outputPath: () => `${authDir}/core/rate-limit.ts`,
+    overwriteStrategy: "skip"
+  });
   templates.push({
     templateKey: "auth/adapters/types",
     outputPath: () => `${authDir}/adapters/types.ts`,
