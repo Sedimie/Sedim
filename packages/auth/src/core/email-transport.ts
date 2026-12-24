@@ -16,6 +16,8 @@
 //   email: { transport: 'ses', ses: { region, accessKeyId, secretAccessKey } }
 //   email: { transport: 'custom', send: ({ to, subject, html, text }) => myMailer(...) }
 
+import { createHash, createHmac } from 'node:crypto'
+
 export interface EmailOptions {
   to: string
   subject: string
@@ -90,29 +92,59 @@ async function sendViaPostmark(cfg: PostmarkConfig, opts: EmailOptions): Promise
 
 // ── AWS SES transport ─────────────────────────────────────────────────
 
+const sha256 = (text: string) => createHash('sha256').update(text).digest('hex')
+const hmac = (key: string | Buffer, text: string) => createHmac('sha256', key).update(text).digest()
+
+/** AWS Signature Version 4: the Authorization header for a request. `headers` needs host and x-amz-date. */
+export function signAws(
+  request: { method: string; path: string; query?: string; headers: Record<string, string>; body: string },
+  { service, region, accessKeyId, secretAccessKey }: { service: string; region: string; accessKeyId: string; secretAccessKey: string },
+): string {
+  const time = request.headers['x-amz-date'] ?? ''
+  const names = Object.keys(request.headers).sort()
+  const canonical = [
+    request.method,
+    request.path,
+    request.query ?? '',
+    ...names.map(name => `${name}:${request.headers[name]?.trim()}`),
+    '',
+    names.join(';'),
+    sha256(request.body),
+  ].join('\n')
+  const scope = `${time.slice(0, 8)}/${region}/${service}/aws4_request`
+  const key = [region, service, 'aws4_request'].reduce(hmac, hmac(`AWS4${secretAccessKey}`, time.slice(0, 8)))
+  const signature = hmac(key, `AWS4-HMAC-SHA256\n${time}\n${scope}\n${sha256(canonical)}`).toString('hex')
+  return `AWS4-HMAC-SHA256 Credential=${accessKeyId}/${scope}, SignedHeaders=${names.join(';')}, Signature=${signature}`
+}
+
 async function sendViaSes(cfg: SesConfig, opts: EmailOptions): Promise<void> {
-  // Uses AWS Signature Version 4 — simplified without the AWS SDK.
-  // For production, prefer @aws-sdk/client-ses for full SigV4 signing.
-  const region = cfg.region
-  const now = new Date().toUTCString()
-  const payload = JSON.stringify({
-    Source: cfg.from,
+  const accessKeyId = cfg.accessKeyId ?? process.env['AWS_ACCESS_KEY_ID']
+  const secretAccessKey = cfg.secretAccessKey ?? process.env['AWS_SECRET_ACCESS_KEY']
+  if (!accessKeyId || !secretAccessKey) throw new Error('SES needs AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY')
+  const token = process.env['AWS_SESSION_TOKEN']
+
+  const host = `email.${cfg.region}.amazonaws.com`
+  const path = '/v2/email/outbound-emails'
+  const part = (data: string) => ({ Data: data, Charset: 'UTF-8' })
+  const body = JSON.stringify({
+    FromEmailAddress: cfg.from,
     Destination: { ToAddresses: [opts.to] },
-    Message: {
-      Subject: { Data: opts.subject, Charset: 'UTF-8' },
-      Body: opts.html ? { Html: { Data: opts.html, Charset: 'UTF-8' } } : { Text: { Data: opts.text ?? '', Charset: 'UTF-8' } },
+    Content: {
+      Simple: {
+        Subject: part(opts.subject),
+        Body: { Html: part(opts.html), ...(opts.text && { Text: part(opts.text) }) },
+      },
     },
   })
-  const endpoint = `https://email.${region}.amazonaws.com`
-  const res = await fetch(endpoint, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'X-Amz-Date': now,
-      'Host': `email.${region}.amazonaws.com`,
-    },
-    body: payload,
-  })
+  const headers: Record<string, string> = {
+    'content-type': 'application/json',
+    host,
+    'x-amz-date': new Date().toISOString().replace(/[-:]|\.\d+/g, ''),
+    // temporary credentials, such as those of a role
+    ...(!cfg.accessKeyId && token && { 'x-amz-security-token': token }),
+  }
+  const authorization = signAws({ method: 'POST', path, headers, body }, { service: 'ses', region: cfg.region, accessKeyId, secretAccessKey })
+  const res = await fetch(`https://${host}${path}`, { method: 'POST', headers: { ...headers, authorization }, body })
   if (!res.ok) throw new Error(`SES error: ${res.status} ${await res.text()}`)
 }
 
