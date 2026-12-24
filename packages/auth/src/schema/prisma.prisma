@@ -1,0 +1,92 @@
+// ── Auth models ───────────────────────────────────────────────
+// Copy these into prisma/schema.prisma, then run: npx prisma migrate dev
+// If you already have a User model, add the missing fields and relations to it.
+// Keep every model, also for features you did not select: the login code uses them.
+
+model User {
+  id                  String    @id @default(cuid())
+  email               String    @unique
+  emailVerified       Boolean   @default(false)
+  passwordHash        String?
+  failedLoginAttempts Int       @default(0)
+  lockedAt            DateTime?
+  createdAt           DateTime  @default(now())
+
+  sessions       Session[]
+  otpTokens      OtpToken[]
+  oauthAccounts  OAuthAccount[]
+  totpCredential TotpCredential?
+  backupCodes    BackupCode[]
+  refreshTokens  RefreshToken[]
+}
+
+model Session {
+  id        String   @id
+  userId    String
+  expiresAt DateTime
+  fresh     Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  refreshTokens RefreshToken[]
+
+  @@index([userId])
+}
+
+// Magic links, email verification and password resets
+model OtpToken {
+  id        String   @id @default(cuid())
+  userId    String
+  tokenHash String   @unique
+  type      String
+  expiresAt DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model OAuthAccount {
+  providerId     String
+  providerUserId String
+  userId         String
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([providerId, providerUserId])
+  @@index([userId])
+}
+
+model TotpCredential {
+  userId          String   @id
+  secret          String
+  lastUsedCounter Int?
+  createdAt       DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model BackupCode {
+  id       String    @id @default(cuid())
+  userId   String
+  codeHash String
+  usedAt   DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+// JWT refresh tokens
+model RefreshToken {
+  id        String   @id // hashed token
+  userId    String
+  sessionId String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  session Session @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}

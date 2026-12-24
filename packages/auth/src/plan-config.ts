@@ -149,38 +149,10 @@ export function createAuthPlanConfig(
     })
   } else if (orm === 'prisma') {
     templates.push({
-      templateKey: 'auth/schema/prisma-base',
+      templateKey: 'auth/schema/prisma',
       outputPath: () => `${authDir}/schema.prisma`,
       overwriteStrategy: 'skip',
     })
-    if (features.some(f => ['magic-link', 'email-verification', 'password-reset'].includes(f))) {
-      templates.push({
-        templateKey: 'auth/schema/prisma-otp',
-        outputPath: () => `${authDir}/schema-otp.prisma`,
-        overwriteStrategy: 'skip',
-      })
-    }
-    if (features.some(f => f.startsWith('oauth-'))) {
-      templates.push({
-        templateKey: 'auth/schema/prisma-oauth',
-        outputPath: () => `${authDir}/schema-oauth.prisma`,
-        overwriteStrategy: 'skip',
-      })
-    }
-    if (features.includes('totp')) {
-      templates.push({
-        templateKey: 'auth/schema/prisma-totp',
-        outputPath: () => `${authDir}/schema-totp.prisma`,
-        overwriteStrategy: 'skip',
-      })
-    }
-    if (features.includes('jwt')) {
-      templates.push({
-        templateKey: 'auth/schema/prisma-refresh-tokens',
-        outputPath: () => `${authDir}/schema-refresh-tokens.prisma`,
-        overwriteStrategy: 'skip',
-      })
-    }
   }
 
   // framework adapter — stamp the right framework file + its dependencies.
@@ -406,6 +378,12 @@ export function createAuthPlanConfig(
       templateKey: 'auth/db/client',
       outputPath: () => `${src}/db/index.ts`,
       overwriteStrategy: 'skip', // never overwrite — user may have customised their db client
+    })
+  } else if (orm === 'prisma') {
+    templates.push({
+      templateKey: 'auth/templates/db/prisma-client',
+      outputPath: () => `${src}/lib/prisma.ts`,
+      overwriteStrategy: 'skip',
     })
   }
 
