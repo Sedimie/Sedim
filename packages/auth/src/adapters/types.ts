@@ -87,7 +87,9 @@ export interface DatabaseAdapter {
   // otp tokens
   createOtpToken(data: Omit<OtpToken, 'id'>): Promise<OtpToken>
   findOtpToken(tokenHash: string, type: OtpToken['type']): Promise<OtpToken | null>
-  deleteOtpToken(id: string): Promise<void>
+  /** Returns true for the one caller that deleted it, so a token cannot be used twice at the same moment. */
+  deleteOtpToken(id: string): Promise<boolean>
+  deleteOtpTokensOfType(userId: string, type: OtpToken['type']): Promise<void>
   deleteExpiredOtpTokens(userId: string): Promise<void>
 
   // oauth accounts
@@ -97,13 +99,15 @@ export interface DatabaseAdapter {
   // totp
   createTotpCredential(data: Omit<TotpCredential, 'createdAt'>): Promise<TotpCredential>
   findTotpCredential(userId: string): Promise<TotpCredential | null>
-  updateTotpLastUsedCounter(userId: string, counter: number): Promise<void>
+  /** Returns false if this counter or a later one was used already. */
+  updateTotpLastUsedCounter(userId: string, counter: number): Promise<boolean>
   deleteTotpCredential(userId: string): Promise<void>
 
   // backup codes
   createBackupCodes(codes: Omit<BackupCode, 'usedAt'>[]): Promise<void>
   findBackupCode(userId: string, codeHash: string): Promise<BackupCode | null>
-  markBackupCodeUsed(id: string): Promise<void>
+  /** Returns false if it was used already. */
+  markBackupCodeUsed(id: string): Promise<boolean>
   deleteAllBackupCodes(userId: string): Promise<void>
 
   // refresh tokens

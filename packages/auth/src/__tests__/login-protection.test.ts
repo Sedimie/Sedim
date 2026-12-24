@@ -14,6 +14,9 @@ import { generateTotpSecret } from '../core/totp.js'
 import type { DatabaseAdapter } from '../adapters/types.js'
 import { createMockDb } from './mock-db.js'
 
+// password hashing is slow on purpose, and slower while other tests run
+vi.setConfig({ testTimeout: 20_000 })
+
 // The website and README make these promises, so they are tested through the real operations.
 // The limiters are module-level, so every test uses its own email address.
 const SECRET = 'test-secret-at-least-32-characters-long'

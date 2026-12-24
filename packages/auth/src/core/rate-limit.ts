@@ -38,6 +38,8 @@ const MINUTE = 60 * 1000
 
 /** Per IP and email. */
 export const loginLimiter = createRateLimiter({ maxAttempts: 5, windowMs: 15 * MINUTE })
+/** Per email, from all addresses together. */
+export const accountLimiter = createRateLimiter({ maxAttempts: 10, windowMs: 15 * MINUTE })
 /** Per IP and email. */
 export const signupLimiter = createRateLimiter({ maxAttempts: 5, windowMs: 15 * MINUTE })
 /** Magic links and password resets, per email. */
@@ -46,6 +48,7 @@ export const emailLimiter = createRateLimiter({ maxAttempts: 3, windowMs: 15 * M
 export const totpLimiter = createRateLimiter({ maxAttempts: 5, windowMs: 5 * MINUTE })
 
 export const buildLoginKey = (ip: string, email: string) => `login:${ip}:${email}`
+export const buildAccountKey = (email: string) => `account:${email}`
 export const buildSignupKey = (ip: string, email: string) => `signup:${ip}:${email}`
 export const buildEmailKey = (email: string) => `email:${email}`
 export const buildTotpKey = (userId: string) => `totp:${userId}`

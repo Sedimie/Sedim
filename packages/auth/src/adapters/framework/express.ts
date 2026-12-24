@@ -109,6 +109,11 @@ export function createExpressAuthRouter(config: AuthConfig): Router {
 
   // does nothing if the app has parsed the body already
   router.use(express.json())
+  // Express 5 leaves it undefined when a request has no body
+  router.use((req: Request, _res: Response, next: NextFunction) => {
+    req.body ??= {}
+    next()
+  })
 
   // CSRF guard — validates on all mutating requests
   router.use((req: Request, res: Response, next: NextFunction) => {
@@ -135,8 +140,8 @@ export function createExpressAuthRouter(config: AuthConfig): Router {
     const { email, password } = req.body as { email: string; password: string }
     if (!isText(email, password)) { res.status(400).json({ error: 'email and password required' }); return }
     const ip = req.ip ?? 'unknown'
-    const r = await signupWithPassword(rc.db, ip, email, password)
-    if (!r.ok) { res.status(r.error === 'rate-limited' ? 429 : 409).json({ error: r.error }); return }
+    const r = await signupWithPassword(rc.db, ip, email, password, rc.rules, req.body)
+    if (!r.ok) { res.status(r.status ?? (r.error === 'rate-limited' ? 429 : 409)).json({ error: r.error }); return }
     setSessionCookie(res, r.data.token, r.data.session.expiresAt, rc)
     res.status(201).json({ user: sanitizeUser(r.data.user) })
   })
@@ -168,7 +173,7 @@ export function createExpressAuthRouter(config: AuthConfig): Router {
 
   router.get('/session', async (req: Request, res: Response) => {
     const r = await validateRequest(rc.db, getToken(req, rc))
-    if (!r) { res.status(401).json({ user: null }); return }
+    if (!r) { res.status(401).json({ user: null, error: 'unauthorized' }); return }
     res.status(200).json({ user: sanitizeUser(r.user) })
   })
 
@@ -201,10 +206,12 @@ export function createExpressAuthRouter(config: AuthConfig): Router {
     const { email } = req.body as { email: string }
     if (!isText(email)) { res.status(400).json({ error: 'email required' }); return }
     const ip = req.ip ?? 'unknown'
-    const r = await createMagicLink(rc.db, email, ip)
+    const r = await createMagicLink(rc.db, email, ip, rc.rules)
+    // a rule refused. Answer as usual, or the reply would tell who has an account
+    if (!r.ok && r.status) { res.status(200).json({ ok: true }); return }
     if (!r.ok) { res.status(r.error === 'rate-limited' ? 429 : 400).json({ error: r.error }); return }
     const magicLinkUrl = `${rc.basePath}/magic-link/verify?token=${r.data.token}`
-    sendEmail(buildMagicLinkEmail({ email, magicLinkUrl }), rc.email).catch(console.error)
+    sendEmail(buildMagicLinkEmail({ email: r.data.email, magicLinkUrl }), rc.email).catch(console.error)
     res.status(200).json({ ok: true })
   })
 
@@ -245,7 +252,7 @@ export function createExpressAuthRouter(config: AuthConfig): Router {
     res.clearCookie('oauth_state', { path: '/' })
     res.clearCookie('oauth_code_verifier', { path: '/' })
     const r = await handleOAuthCallback(rc.db, rc, provider, q['code']!, c['oauth_code_verifier']!)
-    if (!r.ok) { res.status(400).json({ error: r.error }); return }
+    if (!r.ok) { res.status(r.status ?? 400).json({ error: r.error }); return }
     // #if totp
     if (r.data.needsTotp) {
       setPendingMfaCookie(res, r.data.user.id, rc)
@@ -262,7 +269,7 @@ export function createExpressAuthRouter(config: AuthConfig): Router {
   router.post('/totp/verify', async (req: Request, res: Response) => {
     const userId = readPendingMfa(getCookies(req)['auth_pending_mfa'], rc.secret)
     const { code } = req.body as { code: string }
-    if (!userId || !isText(code)) { res.status(400).json({ error: 'invalid request' }); return }
+    if (!userId || !isText(code)) { res.status(userId ? 400 : 401).json({ error: 'invalid request' }); return }
     const ip = req.ip ?? 'unknown'
     const r = await completeTotpLogin(rc.db, rc.secret, userId, code, ip)
     if (!r.ok) { res.status(r.error === 'rate-limited' ? 429 : 401).json({ error: r.error }); return }
@@ -274,7 +281,7 @@ export function createExpressAuthRouter(config: AuthConfig): Router {
   router.post('/totp/backup', async (req: Request, res: Response) => {
     const userId = readPendingMfa(getCookies(req)['auth_pending_mfa'], rc.secret)
     const { code } = req.body as { code: string }
-    if (!userId || !isText(code)) { res.status(400).json({ error: 'invalid request' }); return }
+    if (!userId || !isText(code)) { res.status(userId ? 400 : 401).json({ error: 'invalid request' }); return }
     const r = await verifyBackupCode(rc.db, userId, code)
     if (!r.ok) { res.status(r.error === 'rate-limited' ? 429 : 401).json({ error: r.error }); return }
     res.clearCookie('auth_pending_mfa', { path: '/' })
@@ -286,7 +293,7 @@ export function createExpressAuthRouter(config: AuthConfig): Router {
   router.post('/totp/setup', async (req: Request, res: Response) => {
     const s = await validateRequest(rc.db, getToken(req, rc))
     if (!s) { res.status(401).json({ error: 'unauthorized' }); return }
-    const r = await startTotpSetup(rc.db, s.user, rc.secret, new URL(rc.appUrl).hostname)
+    const r = await startTotpSetup(rc.db, s.user, rc.secret, new URL(rc.appUrl).hostname, rc.rules)
     if (!r.ok) { res.status(400).json({ error: r.error }); return }
     res.status(200).json(r.data)
   })
@@ -339,7 +346,7 @@ export function createExpressAuthRouter(config: AuthConfig): Router {
     const r = await createPasswordResetToken(rc.db, email)
     if (r.ok && r.data.token) {
       const resetUrl = `${rc.appUrl}/reset-password?token=${r.data.token}`
-      sendEmail(buildPasswordResetEmail({ email, resetUrl }), rc.email).catch(console.error)
+      sendEmail(buildPasswordResetEmail({ email: r.data.email, resetUrl }), rc.email).catch(console.error)
     }
     res.status(200).json({ ok: true })
   })
@@ -347,7 +354,7 @@ export function createExpressAuthRouter(config: AuthConfig): Router {
   router.post('/password-reset/confirm', async (req: Request, res: Response) => {
     const { token, password } = req.body as { token: string; password: string }
     if (!isText(token, password)) { res.status(400).json({ error: 'token and password required' }); return }
-    const r = await confirmPasswordReset(rc.db, token, password)
+    const r = await confirmPasswordReset(rc.db, token, password, rc.rules, req.ip ?? 'unknown')
     if (!r.ok) { res.status(400).json({ error: r.error }); return }
     clearSessionCookie(res, rc)
     res.status(200).json({ ok: true })

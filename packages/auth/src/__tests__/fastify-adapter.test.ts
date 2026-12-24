@@ -129,7 +129,7 @@ describe('fastify adapter', () => {
         headers: { cookie: `csrf_token=t; auth_pending_mfa=pending:${user.id}`, 'x-csrf-token': 't' },
         payload: { code: '123456' },
       })
-      expect(res.statusCode).toBe(400)
+      expect(res.statusCode).toBe(401)
     })
 
     it('performs signup, sets session cookie and returns 201', async () => {

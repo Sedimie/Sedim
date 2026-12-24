@@ -1,4 +1,4 @@
-import type { DatabaseAdapter } from '../types.js'
+import type { DatabaseAdapter, User } from '../types.js'
 import type { EmailTransportConfig } from '../../core/email-transport.js'
 import { setRateLimitStore } from '../../core/rate-limit.js'
 import type { RateLimitStore } from '../../core/rate-limit-store.js'
@@ -115,12 +115,46 @@ export function discordProvider(clientId: string, clientSecret: string): OAuthPr
 }
 // #endif
 
+// ── Rules of your product ──────────────────────────────────────
+
+export interface Refusal {
+  /** HTTP status, such as 403. */
+  status: number
+  error: string
+}
+
+export interface SignupRequest {
+  /** Trimmed and in lower case. */
+  email: string
+  method: 'password' | 'magic-link' | 'oauth'
+  /** Everything the client sent to POST /signup, unchecked. Empty for the other methods. */
+  input: Record<string, unknown>
+}
+
+/** Every rule is optional. */
+export interface AuthRules {
+  /** Sends every email of auth your way, instead of with the SMTP_* settings. A failure is logged. */
+  sendEmail?(mail: { to: string; subject: string; text: string; html: string }): Promise<void> | void
+  /** Default 8. */
+  minPasswordLength?: number
+  /** Runs right before a new account is stored, for every way to sign up. Return a refusal to stop it. */
+  beforeSignup?(signup: SignupRequest): Promise<Refusal | void> | Refusal | void
+  /** Runs once for each new account, before the answer is sent. */
+  afterSignup?(user: User, signup: SignupRequest): Promise<void> | void
+  /**
+   * Default true: people confirm their email address before they turn on 2FA. Only set it to false
+   * without magic links and OAuth, because the first sign-in with those removes unconfirmed 2FA.
+   */
+  confirmEmailBefore2fa?: boolean
+}
+
 // ── Auth config ───────────────────────────────────────────────
 
 export interface AuthConfig {
   db: DatabaseAdapter
   /** AUTH_SECRET env var — used to sign state params. Min 32 chars. */
   secret: string
+  rules?: AuthRules
   providers?: OAuthProviderConfig[]
   cookieName?: string
   /** Defaults to true in production (process.env.NODE_ENV === 'production'). */
@@ -138,6 +172,7 @@ export interface AuthConfig {
    *   { transport: 'postmark', postmark: { apiKey: 'xxx' } }
    *   { transport: 'ses', ses: { region: 'us-east-1', from: 'noreply@domain.com' } }
    *   { transport: 'nodemailer', smtp: { host, port, user, pass, from } }
+   *   { transport: 'custom', send: ({ to, subject, html, text }) => myMailer(...) }
    */
   email?: EmailTransportConfig
 }
@@ -145,6 +180,7 @@ export interface AuthConfig {
 export interface ResolvedAuthConfig {
   db: DatabaseAdapter
   secret: string
+  rules?: AuthRules
   providers: OAuthProviderConfig[]
   cookieName: string
   secureCookies: boolean
@@ -154,6 +190,11 @@ export interface ResolvedAuthConfig {
   appUrl: string
   providerMap: Map<string, OAuthProviderConfig>
   email: EmailTransportConfig
+}
+
+function rulesEmail(rules: AuthRules | undefined): EmailTransportConfig | undefined {
+  if (!rules?.sendEmail) return undefined
+  return { transport: 'custom', send: async mail => rules.sendEmail?.({ to: mail.to, subject: mail.subject, text: mail.text ?? '', html: mail.html }) }
 }
 
 export function resolveConfig(config: AuthConfig): ResolvedAuthConfig {
@@ -169,6 +210,6 @@ export function resolveConfig(config: AuthConfig): ResolvedAuthConfig {
     secureCookies: config.secureCookies ?? process.env['NODE_ENV'] === 'production',
     basePath: new URL(config.basePath ?? '/auth', appUrl).href.replace(/\/$/, ''),
     appUrl,
-    email: config.email ?? { transport: 'nodemailer' as const, smtp: { host: process.env.SMTP_HOST!, port: parseInt(process.env.SMTP_PORT ?? '587'), user: process.env.SMTP_USER!, pass: process.env.SMTP_PASS!, from: process.env.SMTP_FROM ?? 'Sedim <noreply@sedim.dev>' } },
+    email: rulesEmail(config.rules) ?? config.email ?? { transport: 'nodemailer' as const, smtp: { host: process.env.SMTP_HOST!, port: parseInt(process.env.SMTP_PORT ?? '587'), user: process.env.SMTP_USER!, pass: process.env.SMTP_PASS!, from: process.env.SMTP_FROM ?? 'Sedim <noreply@sedim.dev>' } },
   }
 }

@@ -101,7 +101,11 @@ export function createMockDb() {
     },
 
     async deleteOtpToken(id: string) {
-      otpTokens.delete(id)
+      return otpTokens.delete(id)
+    },
+
+    async deleteOtpTokensOfType(userId: string, type: string) {
+      for (const t of [...otpTokens.values()]) if (t.userId === userId && t.type === type) otpTokens.delete(t.id)
     },
 
     async deleteExpiredOtpTokens(_userId: string) {
@@ -125,7 +129,10 @@ export function createMockDb() {
       return totp.get(userId) ?? null
     },
     async updateTotpLastUsedCounter(userId: string, lastUsedCounter: number) {
-      totp.set(userId, { ...totp.get(userId)!, lastUsedCounter })
+      const credential = totp.get(userId)!
+      if (credential.lastUsedCounter !== null && credential.lastUsedCounter >= lastUsedCounter) return false
+      totp.set(userId, { ...credential, lastUsedCounter })
+      return true
     },
     async deleteTotpCredential(userId: string) {
       totp.delete(userId)
@@ -137,7 +144,10 @@ export function createMockDb() {
       return backupCodes.find(c => c.userId === userId && c.codeHash === codeHash) ?? null
     },
     async markBackupCodeUsed(id: string) {
-      backupCodes.find(c => c.id === id)!.usedAt = new Date()
+      const code = backupCodes.find(c => c.id === id)!
+      if (code.usedAt) return false
+      code.usedAt = new Date()
+      return true
     },
     async deleteAllBackupCodes(userId: string) {
       backupCodes = backupCodes.filter(c => c.userId !== userId)

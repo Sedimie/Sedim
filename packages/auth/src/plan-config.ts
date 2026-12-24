@@ -136,6 +136,20 @@ export function createAuthPlanConfig(
     overwriteStrategy: 'ask',
   })
 
+  templates.push({
+    templateKey: 'auth/templates/rules',
+    outputPath: () => `${authDir}/rules.ts`,
+    overwriteStrategy: 'ask',
+  })
+  // older CLIs cannot read .md templates
+  if (ctx.supports?.includes('feature-blocks')) {
+    templates.push({
+      templateKey: 'auth/templates/AGENTS.md',
+      outputPath: () => `${authDir}/AGENTS.md`,
+      overwriteStrategy: 'skip',
+    })
+  }
+
   // barrel index
   templates.push({
     // only Next.js has a server getSession() and UI files next to the server code
@@ -323,6 +337,15 @@ export function createAuthPlanConfig(
         overwriteStrategy: 'ask',
       })
     }
+  }
+
+  // a client for the user's own tests
+  if (ctx.supports?.includes('feature-blocks')) {
+    templates.push({
+      templateKey: 'auth/templates/testing',
+      outputPath: () => `${src}/sedim/testing.ts`,
+      overwriteStrategy: 'skip',
+    })
   }
 
   // DB adapter wiring file — one level above sedim/auth

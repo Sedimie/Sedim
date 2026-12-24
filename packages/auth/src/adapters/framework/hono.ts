@@ -139,11 +139,15 @@ export function createHonoAuthRoutes(config: AuthConfig) {
   // #if email-password
   // POST /signup
   app.post('/signup', async (c) => {
-    const { email, password } = await c.req.json<{ email: string; password: string }>()
+    const input = await readJson<{ email: string; password: string }>(c.req)
+    const { email, password } = input
     if (!isText(email, password)) return c.json({ error: 'email and password required' }, 400)
     const ip = c.req.header('x-forwarded-for')?.split(',')[0]?.trim() ?? 'unknown'
-    const result = await signupWithPassword(resolved.db, ip, email, password)
-    if (!result.ok) return c.json({ error: result.error }, result.error === 'rate-limited' ? 429 : 409)
+    const result = await signupWithPassword(resolved.db, ip, email, password, resolved.rules, input)
+    if (!result.ok) {
+      const status = result.status ?? (result.error === 'rate-limited' ? 429 : 409)
+      return c.json({ error: result.error }, status as 409)
+    }
 
     setSessionCookie(c, result.data.token, result.data.session.expiresAt, resolved)
     return c.json({ user: sanitizeUser(result.data.user) }, 201)
@@ -151,7 +155,7 @@ export function createHonoAuthRoutes(config: AuthConfig) {
 
   // POST /login
   app.post('/login', async (c) => {
-    const { email, password } = await c.req.json<{ email: string; password: string }>()
+    const { email, password } = await readJson<{ email: string; password: string }>(c.req)
     if (!isText(email, password)) return c.json({ error: 'email and password required' }, 400)
     const ip = c.req.header('x-forwarded-for')?.split(',')[0]?.trim() ?? 'unknown'
     const result = await loginWithPassword(resolved.db, ip, email, password)
@@ -181,7 +185,7 @@ export function createHonoAuthRoutes(config: AuthConfig) {
   app.get('/session', async (c) => {
     const token = getCookie(c, resolved.cookieName) ?? null
     const result = await validateRequest(resolved.db, token)
-    if (!result) return c.json({ user: null }, 401)
+    if (!result) return c.json({ user: null, error: 'unauthorized' }, 401)
     return c.json({ user: sanitizeUser(result.user) })
   })
 
@@ -199,7 +203,7 @@ export function createHonoAuthRoutes(config: AuthConfig) {
     const token = getCookie(c, resolved.cookieName) ?? null
     const result = await validateRequest(resolved.db, token)
     if (!result) return c.json({ error: 'unauthorized' }, 401)
-    const { sessionId } = await c.req.json<{ sessionId: string }>()
+    const { sessionId } = await readJson<{ sessionId: string }>(c.req)
     if (!isText(sessionId)) return c.json({ error: 'sessionId required' }, 400)
     await revokeSession(resolved.db, result.user.id, sessionId)
     return c.json({ ok: true })
@@ -218,13 +222,15 @@ export function createHonoAuthRoutes(config: AuthConfig) {
   // #if magic-link
   // POST /magic-link
   app.post('/magic-link', async (c) => {
-    const { email } = await c.req.json<{ email: string }>()
+    const { email } = await readJson<{ email: string }>(c.req)
     if (!isText(email)) return c.json({ error: 'email required' }, 400)
     const ip = c.req.header('x-forwarded-for')?.split(',')[0]?.trim() ?? 'unknown'
-    const result = await createMagicLink(resolved.db, email, ip)
+    const result = await createMagicLink(resolved.db, email, ip, resolved.rules)
+    // a rule refused. Answer as usual, or the reply would tell who has an account
+    if (!result.ok && result.status) return c.json({ ok: true })
     if (!result.ok) return c.json({ error: result.error }, result.error === 'rate-limited' ? 429 : 400)
     const magicLinkUrl = `${resolved.basePath}/magic-link/verify?token=${result.data.token}`
-    sendEmail(buildMagicLinkEmail({ email, magicLinkUrl }), resolved.email).catch(console.error)
+    sendEmail(buildMagicLinkEmail({ email: result.data.email, magicLinkUrl }), resolved.email).catch(console.error)
     return c.json({ ok: true })
   })
 
@@ -277,7 +283,7 @@ export function createHonoAuthRoutes(config: AuthConfig) {
     deleteCookie(c, 'oauth_code_verifier', { path: '/' })
 
     const result = await handleOAuthCallback(resolved.db, resolved, provider, code, codeVerifier)
-    if (!result.ok) return c.json({ error: result.error }, 400)
+    if (!result.ok) return c.json({ error: result.error }, (result.status ?? 400) as 400)
     // #if totp
     if (result.data.needsTotp) {
       setPendingMfaCookie(c, result.data.user.id, resolved)
@@ -294,8 +300,8 @@ export function createHonoAuthRoutes(config: AuthConfig) {
   // POST /totp/verify
   app.post('/totp/verify', async (c) => {
     const userId = readPendingMfa(getCookie(c, 'auth_pending_mfa'), resolved.secret)
-    const { code } = await c.req.json<{ code: string }>()
-    if (!userId || !isText(code)) return c.json({ error: 'invalid request' }, 400)
+    const { code } = await readJson<{ code: string }>(c.req)
+    if (!userId || !isText(code)) return c.json({ error: 'invalid request' }, userId ? 400 : 401)
 
     const ip = c.req.header('x-forwarded-for')?.split(',')[0]?.trim() ?? 'unknown'
     const result = await completeTotpLogin(resolved.db, resolved.secret, userId, code, ip)
@@ -309,8 +315,8 @@ export function createHonoAuthRoutes(config: AuthConfig) {
   // POST /totp/backup
   app.post('/totp/backup', async (c) => {
     const userId = readPendingMfa(getCookie(c, 'auth_pending_mfa'), resolved.secret)
-    const { code } = await c.req.json<{ code: string }>()
-    if (!userId || !isText(code)) return c.json({ error: 'invalid request' }, 400)
+    const { code } = await readJson<{ code: string }>(c.req)
+    if (!userId || !isText(code)) return c.json({ error: 'invalid request' }, userId ? 400 : 401)
 
     const result = await verifyBackupCode(resolved.db, userId, code)
     if (!result.ok) return c.json({ error: result.error }, result.error === 'rate-limited' ? 429 : 401)
@@ -324,7 +330,7 @@ export function createHonoAuthRoutes(config: AuthConfig) {
   app.post('/totp/setup', async (c) => {
     const current = await validateRequest(resolved.db, getCookie(c, resolved.cookieName) ?? null)
     if (!current) return c.json({ error: 'unauthorized' }, 401)
-    const result = await startTotpSetup(resolved.db, current.user, resolved.secret, new URL(resolved.appUrl).hostname)
+    const result = await startTotpSetup(resolved.db, current.user, resolved.secret, new URL(resolved.appUrl).hostname, resolved.rules)
     if (!result.ok) return c.json({ error: result.error }, 400)
     return c.json(result.data)
   })
@@ -332,7 +338,7 @@ export function createHonoAuthRoutes(config: AuthConfig) {
   app.post('/totp/enable', async (c) => {
     const current = await validateRequest(resolved.db, getCookie(c, resolved.cookieName) ?? null)
     if (!current) return c.json({ error: 'unauthorized' }, 401)
-    const { setupToken, code } = await c.req.json<{ setupToken: string; code: string }>()
+    const { setupToken, code } = await readJson<{ setupToken: string; code: string }>(c.req)
     if (!isText(setupToken, code)) return c.json({ error: 'setupToken and code required' }, 400)
     const result = await enableTotp(resolved.db, resolved.secret, current.user.id, setupToken, code)
     if (!result.ok) return c.json({ error: result.error }, 400)
@@ -342,7 +348,7 @@ export function createHonoAuthRoutes(config: AuthConfig) {
   app.post('/totp/disable', async (c) => {
     const current = await validateRequest(resolved.db, getCookie(c, resolved.cookieName) ?? null)
     if (!current) return c.json({ error: 'unauthorized' }, 401)
-    const { code } = await c.req.json<{ code: string }>()
+    const { code } = await readJson<{ code: string }>(c.req)
     if (!isText(code)) return c.json({ error: 'code required' }, 400)
     const result = await disableTotp(resolved.db, resolved.secret, current.user.id, code)
     if (!result.ok) return c.json({ error: result.error }, result.error === 'rate-limited' ? 429 : 400)
@@ -373,21 +379,21 @@ export function createHonoAuthRoutes(config: AuthConfig) {
   // #if email-password
   // POST /password-reset/request
   app.post('/password-reset/request', async (c) => {
-    const { email } = await c.req.json<{ email: string }>()
+    const { email } = await readJson<{ email: string }>(c.req)
     if (!isText(email)) return c.json({ error: 'email required' }, 400)
     const result = await createPasswordResetToken(resolved.db, email)
     if (result.ok && result.data.token) {
       const resetUrl = `${resolved.appUrl}/reset-password?token=${result.data.token}`
-      sendEmail(buildPasswordResetEmail({ email, resetUrl }), resolved.email).catch(console.error)
+      sendEmail(buildPasswordResetEmail({ email: result.data.email, resetUrl }), resolved.email).catch(console.error)
     }
     return c.json({ ok: true })
   })
 
   // POST /password-reset/confirm
   app.post('/password-reset/confirm', async (c) => {
-    const { token, password } = await c.req.json<{ token: string; password: string }>()
+    const { token, password } = await readJson<{ token: string; password: string }>(c.req)
     if (!isText(token, password)) return c.json({ error: 'token and password required' }, 400)
-    const result = await confirmPasswordReset(resolved.db, token, password)
+    const result = await confirmPasswordReset(resolved.db, token, password, resolved.rules, c.req.header('x-forwarded-for')?.split(',')[0]?.trim() ?? 'unknown')
     if (!result.ok) return c.json({ error: result.error }, 400)
     deleteCookie(c, resolved.cookieName, { path: '/' })
     return c.json({ ok: true })
@@ -417,6 +423,11 @@ export function createHonoAuthRoutes(config: AuthConfig) {
   // #endif
 
   return app
+}
+
+/** A missing or broken body reads as empty, so the checks of each route answer it. */
+async function readJson<T>(req: { json(): Promise<unknown> }): Promise<T> {
+  return ((await req.json().catch(() => null)) ?? {}) as T
 }
 
 function sanitizeUser(user: User): Omit<User, 'passwordHash'> {

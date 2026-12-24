@@ -1,3 +1,4 @@
+import { isNull, or, type SQL } from 'drizzle-orm'
 import type { Session } from '../core/session.js'
 import type { DatabaseAdapter, User, OtpToken, OAuthAccount, TotpCredential, BackupCode, RefreshToken } from './types.js'
 
@@ -92,10 +93,10 @@ interface DrizzleUpdateBuilder {
   // Promise<unknown> (not Promise<void>) so drivers whose terminal operations resolve to
   // a query-result object (e.g. Neon's NeonHttpQueryResult) stay assignable. The adapter
   // discards these results.
-  set(data: unknown): { where(condition: unknown): Promise<unknown> }
+  set(data: unknown): { where(condition: unknown): Promise<unknown> & { returning(): Promise<unknown[]> } }
 }
 interface DrizzleDeleteBuilder {
-  where(condition: unknown): Promise<unknown>
+  where(condition: unknown): Promise<unknown> & { returning(): Promise<unknown[]> }
 }
 interface DrizzleGtBuilder {
   where(condition: unknown): Promise<unknown>
@@ -222,7 +223,11 @@ export function createDrizzleAdapter(
     },
 
     async deleteOtpToken(id) {
-      await db.delete(schema.otpTokens).where(eq(schema.otpTokens['id'], id))
+      return (await db.delete(schema.otpTokens).where(eq(schema.otpTokens['id'], id)).returning()).length > 0
+    },
+
+    async deleteOtpTokensOfType(userId, type) {
+      await db.delete(schema.otpTokens).where(and(eq(schema.otpTokens['userId'], userId), eq(schema.otpTokens['type'], type)))
     },
 
     async deleteExpiredOtpTokens(userId) {
@@ -272,10 +277,13 @@ export function createDrizzleAdapter(
     },
 
     async updateTotpLastUsedCounter(userId, counter) {
-      await db
+      const last = schema.totpCredentials['lastUsedCounter']
+      const updated = await db
         .update(schema.totpCredentials)
         .set({ lastUsedCounter: counter })
-        .where(eq(schema.totpCredentials['userId'], userId))
+        .where(and(eq(schema.totpCredentials['userId'], userId), or(isNull(last), lt(last, counter) as SQL)))
+        .returning()
+      return updated.length > 0
     },
 
     async deleteTotpCredential(userId) {
@@ -302,10 +310,12 @@ export function createDrizzleAdapter(
     },
 
     async markBackupCodeUsed(id) {
-      await db
+      const updated = await db
         .update(schema.backupCodes)
         .set({ usedAt: new Date() })
-        .where(eq(schema.backupCodes['id'], id))
+        .where(and(eq(schema.backupCodes['id'], id), isNull(schema.backupCodes['usedAt'])))
+        .returning()
+      return updated.length > 0
     },
 
     async deleteAllBackupCodes(userId) {

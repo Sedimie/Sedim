@@ -6,6 +6,7 @@
 //   resend      — Resend API (https://resend.com)
 //   postmark    — Postmark API (https://postmarkapp.com)
 //   ses         — AWS SES HTTP API (via fetch, no SDK needed)
+//   custom      — your own function
 //
 // Usage in AuthConfig:
 //
@@ -13,6 +14,7 @@
 //   email: { transport: 'resend', resend: { apiKey: process.env.RESEND_API_KEY! } }
 //   email: { transport: 'postmark', postmark: { apiKey: process.env.POSTMARK_API_KEY! } }
 //   email: { transport: 'ses', ses: { region, accessKeyId, secretAccessKey } }
+//   email: { transport: 'custom', send: ({ to, subject, html, text }) => myMailer(...) }
 
 export interface EmailOptions {
   to: string
@@ -130,7 +132,7 @@ async function sendViaSmtp(cfg: SmtpConfig, opts: EmailOptions): Promise<void> {
 
 // ── Unified sendEmail ────────────────────────────────────────────────
 
-export type EmailTransportType = 'nodemailer' | 'resend' | 'postmark' | 'ses'
+export type EmailTransportType = 'nodemailer' | 'resend' | 'postmark' | 'ses' | 'custom'
 
 export interface EmailTransportConfig {
   transport: EmailTransportType
@@ -138,6 +140,7 @@ export interface EmailTransportConfig {
   resend?: ResendConfig
   postmark?: PostmarkConfig
   ses?: SesConfig
+  send?: (email: EmailOptions) => Promise<void> | void
   /** Defaults to 'Sedim <noreply@sedim.dev>' */
   defaultFrom?: string
 }
@@ -158,6 +161,10 @@ export async function sendEmail(opts: EmailOptions, config: EmailTransportConfig
     case 'ses':
       if (!config.ses) throw new Error('SES transport requires { region, from }')
       await sendViaSes(config.ses, enriched)
+      break
+    case 'custom':
+      if (!config.send) throw new Error('Custom transport requires a send function')
+      await config.send(enriched)
       break
     case 'nodemailer':
     default:
