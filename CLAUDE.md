@@ -67,7 +67,7 @@ Sedim/
 
 - **Session-based auth, NOT pure JWT.** The session token is a 40-char random string, SHA-256 hashed, stored as the session ID in the DB. httpOnly cookie holds the raw token. This gives full revocation capability.
 - **PKCE required on all OAuth flows.** RFC 7636 S256 only. No "plain" method.
-- **Rate limiting is inline** (not a separate stamped file) — lives in `operations.ts` and is called per-request.
+- **Rate limits live in `core/rate-limit.ts`** and are always stamped. `operations.ts` calls `take()` before the slow work, so parallel guesses cannot slip through.
 - **RBAC/ABAC are middleware factories** exported from `operations.ts`. Users apply them in their own route files.
 - **TOTP secrets encrypted at rest** using AES-256-GCM with a key derived from `AUTH_SECRET`.
 - **Magic link is non-leaking** — always returns success to prevent email enumeration.
@@ -82,7 +82,7 @@ Sedim/
 | `src/core/pkce.ts` | RFC 7636 PKCE — S256 code challenge |
 | `src/core/totp.ts` | RFC 6238 TOTP (Google Authenticator compatible) |
 | `src/core/totp-crypto.ts` | AES-256-GCM encryption for TOTP secrets |
-| `src/core/rate-limit.ts` | Sliding-window rate limiter (in-memory Map) |
+| `src/core/rate-limit.ts` | Attempt limits. Counts live in `rate-limit-store.ts` (memory or Redis) |
 | `src/core/rbac.ts` | Role definitions + hasPermission/requireRole helpers |
 | `src/core/abac.ts` | Policy engine for attribute-based access control |
 | `src/core/jwt.ts` | Hybrid JWT: short-lived signed JWT + DB-backed refresh tokens |
@@ -197,7 +197,7 @@ These are known and acceptable for v1:
 
 1. **`email.ts` consolidation** — `core/email.ts` is consolidated into `core/email-transport.ts`. `email-transport.ts` is the single stamped email implementation supporting multiple transports (nodemailer, resend, postmark, ses). `core/email.ts` re-exports from `email-transport.ts` for backwards compatibility with legacy projects.
 
-2. **`RedisRateLimitStore`** — only in comments. The `RateLimitStore` interface allows any implementation. Implement it when multi-instance production deployment is needed.
+2. **Rate limit windows are fixed with Redis**, so a guesser can use two windows' worth of attempts around a boundary. The account lock after 10 failures still applies.
 
 3. **`sedim.config.ts` preferences and overrides** — `preferences` (`ui`, `confirmBeforeWrite`, `dryRunByDefault`) and `overrides` (`framework`, `orm`, `db`, `language`, `moduleSystem`, `structure`, `codeArchitecture`) are validated by `validate-sedim-config.ts` and applied by the thinker and detector via `applyConfigOverrides`.
 

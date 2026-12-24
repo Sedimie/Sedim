@@ -231,7 +231,7 @@ export function createExpressAuthRouter(config: AuthConfig): Router {
     const { code } = req.body as { code: string }
     if (!userId || !isText(code)) { res.status(400).json({ error: 'invalid request' }); return }
     const r = await verifyBackupCode(rc.db, userId, code)
-    if (!r.ok) { res.status(401).json({ error: r.error }); return }
+    if (!r.ok) { res.status(r.error === 'rate-limited' ? 429 : 401).json({ error: r.error }); return }
     res.clearCookie('auth_pending_mfa', { path: '/' })
     setSessionCookie(res, r.data.token, r.data.session.expiresAt, rc)
     res.status(200).json({ user: sanitizeUser(r.data.user) })

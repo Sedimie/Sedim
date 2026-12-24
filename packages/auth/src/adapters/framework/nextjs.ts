@@ -316,7 +316,7 @@ export function createNextjsAuthHandlers(config: AuthConfig): {
         return NextResponse.json({ error: 'invalid request' }, { status: 400 })
       }
       const result = await verifyBackupCode(resolved.db, userId, code)
-      if (!result.ok) return NextResponse.json({ error: result.error }, { status: 401 })
+      if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.error === 'rate-limited' ? 429 : 401 })
 
       const response = NextResponse.json({ user: sanitizeUser(result.data.user) })
       response.cookies.delete('auth_pending_mfa')

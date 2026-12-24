@@ -281,7 +281,7 @@ export function createHonoAuthRoutes(config: AuthConfig) {
     if (!userId || !isText(code)) return c.json({ error: 'invalid request' }, 400)
 
     const result = await verifyBackupCode(resolved.db, userId, code)
-    if (!result.ok) return c.json({ error: result.error }, 401)
+    if (!result.ok) return c.json({ error: result.error }, result.error === 'rate-limited' ? 429 : 401)
 
     deleteCookie(c, 'auth_pending_mfa', { path: '/' })
     setSessionCookie(c, result.data.token, result.data.session.expiresAt, resolved)

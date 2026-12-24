@@ -85,7 +85,7 @@ export function createAuthPlanConfig(
     outputPath: () => `${authDir}/core/abac.ts`,
     overwriteStrategy: 'skip',
   })
-  // oidc, totp-crypto, email-transport, rate-limit-store are also imported by the
+  // oidc, totp-crypto, email-transport, rate-limit and its store are also imported by the
   // always-stamped framework adapter (operations.ts / framework-config.ts / the route
   // factory), so they must always be stamped too — otherwise their imports dangle.
   templates.push({
@@ -109,14 +109,11 @@ export function createAuthPlanConfig(
     overwriteStrategy: 'skip',
   })
 
-  // rate limiting — stamped when any auth feature is selected
-  if (selectedFeatures.some(f => ['email-password', 'magic-link', 'totp'].includes(f))) {
-    templates.push({
-      templateKey: 'auth/core/rate-limit',
-      outputPath: () => `${authDir}/core/rate-limit.ts`,
-      overwriteStrategy: 'skip',
-    })
-  }
+  templates.push({
+    templateKey: 'auth/core/rate-limit',
+    outputPath: () => `${authDir}/core/rate-limit.ts`,
+    overwriteStrategy: 'skip',
+  })
 
   // adapter types — always stamped
   templates.push({

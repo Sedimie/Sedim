@@ -1,155 +1,75 @@
-// src/core/rate-limit-store.ts
-// ── Rate limiter store abstraction ─────────────────────────────────────
-// Allows swapping between in-memory (default) and Redis-backed stores.
-// To use Redis: pass a RedisRateLimitStore instance to AuthConfig.
+// src/sedim/auth/core/rate-limit-store.ts
+// Where login attempts are counted. Memory is the default and works for one server.
+// Several servers or serverless need Redis, so that they share one count:
 //
-// Usage:
-//   const limiter = createRateLimiter({
-//     maxAttempts: 5,
-//     store: new InMemoryRateLimitStore(), // default
-//   })
-//
-//   const prodLimiter = createRateLimiter({
-//     maxAttempts: 5,
-//     store: new RedisRateLimitStore(redisClient), // multi-instance production
-//   })
-//
-// The store interface is intentionally minimal — swap implementations without
-// touching any auth logic.
-
-export interface RateLimitEntry {
-  count: number
-  oldest: number
-  blockedUntil: number | null
-}
+//   import { Redis } from 'ioredis'
+//   rateLimiter: { store: new RedisRateLimitStore(new Redis(process.env.REDIS_URL!)) }
 
 export interface RateLimitStore {
-  get(key: string): Promise<RateLimitEntry | undefined> | RateLimitEntry | undefined
-  set(key: string, entry: RateLimitEntry, ttlSeconds?: number): Promise<void> | void
-  delete(key: string): Promise<void> | void
+  /** Adds one attempt and returns the count in the current window. Must be atomic. */
+  increment(key: string, windowMs: number): number | Promise<number>
+  delete(key: string, windowMs: number): void | Promise<void>
 }
 
-/** In-memory store using a Map. Single-process only — use Redis in multi-instance prod. */
 export class InMemoryRateLimitStore implements RateLimitStore {
-  private map = new Map<string, RateLimitEntry>()
+  private entries = new Map<string, { count: number; expiresAt: number }>()
+  private nextSweep = 0
 
-  get(key: string): RateLimitEntry | undefined {
-    return this.map.get(key)
-  }
-
-  set(key: string, entry: RateLimitEntry): void {
-    this.map.set(key, entry)
+  increment(key: string, windowMs: number): number {
+    const now = Date.now()
+    if (now > this.nextSweep) {
+      for (const [k, entry] of this.entries) if (entry.expiresAt <= now) this.entries.delete(k)
+      this.nextSweep = now + 60_000
+    }
+    const entry = this.entries.get(key)
+    if (!entry || entry.expiresAt <= now) {
+      this.entries.set(key, { count: 1, expiresAt: now + windowMs })
+      return 1
+    }
+    return ++entry.count
   }
 
   delete(key: string): void {
-    this.map.delete(key)
-  }
-
-  clear(): void {
-    this.map.clear()
+    this.entries.delete(key)
   }
 }
 
-/**
- * Minimal duck-typed interface matching ioredis, @redis/client, and @upstash/redis.
- */
+/** The commands used here. ioredis, redis and @upstash/redis clients all fit. */
 export interface RedisClientLike {
-  hgetall?(key: string): Promise<Record<string, string> | null | undefined>
-  hset?(key: string, ...args: (string | number)[]): Promise<unknown>
-  expire?(key: string, seconds: number): Promise<unknown>
+  incr(key: string): Promise<number>
+  expire(key: string, seconds: number): Promise<unknown>
   del(key: string): Promise<unknown>
-  get?(key: string): Promise<string | null | undefined>
-  set?(key: string, value: string, ...args: unknown[]): Promise<unknown>
 }
 
-export interface RedisStoreOptions {
-  /** Key prefix in Redis. Default: 'sedim:rl:' */
-  prefix?: string
-  /** Default TTL in seconds if not specified. Default: 3600 (1 hour). */
-  defaultTtlSeconds?: number
-}
-
-/**
- * Redis-backed store for multi-instance deployments.
- * Works with ioredis, @redis/client, @upstash/redis, or any compatible client.
- */
 export class RedisRateLimitStore implements RateLimitStore {
-  private prefix: string
-  private defaultTtl: number
+  // counts on this server while Redis is down, so an outage does not allow unlimited guesses
+  private fallback = new InMemoryRateLimitStore()
 
   constructor(
     private client: RedisClientLike,
-    options: RedisStoreOptions = {},
-  ) {
-    this.prefix = options.prefix ?? 'sedim:rl:'
-    this.defaultTtl = options.defaultTtlSeconds ?? 3600
+    private prefix = 'sedim:rl:',
+  ) {}
+
+  // The window number is part of the key, so a count can never outlive its window,
+  // even if the process stops between incr and expire.
+  private key(key: string, windowMs: number): string {
+    return `${this.prefix}${key}:${Math.floor(Date.now() / windowMs)}`
   }
 
-  private k(key: string): string {
-    return this.prefix + key
-  }
-
-  async get(key: string): Promise<RateLimitEntry | undefined> {
-    const fullKey = this.k(key)
+  async increment(key: string, windowMs: number): Promise<number> {
     try {
-      if (typeof this.client.hgetall === 'function') {
-        const raw = await this.client.hgetall(fullKey)
-        if (!raw || !raw.count) return undefined
-        return {
-          count: parseInt(raw.count, 10),
-          oldest: parseInt(raw.oldest, 10),
-          blockedUntil: raw.blockedUntil ? parseInt(raw.blockedUntil, 10) : null,
-        }
-      }
-
-      if (typeof this.client.get === 'function') {
-        const rawStr = await this.client.get(fullKey)
-        if (!rawStr) return undefined
-        return JSON.parse(rawStr) as RateLimitEntry
-      }
-
-      return undefined
-    } catch {
-      return undefined
+      const redisKey = this.key(key, windowMs)
+      const count = await this.client.incr(redisKey)
+      await this.client.expire(redisKey, Math.ceil(windowMs / 1000))
+      return count
+    } catch (err) {
+      console.error('[sedim/auth] Redis rate limit failed, counting in memory:', err)
+      return this.fallback.increment(key, windowMs)
     }
   }
 
-  async set(key: string, entry: RateLimitEntry, ttlSeconds?: number): Promise<void> {
-    const fullKey = this.k(key)
-    const ttl = ttlSeconds ?? this.defaultTtl
-
-    try {
-      if (typeof this.client.hset === 'function') {
-        const fields: (string | number)[] = [
-          'count',
-          entry.count,
-          'oldest',
-          entry.oldest,
-        ]
-        if (entry.blockedUntil !== null) {
-          fields.push('blockedUntil', entry.blockedUntil)
-        }
-        await this.client.hset(fullKey, ...fields)
-        if (typeof this.client.expire === 'function') {
-          await this.client.expire(fullKey, ttl)
-        }
-        return
-      }
-
-      if (typeof this.client.set === 'function') {
-        await this.client.set(fullKey, JSON.stringify(entry), 'EX', ttl)
-      }
-    } catch {
-      // Safe fallback on redis transport error
-    }
-  }
-
-  async delete(key: string): Promise<void> {
-    const fullKey = this.k(key)
-    try {
-      await this.client.del(fullKey)
-    } catch {
-      // Safe fallback
-    }
+  async delete(key: string, windowMs: number): Promise<void> {
+    this.fallback.delete(key)
+    await this.client.del(this.key(key, windowMs)).catch(() => {}) // it expires by itself
   }
 }

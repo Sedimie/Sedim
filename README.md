@@ -94,7 +94,7 @@ src/sedim/auth/
 │   ├── pkce.ts               - RFC 7636 PKCE (S256 only)
 │   ├── totp.ts               - RFC 6238 TOTP (Google Authenticator compatible)
 │   ├── totp-crypto.ts        - AES-256-GCM encryption for TOTP secrets
-│   ├── rate-limit.ts         - sliding-window rate limiter
+│   ├── rate-limit.ts         - attempt limits for login, email and 2FA
 │   ├── rbac.ts                - role-based access control
 │   ├── abac.ts                - attribute-based access control
 │   ├── jwt.ts                 - hybrid JWT (short-lived signed + DB-backed refresh)
@@ -151,7 +151,7 @@ Auth is the first Sedim module. It ships with everything, none of it is a black 
 | **Magic links** | No email enumeration, supports SMTP / Resend / Postmark / SES |
 | **JWT** | Hybrid: short-lived signed JWTs + DB-backed refresh tokens |
 | **RBAC / ABAC** | Role and attribute-based access control middleware |
-| **Rate limiting** | Sliding window, in-memory or Redis store |
+| **Rate limiting** | In-memory or Redis store |
 
 ### Stack Support
 

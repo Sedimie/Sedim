@@ -36,7 +36,9 @@ export {
   signupLimiter,
   emailLimiter,
   totpLimiter,
+  setRateLimitStore,
   buildLoginKey,
+  buildSignupKey,
   buildEmailKey,
   buildTotpKey,
 } from './rate-limit.js'
