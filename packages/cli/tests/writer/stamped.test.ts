@@ -1,9 +1,10 @@
-import { mkdtemp, readFile, rm, writeFile as write } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile as write } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { ModuleManifest } from '../../src/planning/types'
-import { installedFeatures, mergeFeatures, recordFeatures } from '../../src/writer/stamped'
+import { detect } from '../../src/detector/index'
+import { installedFeatures, isInstalled, mergeFeatures, recordFeatures, wouldLoseEdits } from '../../src/writer/stamped'
 import { writeFile } from '../../src/writer/write-file'
 
 let dir: string
@@ -45,5 +46,27 @@ describe('running add again', () => {
     const before = await installedFeatures(dir, 'auth')
     expect(mergeFeatures(manifest, before, ['totp', 'tailwind']).sort()).toEqual(['email-password', 'tailwind', 'totp'])
     expect(mergeFeatures(manifest, before, ['totp']).sort()).toEqual(['email-password', 'headless', 'totp'])
+  })
+
+  it('asks only about files that would lose an edit', async () => {
+    expect(await wouldLoseEdits(dir, 'src/a.ts', 'v1')).toBe(false)
+    await writeFile(dir, file('v1'))
+    expect(await wouldLoseEdits(dir, 'src/a.ts', 'v2')).toBe(false)
+    await write(path.join(dir, 'src/a.ts'), 'mine')
+    expect(await wouldLoseEdits(dir, 'src/a.ts', 'v2')).toBe(true)
+  })
+
+  it('does not take its own auth for another library', async () => {
+    await write(path.join(dir, 'package.json'), '{"dependencies":{"jose":"1"}}')
+    await mkdir(path.join(dir, 'src'))
+    expect((await detect(dir)).conflicts.existingAuthDetected).toBe(true)
+    await recordFeatures(dir, 'auth', ['email-password'])
+    expect((await detect(dir)).conflicts).toMatchObject({ existingAuthDetected: false, signals: [] })
+  })
+
+  it('knows installs from before there was a record', async () => {
+    expect(await isInstalled(dir, 'src', 'auth')).toBe(false)
+    await mkdir(path.join(dir, 'src/sedim/auth'), { recursive: true })
+    expect(await isInstalled(dir, 'src', 'auth')).toBe(true)
   })
 })

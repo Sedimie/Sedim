@@ -8,6 +8,7 @@ import type {
   PlanConfig,
 } from '../planning/types'
 import { PlanError } from '../shared/errors'
+import { isInstalled, wouldLoseEdits } from '../writer/stamped'
 import { classifyConflicts } from './classify-conflicts'
 import { resolveTemplate } from './resolve-template'
 
@@ -130,14 +131,17 @@ export async function buildPlan(
 
   // ── 3. classify conflicts ──────────────────────────────────
   // 'skip' files are kept when they exist, so there is nothing to ask about
-  const filePathsToCreate = filesToCreate
-    .filter(f => f.overwriteStrategy !== 'skip')
-    .map(f => f.path)
+  const filePathsToCreate: string[] = []
+  for (const f of filesToCreate) {
+    if (f.overwriteStrategy === 'skip') continue
+    if (await wouldLoseEdits(ctx.projectRoot, f.path, f.content ?? '')) filePathsToCreate.push(f.path)
+  }
+  const ownTables = await isInstalled(ctx.projectRoot, ctx.structure.srcDir, config.moduleName)
   const { level, actions: conflictActions } = await classifyConflicts(
     ctx.projectRoot,
     ctx,
     filePathsToCreate,
-    config.schemaTables,
+    ownTables ? [] : config.schemaTables,
   )
 
   // full conflict = bail unless force flag is set

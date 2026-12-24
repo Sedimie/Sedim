@@ -51,7 +51,7 @@ export async function resolveTemplate(
   }
 
   // Apply substitutions and strip .js extensions
-  content = stripFeatureBlocks(applySubstitutions(content, ctx, selectedFeatures), selectedFeatures)
+  content = stripFeatureBlocks(applySubstitutions(content, ctx, selectedFeatures, moduleName), selectedFeatures)
   if (!relPath.endsWith('.css') && !relPath.endsWith('.prisma')) {
     content = stripRelativeJsExtensions(content)
   }
@@ -76,6 +76,7 @@ function applySubstitutions(
   content: string,
   ctx: DetectedContext,
   selectedFeatures: string[],
+  moduleName: string,
 ): string {
   const src = ctx.structure.srcDir ?? 'src'
   const authDir = `${src}/sedim/auth`
@@ -101,8 +102,8 @@ function applySubstitutions(
     SIGNUP_PAGE: buildSignupPage(selectedFeatures),
     FORGOT_PAGE: buildForgotPage(selectedFeatures),
     RESET_PAGE: buildResetPage(selectedFeatures),
-    // API base path — /api/auth for Next.js, /auth for Express/Hono
-    API_BASE_PATH: buildApiBasePath(ctx),
+    // where the module's routes are mounted: /api/<module> for Next.js, /<module> for the others
+    API_BASE_PATH: ctx.framework.value === 'nextjs' ? `/api/${moduleName}` : `/${moduleName}`,
   }
 
   return content.replace(/\{\{(\w+)\}\}/g, (_, key: string) => vars[key] ?? `{{${key}}}`)
@@ -509,13 +510,6 @@ function buildResetPage(features: string[] = []): string {
 // Determines the API base path for the auth-client.ts template.
 // Next.js: /api/auth (uses NEXT_PUBLIC_API_URL env var)
 // Express/Hono: /auth (uses VITE_API_URL env var)
-
-function buildApiBasePath(ctx: DetectedContext): string {
-  if (ctx.framework.value === 'nextjs') {
-    return '/api/auth'
-  }
-  return '/auth'
-}
 
 // ── DB client file generator ──────────────────────────────────
 // Generates src/db/index.ts wired to the correct driver.

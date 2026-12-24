@@ -2,7 +2,7 @@ import path from 'node:path'
 import { tmpdir } from 'node:os'
 import { mkdtemp, rm, readFile, writeFile } from 'node:fs/promises'
 import { describe, expect, it, beforeEach, afterEach } from 'vitest'
-import { updateEnv } from '../../src/writer/update-env'
+import { missingEnvVars, updateEnv } from '../../src/writer/update-env'
 
 let tmpDir: string
 
@@ -15,6 +15,11 @@ afterEach(async () => {
 })
 
 describe('updateEnv', () => {
+  it('asks only for keys that .env does not have', async () => {
+    await writeFile(path.join(tmpDir, '.env'), '# B=old\nA=1\r\n')
+    expect(await missingEnvVars(tmpDir, [{ key: 'A' }, { key: 'B' }])).toEqual([{ key: 'B' }])
+  })
+
   it('creates .env if it does not exist', async () => {
     await updateEnv(tmpDir, [
       { key: 'AUTH_SECRET', description: 'signing secret', example: 'openssl rand -hex 32' },

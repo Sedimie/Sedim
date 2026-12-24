@@ -67,8 +67,8 @@ export async function classifyConflicts(
     }
   }
 
-  // existing auth packages/files
-  if (ctx.conflicts.existingAuthDetected) {
+  // another auth library only matters to a module that brings its own users
+  if (ctx.conflicts.existingAuthDetected && schemaTables.includes('users')) {
     for (const signal of ctx.conflicts.signals) {
       actions.push({
         file: 'existing auth',

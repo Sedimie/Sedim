@@ -132,9 +132,7 @@ export async function runAdd(
     for (const reason of unsupported) {
       ui.logError(reason)
     }
-    ui.showCancel(
-      'Cannot proceed — use a supported stack (Next.js, Express, or Hono with Drizzle or Prisma).',
-    )
+    ui.showCancel('Cannot proceed. No files were written.')
   }
 
   let plan: InstallPlan
@@ -218,7 +216,8 @@ export async function runAdd(
       required: envVarMeta.get(v.key)?.required ?? true,
       default: envVarMeta.get(v.key)?.default,
     }))
-    collectedEnvValues = await ui.collectEnvValues(envVarsWithMeta)
+    const { missingEnvVars } = await import('../writer/update-env.js')
+    collectedEnvValues = await ui.collectEnvValues(await missingEnvVars(projectRoot, envVarsWithMeta))
   }
 
   // ── save session before writing ──────────────────────────

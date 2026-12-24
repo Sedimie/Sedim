@@ -18,9 +18,10 @@ export async function writeFile(
   const filePath = path.join(projectRoot, file.path)
   const fileExists = await exists(filePath)
 
+  if (fileExists && file.content && (await readText(filePath)) === file.content) return 'skipped'
+
   if (fileExists && file.overwriteStrategy === 'skip' && file.content) {
     const current = await readText(filePath)
-    if (current === file.content) return 'skipped'
     if (!(await isUntouched(projectRoot, file.path, current))) {
       await writeText(path.join(projectRoot, SEDIM_DIR, 'new', file.path), file.content)
       return 'kept-edited'

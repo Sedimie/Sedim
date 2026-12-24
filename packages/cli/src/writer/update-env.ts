@@ -2,6 +2,22 @@ import path from 'node:path'
 import { WriteError } from '../shared/errors'
 import { exists, readText, writeText } from '../shared/fs'
 
+/** The vars that have no line in .env yet. */
+export async function missingEnvVars<T extends { key: string }>(
+  projectRoot: string,
+  envVars: T[],
+): Promise<T[]> {
+  const envPath = path.join(projectRoot, '.env')
+  const existing = (await exists(envPath)) ? await readText(envPath) : ''
+  const keys = new Set(
+    existing
+      .split('\n')
+      .filter(line => line.includes('=') && !line.startsWith('#'))
+      .map(line => line.split('=')[0].trim()),
+  )
+  return envVars.filter(v => !keys.has(v.key))
+}
+
 // merges new env vars into .env without overwriting existing values
 // if .env doesn't exist, creates it
 // never overwrites a key that already has a value — user owns their secrets
@@ -18,17 +34,9 @@ export async function updateEnv(
   const envPath = path.join(projectRoot, '.env')
   const existing = (await exists(envPath)) ? await readText(envPath) : ''
 
-  // parse existing keys so we don't overwrite them
-  const existingKeys = new Set(
-    existing
-      .split('\n')
-      .filter(line => line.includes('=') && !line.startsWith('#'))
-      .map(line => line.split('=')[0].trim()),
-  )
-
   const newLines: string[] = []
 
-  const toAdd = envVars.filter(v => !existingKeys.has(v.key))
+  const toAdd = await missingEnvVars(projectRoot, envVars)
   if (toAdd.length === 0) return
 
   newLines.push('')

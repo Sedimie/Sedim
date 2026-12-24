@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import path from 'node:path'
 import type { ModuleManifest } from '../planning/types'
 import { SEDIM_DIR } from '../shared/constants'
-import { exists, readJSON, writeJSON } from '../shared/fs'
+import { exists, readJSON, readText, writeJSON } from '../shared/fs'
 
 // .sedim/stamped.json: what Sedim wrote here, so a later run can tell its own files from edited ones.
 interface Stamped {
@@ -56,6 +56,30 @@ export async function installedFeatures(
   moduleName: string,
 ): Promise<string[]> {
   return (await read(projectRoot)).features[moduleName] ?? []
+}
+
+/** Versions before 1.1 kept no record, so the module's folder counts too. */
+export async function isInstalled(
+  projectRoot: string,
+  srcDir: string | null,
+  moduleName: string,
+): Promise<boolean> {
+  return (
+    (await installedFeatures(projectRoot, moduleName)).length > 0 ||
+    exists(path.join(projectRoot, srcDir ?? '', 'sedim', moduleName))
+  )
+}
+
+/** False when the file is new, up to date, or unchanged since Sedim wrote it. */
+export async function wouldLoseEdits(
+  projectRoot: string,
+  filePath: string,
+  content: string,
+): Promise<boolean> {
+  const full = path.join(projectRoot, filePath)
+  if (!(await exists(full))) return false
+  const current = await readText(full)
+  return current !== content && !(await isUntouched(projectRoot, filePath, current))
 }
 
 /**
