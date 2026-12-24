@@ -46,7 +46,7 @@ export async function classifyConflicts(
         actions.push({
           file: `schema (table: ${table})`,
           level: 'partial',
-          description: `Table "${table}" exists but is missing columns: ${analysis.missingColumns.join(', ')}. sedim will generate ALTER TABLE migrations to add them.`,
+          description: `Table "${table}" exists but is missing columns: ${analysis.missingColumns.join(', ')}. ${analysis.alterStatements.length > 0 ? `Run this first:\n${analysis.alterStatements.join('\n')}` : 'Add them to your schema and migrate.'}`,
           resolution: 'pending-user-choice',
         })
       } else if (analysis.status === 'incompatible') {

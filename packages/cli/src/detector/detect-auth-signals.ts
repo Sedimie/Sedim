@@ -74,14 +74,35 @@ export interface UserTableAnalysis {
   incompatibleReason?: string
 }
 
-function extractDrizzleColumns(content: string, tableName: string): string[] {
-  const tableRegex = new RegExp(
-    `export const ${tableName}\\s*=\\s*(?:pgTable|mysqlTable|sqliteTable)\\s*\\([^,]+,\\s*\\{([^}]+)\\}`,
-    's',
+interface DrizzleTable {
+  dialect: 'pg' | 'mysql' | 'sqlite'
+  sqlName: string
+  columns: string[]
+}
+
+function readDrizzleTable(content: string, variable: string): DrizzleTable | null {
+  const start = content.match(
+    new RegExp(
+      `export const ${variable}\\s*=\\s*(pg|mysql|sqlite)Table\\s*\\(\\s*['"\`]([^'"\`]+)['"\`]\\s*,`,
+    ),
   )
-  const match = content.match(tableRegex)
-  if (!match?.[1]) return []
-  return [...match[1].matchAll(/^\s*(\w+)\s*:/gm)].map(m => m[1] ?? '').filter(Boolean)
+  if (start?.index === undefined || !start[1] || !start[2]) return null
+
+  // keep only the top level of the columns object, so options like { mode: 'boolean' }
+  // neither end the table early nor count as columns
+  let depth = 0
+  let top = ''
+  for (const char of content.slice(start.index + start[0].length)) {
+    if (char === '}' || char === ')') depth--
+    if (depth === 1) top += char
+    if (char === '{' || char === '(') depth++
+    if (depth <= 0 && top) break
+  }
+  return {
+    dialect: start[1] as DrizzleTable['dialect'],
+    sqlName: start[2],
+    columns: [...top.matchAll(/(?:^|[\n,])\s*(\w+)\s*:/g)].map(m => m[1] ?? ''),
+  }
 }
 
 function extractPrismaColumns(content: string, modelName: string): string[] {
@@ -91,11 +112,38 @@ function extractPrismaColumns(content: string, modelName: string): string[] {
   return [...match[1].matchAll(/^\s+(\w+)\s+\w/gm)].map(m => m[1] ?? '').filter(Boolean)
 }
 
-function analyseUserTable(existingColumns: string[]): UserTableAnalysis {
-  const norm = existingColumns.map(c => c.toLowerCase())
+// Columns the stamped auth code needs besides id and email, as SQL per database.
+// SQLite only allows constant defaults here, so existing rows get created_at = 0.
+const USER_COLUMNS = {
+  email_verified: {
+    pg: 'BOOLEAN NOT NULL DEFAULT FALSE',
+    mysql: 'BOOLEAN NOT NULL DEFAULT FALSE',
+    sqlite: 'INTEGER NOT NULL DEFAULT 0',
+  },
+  password_hash: { pg: 'TEXT', mysql: 'TEXT', sqlite: 'TEXT' },
+  failed_login_attempts: {
+    pg: 'INTEGER NOT NULL DEFAULT 0',
+    mysql: 'INT NOT NULL DEFAULT 0',
+    sqlite: 'INTEGER NOT NULL DEFAULT 0',
+  },
+  locked_at: { pg: 'TIMESTAMPTZ', mysql: 'DATETIME', sqlite: 'INTEGER' },
+  created_at: {
+    pg: 'TIMESTAMPTZ NOT NULL DEFAULT NOW()',
+    mysql: 'DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP',
+    sqlite: 'INTEGER NOT NULL DEFAULT 0',
+  },
+}
+
+// Without a table (Prisma) the missing columns are listed, but no SQL is written:
+// Prisma makes its own migrations from the schema.
+function analyseUserTable(
+  existingColumns: string[],
+  table?: DrizzleTable | null,
+): UserTableAnalysis {
+  const existing = existingColumns.map(c => c.toLowerCase().replaceAll('_', ''))
 
   // must have email — without it the table is unusable for auth
-  if (!norm.some(c => c === 'email')) {
+  if (!existing.includes('email')) {
     return {
       status: 'incompatible',
       existingColumns,
@@ -106,31 +154,21 @@ function analyseUserTable(existingColumns: string[]): UserTableAnalysis {
     }
   }
 
-  const missingColumns: string[] = []
-  const alterStatements: string[] = []
-
-  if (!norm.some(c => c === 'email_verified' || c === 'emailverified')) {
-    missingColumns.push('email_verified')
-    alterStatements.push(
-      'ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified BOOLEAN NOT NULL DEFAULT FALSE;',
-    )
+  const missing = Object.entries(USER_COLUMNS).filter(
+    ([name]) => !existing.includes(name.replaceAll('_', '')),
+  )
+  const quote = table?.dialect === 'mysql' ? '`' : '"'
+  return {
+    status: missing.length === 0 ? 'compatible' : 'needs-migration',
+    existingColumns,
+    missingColumns: missing.map(([name]) => name),
+    alterStatements: table
+      ? missing.map(
+          ([name, type]) =>
+            `ALTER TABLE ${quote}${table.sqlName}${quote} ADD COLUMN ${name} ${type[table.dialect]};`,
+        )
+      : [],
   }
-  if (!norm.some(c => c === 'password_hash' || c === 'passwordhash')) {
-    missingColumns.push('password_hash')
-    alterStatements.push('ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash TEXT;')
-  }
-  if (!norm.some(c => c === 'created_at' || c === 'createdat')) {
-    missingColumns.push('created_at')
-    alterStatements.push(
-      'ALTER TABLE users ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW();',
-    )
-  }
-
-  if (missingColumns.length === 0) {
-    return { status: 'compatible', existingColumns, missingColumns: [], alterStatements: [] }
-  }
-
-  return { status: 'needs-migration', existingColumns, missingColumns, alterStatements }
 }
 
 // ── Extended return type ──────────────────────────────────────
@@ -209,10 +247,11 @@ export async function detectAuthSignals(projectRoot: string): Promise<AuthSignal
           const match = found.find(t => t.toLowerCase() === name)
           if (match) {
             probableUserTable = match
-            const cols = isPrisma
-              ? extractPrismaColumns(content, match)
-              : extractDrizzleColumns(content, match)
-            userTableAnalysis = analyseUserTable(cols)
+            const table = isPrisma ? null : readDrizzleTable(content, match)
+            userTableAnalysis = analyseUserTable(
+              isPrisma ? extractPrismaColumns(content, match) : (table?.columns ?? []),
+              table,
+            )
             break
           }
         }

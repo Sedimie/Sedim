@@ -10,6 +10,9 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
   lint-and-test:
     name: Test Node ${{ matrix.node-version }} on ${{ matrix.os }}
@@ -18,7 +21,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
-        node-version: [18.x, 20.x, 22.x]
+        node-version: [20.x, 22.x, 24.x]
 
     steps:
       - name: Checkout repository
@@ -27,7 +30,7 @@ jobs:
       - name: Install pnpm
         uses: pnpm/action-setup@v3
         with:
-          version: 9
+          version: 9.0.0
 
       - name: Setup Node.js ${{ matrix.node-version }}
         uses: actions/setup-node@v4
@@ -37,6 +40,9 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      - name: Type check the CLI
+        run: pnpm --filter @sedim/cli exec tsc --noEmit
 
       - name: Run unit test suites
         run: pnpm test
@@ -52,7 +58,7 @@ jobs:
       - name: Install pnpm
         uses: pnpm/action-setup@v3
         with:
-          version: 9
+          version: 9.0.0
 
       - name: Setup Node.js 20.x
         uses: actions/setup-node@v4
@@ -65,3 +71,6 @@ jobs:
 
       - name: Execute fixture stamping matrix tests
         run: pnpm test:stamping
+
+      - name: Stamp fresh projects and type check them
+        run: pnpm test:stamp-check

@@ -169,17 +169,10 @@ describe('tryFetch (fixes #6 & #7)', () => {
       new Response('Rate limit exceeded', { status: 429 }),
     )
 
-    await expect(tryFetch('https://raw.github.com/mock/ratelimit.ts')).rejects.toThrow(
-      RegistryError,
-    )
-    try {
-      await tryFetch('https://raw.github.com/mock/ratelimit.ts')
-    } catch (err: unknown) {
-      const regErr = err as RegistryError
-      expect(regErr.message).toContain('GitHub API rate limit exceeded')
-      expect(regErr.nextAction).toBeDefined()
-      expect(regErr.nextAction).toContain('rate limit to reset')
-    }
+    const error = await tryFetch('https://raw.github.com/mock/ratelimit.ts').catch(err => err)
+    expect(error).toBeInstanceOf(RegistryError)
+    expect(error.message).toContain('GitHub API rate limit exceeded')
+    expect(error.nextAction).toContain('rate limit to reset')
   })
 
   it('throws RegistryError with nextAction on HTTP 500 server error', async () => {
@@ -187,16 +180,10 @@ describe('tryFetch (fixes #6 & #7)', () => {
       new Response('Internal Server Error', { status: 503 }),
     )
 
-    await expect(tryFetch('https://raw.github.com/mock/server-error.ts')).rejects.toThrow(
-      RegistryError,
-    )
-    try {
-      await tryFetch('https://raw.github.com/mock/server-error.ts')
-    } catch (err: unknown) {
-      const regErr = err as RegistryError
-      expect(regErr.message).toContain('HTTP 503')
-      expect(regErr.nextAction).toContain('githubstatus.com')
-    }
+    const error = await tryFetch('https://raw.github.com/mock/server-error.ts').catch(err => err)
+    expect(error).toBeInstanceOf(RegistryError)
+    expect(error.message).toContain('HTTP 503')
+    expect(error.nextAction).toContain('githubstatus.com')
   })
 
   it('throws RegistryError with nextAction on network error', async () => {
@@ -204,16 +191,10 @@ describe('tryFetch (fixes #6 & #7)', () => {
       new Error('getaddrinfo ENOTFOUND raw.githubusercontent.com'),
     )
 
-    await expect(tryFetch('https://raw.github.com/mock/network.ts')).rejects.toThrow(
-      RegistryError,
-    )
-    try {
-      await tryFetch('https://raw.github.com/mock/network.ts')
-    } catch (err: unknown) {
-      const regErr = err as RegistryError
-      expect(regErr.message).toContain('Network error')
-      expect(regErr.nextAction).toContain('internet connection')
-    }
+    const error = await tryFetch('https://raw.github.com/mock/network.ts').catch(err => err)
+    expect(error).toBeInstanceOf(RegistryError)
+    expect(error.message).toContain('Network error')
+    expect(error.nextAction).toContain('internet connection')
   })
 })
 

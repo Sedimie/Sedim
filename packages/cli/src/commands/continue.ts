@@ -1,6 +1,7 @@
+import { applyConfigOverrides, readSedimConfig } from '../config/index'
 import { detect } from '../detector/index'
 import type { DetectedContext } from '../planning/types'
-import { clearSession, readSession } from '../session/index'
+import { clearSession, findDrift, readSession } from '../session/index'
 import { ensureProjectRoot } from '../shared/ensure-project'
 import * as ui from '../showbaby/index'
 import { writeAuditEntry } from '../telemetry/audit-log'
@@ -47,7 +48,7 @@ export async function runContinue(moduleName?: string): Promise<void> {
 
   let ctx: DetectedContext
   try {
-    ctx = await detect(projectRoot)
+    ctx = applyConfigOverrides(await detect(projectRoot), await readSedimConfig(projectRoot))
     spinner.stop('Project state checked')
   } catch (err) {
     spinner.stop('Detection failed')
@@ -55,14 +56,16 @@ export async function runContinue(moduleName?: string): Promise<void> {
     process.exit(1)
   }
 
-  // basic drift check — framework/orm changed since session started
+  const drift = findDrift(session.stack, ctx)
+  for (const change of drift) ui.logWarn(`Changed since the plan was made: ${change}`)
+
   const plan = session.planSnapshot
   ui.logStep(`Resuming from: ${session.currentStep}`)
 
   // ── resume write ─────────────────────────────────────────
   ui.logSection('Writing')
 
-  const proceed = await ui.confirm('Continue with the saved plan?', true)
+  const proceed = await ui.confirm('Continue with the saved plan?', drift.length === 0)
   if (!proceed) ui.showCancel('Continue cancelled.')
 
   try {

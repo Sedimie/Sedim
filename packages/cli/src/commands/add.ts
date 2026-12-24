@@ -3,7 +3,7 @@ import { detect } from '../detector/index'
 import { verifyAndOverrideDetection } from '../detector/override'
 import { bootstrapFrontendCompanion } from '../frontend/bootstrap'
 import type { DetectedContext, InstallPlan, ModuleManifest, SedimConfig } from '../planning/types'
-import { readSession, writeSession } from '../session/index'
+import { readSession, stackOf, writeSession } from '../session/index'
 import { ensureProjectRoot } from '../shared/ensure-project'
 import * as ui from '../showbaby/index'
 import { writeAuditEntry } from '../telemetry/audit-log'
@@ -223,6 +223,7 @@ export async function runAdd(
     completedSteps: ['detector', 'thinker'],
     selectedOptions: { features: selectedFeatures },
     planSnapshot: plan,
+    stack: stackOf(ctx),
     status: 'active',
   })
 
@@ -249,12 +250,13 @@ export async function runAdd(
         title: `Stamping ${plan.filesToCreate.length} file${plan.filesToCreate.length !== 1 ? 's' : ''}`,
         task: async () => {
           const { writeFile } = await import('../writer/write-file.js')
+          let kept = 0
           for (const file of plan.filesToCreate) {
             const conflictAction = plan.conflictActions.find(c => c.file === file.path)
             const strategy = conflictAction?.resolution === 'skip' ? 'skip' : 'overwrite'
-            await writeFile(projectRoot, file, strategy)
+            if ((await writeFile(projectRoot, file, strategy)) === 'skipped') kept++
           }
-          return `${plan.filesToCreate.length} files written`
+          return `${plan.filesToCreate.length - kept} files written${kept ? `, ${kept} of yours kept (delete a file and run again for a fresh copy)` : ''}`
         },
       },
       {

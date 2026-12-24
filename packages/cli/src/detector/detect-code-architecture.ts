@@ -91,9 +91,7 @@ async function resolveAppEntrypoint(
         const sf = project.addSourceFileAtPath(filePath)
         const exportsApp = sf
           .getVariableDeclarations()
-          .some((v: { getInitializerOrThrow: () => { getText: () => string } }) =>
-            /express|fastify|new Hono/.test(v.getInitializerOrThrow()?.getText() ?? ''),
-          )
+          .some(v => /express|fastify|new Hono/.test(v.getInitializer()?.getText() ?? ''))
         const exportEntry = sf
           .getVariableDeclarations()
           .find((v: { getInitializerOrThrow: () => { getText: () => string } }) =>
@@ -284,12 +282,10 @@ async function findMiddlewareAnchor(
       compilerOptions: { allowJs: true },
     })
     const sf = project.addSourceFileAtPath(filePath)
-    const useCallExpressions = sf
-      .getDescendantsOfKind(SyntaxKind.CallExpression)
-      .filter((call: { getExpression: () => { getName: () => string } }) => {
-        const expr = call.getExpression()
-        return Node.isPropertyAccessExpression(expr) && expr.getName() === 'use'
-      })
+    const useCallExpressions = sf.getDescendantsOfKind(SyntaxKind.CallExpression).filter(call => {
+      const expr = call.getExpression()
+      return Node.isPropertyAccessExpression(expr) && expr.getName() === 'use'
+    })
     if (useCallExpressions.length > 0) {
       const lastUse = useCallExpressions[useCallExpressions.length - 1]
       const statement = lastUse.getParentIfKind(SyntaxKind.ExpressionStatement)
@@ -337,18 +333,14 @@ async function findRouteAnchor(
     const sf = project.addSourceFileAtPath(filePath)
     const routeCalls = sf
       .getDescendantsOfKind(SyntaxKind.CallExpression)
-      .filter((call: { getExpression: () => unknown }) => {
+      .filter(call => {
         const expr = call.getExpression()
         if (!Node.isPropertyAccessExpression(expr)) return false
-        return ['get', 'post', 'put', 'delete', 'patch', 'use', 'route'].includes(
-          (expr as { getName: () => string }).getName(),
-        )
+        return ['get', 'post', 'put', 'delete', 'patch', 'use', 'route'].includes(expr.getName())
       })
-      .filter((call: { getArguments: () => unknown[] }) => {
+      .filter(call => {
         const firstArg = call.getArguments()[0]
-        return (
-          firstArg && Node.isStringLiteral(firstArg as Parameters<typeof Node.isStringLiteral>[0])
-        )
+        return firstArg && Node.isStringLiteral(firstArg)
       })
     if (routeCalls.length > 0) {
       const lastRoute = routeCalls[routeCalls.length - 1]

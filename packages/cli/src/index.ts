@@ -44,7 +44,7 @@ export function createProgram(): Command {
     .command('add <module>')
     .description('Install a module into your project')
     .option('--dry-run', 'Preview the plan without writing any files')
-    .option('-f, --force', 'Skip conflict checks')
+    .option('-f, --force', 'Skip conflict checks. Stamped files you own are still kept')
     .action(async (module, opts) => {
       await runAdd(module, { dryRun: opts.dryRun, force: opts.force }).catch(handleTopLevelError)
     })

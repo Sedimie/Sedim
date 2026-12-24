@@ -106,6 +106,8 @@ export interface FileToCreate {
   path: string
   templateKey: string
   content?: string
+  /** 'skip' files belong to the user once written and are never replaced */
+  overwriteStrategy?: 'skip' | 'overwrite' | 'ask'
 }
 
 export interface FileToModify {

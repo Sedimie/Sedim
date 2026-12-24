@@ -6,6 +6,7 @@ import { exists, readText, writeText } from '../shared/fs'
 // creates a new file from a FileToCreate action
 // respects the overwriteStrategy — caller must have already resolved 'ask'
 // to either 'skip' or 'overwrite' before calling this
+// a file the module marks 'skip' is kept whatever the caller asks, --force included
 export async function writeFile(
   projectRoot: string,
   file: FileToCreate,
@@ -14,7 +15,7 @@ export async function writeFile(
   const filePath = path.join(projectRoot, file.path)
   const fileExists = await exists(filePath)
 
-  if (fileExists && overwriteStrategy === 'skip') {
+  if (fileExists && (overwriteStrategy === 'skip' || file.overwriteStrategy === 'skip')) {
     return 'skipped'
   }
 
