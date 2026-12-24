@@ -1,12 +1,12 @@
 ---
-title: CLI Internals & Architecture
-description: Deep dive into the Sedim CLI engine, C4 architecture diagrams, and the three-stage pipeline (detector, thinker, writer).
+title: CLI internals
+description: How the detector, thinker and writer work together.
 slug: cli/internals
 ---
 
 ## Overview
 
-The Sedim CLI is a developer-tooling engine that stamps production-grade, maintainable architecture modules into existing repositories. Unlike traditional generators, it inspects your codebase's concrete AST structure, resolves conflicts before writing a single byte, and preserves user modifications permanently.
+`sedim add` runs in three stages: detect the stack, make a plan, write it. Nothing in your project changes before the plan is complete and you have agreed to it.
 
 ---
 
@@ -56,7 +56,7 @@ Target Repository Files
           |
           v
 +--------------------+
-|    3. Writer       |  Atomic File Writing, AST Injections, .env Updates
+|    3. Writer       |  File Writing, AST Injections, .env Updates
 |                    |  --> Stamped Module in src/sedim/
 +--------------------+
 ```
@@ -65,7 +65,7 @@ Target Repository Files
 
 ## 1. Detector (`packages/cli/src/detector/`)
 
-The Detector inspects the target project and produces an immutable `DetectedContext` object describing everything necessary for planning.
+The Detector inspects the target project and produces a `DetectedContext`. Every value has a confidence, so the CLI knows when to ask.
 
 ### Detection Strategies
 
@@ -88,28 +88,12 @@ The detector uses `ts-morph` to identify insertion points without breaking forma
 
 ## 2. Thinker (`packages/cli/src/thinker/`)
 
-The Thinker converts the `DetectedContext` and the user's selected features into a concrete, deterministic `InstallPlan`.
-
-```typescript
-export interface InstallPlan {
-  moduleName: string
-  selectedFeatures: string[]
-  dependenciesToInstall: string[]
-  devDependenciesToInstall: string[]
-  envVarsToAdd: EnvVarConfig[]
-  filesToCreate: FileToCreate[]
-  filesToModify: FileToModify[]
-  migrationsToCreate: MigrationAction[]
-  injectionActions: InjectionAction[]
-  conflictActions: ConflictAction[]
-  rollbackHints: string[]
-}
-```
+The Thinker turns the `DetectedContext` and the selected features into an `InstallPlan`: the files, edits, packages and variables, with every conflict already found. The type is in `packages/core/src/types.ts`.
 
 ### Key Stages
 
-1. **Manifest Loading** (`load-module-manifest.ts`): Checks local workspace registry (`registry/<module>/latest.json`) first, falling back to remote GitHub registry.
-2. **Feature Resolution**: In interactive mode, presents feature multiselect prompts grouped by manifest categories. In non-interactive mode, applies CLI options or `sedim.config.ts` defaults.
+1. **Manifest Loading** (`load-module-manifest.ts`): Reads `registry/<module>/latest.json` from a local checkout, or from GitHub `main`.
+2. **Feature Resolution**: In interactive mode, presents feature multiselect prompts grouped by manifest categories.
 3. **PlanConfig Execution** (`load-plan-config.ts`): Invokes `create<Module>PlanConfig(ctx, features)`.
 4. **Template Resolution** (`resolve-template.ts`): Fetches or loads template files and performs variable substitution (`{{API_BASE_PATH}}`, `{{FRAMEWORK}}`, `{{COOKIE_NAME}}`).
 5. **Conflict Classification** (`classify-conflicts.ts`): Cross-references planned files against the filesystem, flagging collisions as `pending-user-choice`, `skip`, or `overwrite`.
@@ -119,14 +103,14 @@ export interface InstallPlan {
 
 ## 3. Writer (`packages/cli/src/writer/`)
 
-The Writer applies the approved `InstallPlan` to disk in a deterministic, safe sequence:
+The Writer applies the plan in this order, so new files exist before anything imports them:
 
 ```
 Dependencies  -->  File Creation  -->  Import Injections  -->  Code Injections  -->  Env Vars
 ```
 
 1. **Dependencies** (`package-manager.ts`): Runs package manager install (`pnpm`, `npm`, `yarn`, `bun`).
-2. **File Creation** (`write-file.ts`): Writes files respecting `overwriteStrategy`. If a file exists and strategy is `skip`, it is left untouched.
+2. **File Creation** (`write-file.ts`): Writes files respecting `overwriteStrategy`. An existing file with the strategy `skip` is always kept, also with `--force`.
 3. **Import Injections** (`inject-imports.ts`): Prepends or inserts import statements after the last detected import.
 4. **Code Injections** (`inject-code.ts`): Injects routing code, middleware registration, or layout wrappers at the exact AST anchor.
 5. **Environment Variables** (`update-env.ts`): Appends required variables to `.env` with descriptions and default examples without overwriting existing secrets.
@@ -135,6 +119,6 @@ Dependencies  -->  File Creation  -->  Import Injections  -->  Code Injections  
 
 ## Error Handling & Recovery
 
-- All operations validate prerequisites before writing.
-- Any unrecoverable failure outputs actionable next steps and retains the session snapshot.
+- A template that cannot be loaded stops the install before anything is written.
+- After a failure, the session is kept. Run `sedim continue` to finish.
 - Rolling back: Every plan generates `rollbackHints` indicating which files were created and which were modified.

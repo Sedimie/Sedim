@@ -268,4 +268,6 @@ export interface PlanConfig {
   envVars: EnvVarConfig[]
   schemaTables: string[]
   peerContracts: PeerContract[]
+  /** Reasons this project cannot be supported. The CLI shows them and stops before writing. */
+  _unsupportedReasons?: string[]
 }
