@@ -1,4 +1,4 @@
-import { buildConfig, writeSedimConfig } from '../config/index.js'
+import { buildConfig, readSedimConfig, writeSedimConfig } from '../config/index.js'
 import type { DetectedContext } from '../planning/types.js'
 import * as ui from '../showbaby/index.js'
 
@@ -23,7 +23,15 @@ export async function verifyAndOverrideDetection(ctx: DetectedContext): Promise<
     }
 
     if (wrong === 'done') {
-      const config = buildConfig(loopCtx)
+      const saved = await readSedimConfig(loopCtx.projectRoot).catch(() => null)
+      const overrides: Record<string, unknown> = { ...saved?.overrides }
+      for (const key of ['framework', 'orm', 'db'] as const) {
+        if (loopCtx[key].value !== ctx[key].value) overrides[key] = loopCtx[key].value
+      }
+      const config = buildConfig(loopCtx, {
+        ...(saved && { preferences: saved.preferences }),
+        overrides,
+      })
       await writeSedimConfig(loopCtx.projectRoot, config)
       ui.logNote('Configuration updated and saved back to sedim.config.ts.')
       return loopCtx

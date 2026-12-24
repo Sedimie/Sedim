@@ -85,6 +85,6 @@ export function handleTopLevelError(err: unknown): void {
   process.exit(1)
 }
 
-if (process.env.NODE_ENV !== 'test') {
+if (!process.env['VITEST']) {
   createProgram().parse()
 }

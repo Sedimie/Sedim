@@ -1,9 +1,4 @@
-import {
-  applyConfigOverrides,
-  isSedimInitialised,
-  readSedimConfig,
-  validateSedimConfig,
-} from '../config/index'
+import { applyConfigOverrides, isSedimInitialised, readSedimConfig } from '../config/index'
 import { detect } from '../detector/index'
 import { verifyAndOverrideDetection } from '../detector/override'
 import { bootstrapFrontendCompanion } from '../frontend/bootstrap'
@@ -36,14 +31,12 @@ export async function runAdd(
   }
 
   // ── read sedim.config.ts (preferences and overrides) ─────
-  let sedimConfig: SedimConfig | null = null
+  let sedimConfig: SedimConfig
   try {
     sedimConfig = await readSedimConfig(projectRoot)
-    validateSedimConfig(sedimConfig)
   } catch (err) {
-    if (err instanceof Error) {
-      await logger.warn(projectRoot, `sedim.config.ts reading warning: ${err.message}`)
-    }
+    ui.showError(err)
+    process.exit(1)
   }
 
   // ── check for existing session ───────────────────────────
@@ -76,10 +69,7 @@ export async function runAdd(
     process.exit(1)
   }
 
-  // Apply overrides from sedim.config.ts (fixes #31)
-  if (sedimConfig) {
-    ctx = applyConfigOverrides(ctx, sedimConfig)
-  }
+  ctx = applyConfigOverrides(ctx, sedimConfig)
 
   ui.showDetectionSummary(ctx)
   ctx = await verifyAndOverrideDetection(ctx)
@@ -148,9 +138,7 @@ export async function runAdd(
         ? ' (requires Next.js OR a React app alongside Express/Hono)'
         : ''
     const initialUI =
-      sedimConfig?.preferences?.ui && manifest.features.ui.includes(sedimConfig.preferences.ui)
-        ? (sedimConfig.preferences.ui as any)
-        : undefined
+      manifest.features.ui.find(u => u === sedimConfig.preferences.ui)
 
     selections.ui = await ui.select(
       `UI style for auth components${uiHint}?`,
@@ -250,7 +238,7 @@ export async function runAdd(
 
   ui.showPlanSummary(plan)
 
-  const isDryRun = options.dryRun ?? sedimConfig?.preferences?.dryRunByDefault ?? false
+  const isDryRun = options.dryRun ?? sedimConfig.preferences.dryRunByDefault
   if (isDryRun) {
     ui.logNote('Dry run — no files written.', 'Dry Run')
     ui.showOutro('Dry run complete.')
@@ -285,7 +273,7 @@ export async function runAdd(
   }
 
   // ── confirm before write ─────────────────────────────────
-  const shouldConfirm = sedimConfig?.preferences?.confirmBeforeWrite ?? true
+  const shouldConfirm = sedimConfig.preferences.confirmBeforeWrite
   let proceed = true
   if (shouldConfirm) {
     proceed = await ui.confirm('Apply this plan?', true)

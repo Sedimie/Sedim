@@ -45,6 +45,13 @@ describe('local-first template resolution', () => {
     expect(findMonorepoPackagesRoot('/some/random/dir')).toBe(tempDir)
   })
 
+  it('ignores a packages folder that is not the Sedim repository', () => {
+    delete process.env['SEDIM_LOCAL_PATH']
+    fs.mkdirSync(path.join(tempDir, 'packages', 'auth', 'src'), { recursive: true })
+    fs.writeFileSync(path.join(tempDir, 'pnpm-workspace.yaml'), '')
+    expect(findMonorepoPackagesRoot(tempDir)).toBeNull()
+  })
+
   it('resolves local template from disk without calling fetch', async () => {
     const authSrc = path.join(tempDir, 'auth', 'src', 'core')
     fs.mkdirSync(authSrc, { recursive: true })

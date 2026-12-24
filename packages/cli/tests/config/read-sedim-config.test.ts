@@ -4,7 +4,8 @@ import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { isSedimInitialised, readSedimConfig } from '../../src/config/read-sedim-config'
 import { DetectionError } from '../../src/shared/errors'
-import { SEDIM_CONFIG_CACHE, SEDIM_CONFIG_FILE } from '../../src/shared/constants'
+import { writeSedimConfig } from '../../src/config/write-sedim-config'
+import { SEDIM_CONFIG_FILE } from '../../src/shared/constants'
 
 describe('readSedimConfig & isSedimInitialised', () => {
   let tmpDir: string
@@ -28,25 +29,56 @@ describe('readSedimConfig & isSedimInitialised', () => {
     expect(isInit).toBe(true)
   })
 
-  it('reads config from .sedim/config.json cache', async () => {
-    const cacheDir = path.join(tmpDir, path.dirname(SEDIM_CONFIG_CACHE))
-    await fs.mkdir(cacheDir, { recursive: true })
-    const sampleConfig = {
+  const init = async () => {
+    await writeSedimConfig(tmpDir, {
       framework: 'express',
       orm: 'prisma',
       db: 'postgres',
-    }
-    await fs.writeFile(
-      path.join(tmpDir, SEDIM_CONFIG_CACHE),
-      JSON.stringify(sampleConfig, null, 2),
-    )
+      language: 'typescript',
+      moduleSystem: 'esm',
+      sourceStructure: { srcDir: 'src', apiDir: null, routeEntrypoints: ['src/app.ts'] },
+      preferences: { ui: 'headless', confirmBeforeWrite: true, dryRunByDefault: false },
+      overrides: {},
+      generatedAt: "it's 'quoted'",
+    })
+  }
+  const edit = async (from: string, to: string) => {
+    const file = path.join(tmpDir, SEDIM_CONFIG_FILE)
+    const text = await fs.readFile(file, 'utf8')
+    expect(text).toContain(from)
+    await fs.writeFile(file, text.replace(from, to))
+  }
 
-    const loaded = await readSedimConfig(tmpDir)
-    expect(loaded.framework).toBe('express')
-    expect(loaded.orm).toBe('prisma')
+  it('reads back what init wrote, with no overrides', async () => {
+    await init()
+    const config = await readSedimConfig(tmpDir)
+    expect(config.framework).toBe('express')
+    expect(config.generatedAt).toBe("it's 'quoted'")
+    expect(config.overrides).toEqual({})
   })
 
-  it('throws DetectionError if config cache is missing', async () => {
+  it('turns edits to sedim.config.ts into overrides', async () => {
+    await init()
+    await edit("orm: 'prisma'", "orm: 'drizzle'")
+    await edit("srcDir: 'src'", "srcDir: 'server'")
+    await edit("ui: 'headless'", "ui: 'tailwind'")
+    const config = await readSedimConfig(tmpDir)
+    expect(config.overrides).toEqual({
+      orm: 'drizzle',
+      structure: { srcDir: 'server', routeEntrypoints: ['src/app.ts'] },
+    })
+    expect(config.preferences.ui).toBe('tailwind')
+  })
+
+  it('rejects invalid values and code instead of ignoring them', async () => {
+    await init()
+    await edit("orm: 'prisma'", "orm: 'typeorm'")
+    await expect(readSedimConfig(tmpDir)).rejects.toThrow(/Invalid orm/)
+    await edit("orm: 'typeorm'", 'orm: process.env.ORM')
+    await expect(readSedimConfig(tmpDir)).rejects.toThrow(/plain values/)
+  })
+
+  it('throws DetectionError if the config is missing', async () => {
     await expect(readSedimConfig(tmpDir)).rejects.toThrow(DetectionError)
   })
 })
