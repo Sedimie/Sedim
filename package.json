@@ -9,6 +9,7 @@
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "test:stamping": "vitest run packages/cli/tests/stamping",
+    "test:stamp-check": "cd packages/cli && npx tsx tests/stamping/stamp-check.mts",
     "prepare": "husky"
   },
   "lint-staged": {

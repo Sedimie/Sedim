@@ -58,17 +58,11 @@ export async function buildPlan(
   // content is resolved from the template registry
   const filesToCreate: FileToCreate[] = await Promise.all(
     config.templates.map(async template => {
-      let content: string | undefined
-      try {
-        content = await resolveTemplate(template.templateKey, ctx, selectedFeatures)
-      } catch {
-        // template not found — writer will surface this as an error
-        // don't fail the whole plan for one missing template
-        content = undefined
-      }
+      // fail here, before anything is installed or written
+      let content = await resolveTemplate(template.templateKey, ctx, selectedFeatures)
 
       // ── strip 'use client' for non-Next.js environments ──────
-      if (content && framework !== 'nextjs') {
+      if (framework !== 'nextjs') {
         content = content.replace(/(^|\n)\s*['"]use client['"];?\s*/g, '$1')
       }
 
@@ -76,6 +70,7 @@ export async function buildPlan(
         path: template.outputPath(ctx),
         templateKey: template.templateKey,
         content,
+        overwriteStrategy: template.overwriteStrategy,
       }
     }),
   )
@@ -134,7 +129,10 @@ export async function buildPlan(
   }
 
   // ── 3. classify conflicts ──────────────────────────────────
-  const filePathsToCreate = filesToCreate.map(f => f.path)
+  // 'skip' files are kept when they exist, so there is nothing to ask about
+  const filePathsToCreate = filesToCreate
+    .filter(f => f.overwriteStrategy !== 'skip')
+    .map(f => f.path)
   const { level, actions: conflictActions } = await classifyConflicts(
     ctx.projectRoot,
     ctx,

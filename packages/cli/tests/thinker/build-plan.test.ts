@@ -2,6 +2,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it, vi } from 'vitest'
 import { buildPlan } from '../../src/thinker/build-plan'
+import { resolveTemplate } from '../../src/thinker/resolve-template'
 import { PlanError } from '../../src/shared/errors'
 import type { DetectedContext, PlanConfig } from '../../src/planning/types'
 
@@ -218,5 +219,15 @@ describe('buildPlan', () => {
   it('accepts valid version', async () => {
     const config = makePlanConfig({ version: '0.1.0' })
     await expect(buildPlan(makeCtx(), config, [])).resolves.toBeDefined()
+  })
+
+  it('carries overwriteStrategy into the plan', async () => {
+    const plan = await buildPlan(makeCtx(), makePlanConfig(), [])
+    expect(plan.filesToCreate.every(f => f.overwriteStrategy === 'ask')).toBe(true)
+  })
+
+  it('fails when a template cannot be loaded, before anything is written', async () => {
+    vi.mocked(resolveTemplate).mockRejectedValueOnce(new Error('rate limit'))
+    await expect(buildPlan(makeCtx(), makePlanConfig(), [])).rejects.toThrow('rate limit')
   })
 })

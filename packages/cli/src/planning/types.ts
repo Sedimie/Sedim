@@ -51,6 +51,8 @@ export interface SessionState {
   completedSteps: string[]
   selectedOptions: Record<string, unknown>
   planSnapshot: import('@sedim/core').InstallPlan
+  /** Stack the plan was made for. Missing in sessions from older versions. */
+  stack?: Record<string, string>
   status: SessionStatus
   failureReason?: string
 }
