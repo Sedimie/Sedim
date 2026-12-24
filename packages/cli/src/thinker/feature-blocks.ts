@@ -12,6 +12,7 @@ const ENDIF = /^\s*\/\/ #endif\s*$/
 
 export function stripFeatureBlocks(content: string, features: string[]): string {
   if (!/^\s*\/\/ #if /m.test(content)) return content
+  content = content.replace(/\r\n/g, '\n') // a Windows checkout
 
   const matches = (condition: string) =>
     condition
