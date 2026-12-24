@@ -11,9 +11,9 @@
   --auth-border: rgba(255, 255, 255, 0.12);
   --auth-input-bg: rgba(255, 255, 255, 0.04);
   --auth-input-focus-ring: #8b5cf6;
-  --auth-btn-bg: linear-gradient(135deg, #8b5cf6 0%, #6366f1 100%);
+  --auth-btn-bg: linear-gradient(135deg, #7c3aed 0%, #4f46e5 100%);
   --auth-btn-fg: #ffffff;
-  --auth-btn-hover-bg: linear-gradient(135deg, #7c3aed 0%, #4f46e5 100%);
+  --auth-btn-hover-bg: linear-gradient(135deg, #6d28d9 0%, #4338ca 100%);
   --auth-error-fg: #fca5a5;
   --auth-error-bg: rgba(127, 29, 29, 0.35);
   --auth-error-border: rgba(239, 68, 68, 0.3);
@@ -25,7 +25,8 @@
   --auth-card-shadow: 0 20px 50px rgba(0, 0, 0, 0.6), 0 0 30px -10px rgba(124, 58, 237, 0.25);
 }
 
-*, *::before, *::after {
+.sedim-auth-page *,
+.sedim-auth-card * {
   box-sizing: border-box;
 }
 
@@ -45,6 +46,7 @@
 
 /* Glassmorphism Card Container */
 .sedim-auth-card {
+  color: var(--auth-fg);
   font-family: var(--auth-font-family);
   background: var(--auth-bg) !important;
   backdrop-filter: blur(20px) saturate(180%);
@@ -143,7 +145,7 @@
 }
 
 /* Password Toggle */
-.password-toggle {
+.sedim-auth-card button[type='button'].password-toggle {
   position: absolute !important;
   right: 0.75rem !important;
   background: transparent !important;
@@ -160,7 +162,9 @@
   transition: color 0.15s ease;
 }
 
-.password-toggle:hover {
+.sedim-auth-card button[type='button'].password-toggle:is(:hover, :active) {
+  box-shadow: none !important;
+  transform: none;
   color: var(--auth-fg) !important;
   background: transparent !important;
 }
@@ -220,6 +224,13 @@
   }
 }
 
+@media (max-width: 900px) {
+  .sedim-auth-panel > * {
+    width: 100%;
+    max-width: 420px;
+  }
+}
+
 @media (max-width: 640px) {
   .sedim-auth-page {
     padding: 1.5rem 1rem !important;
@@ -240,5 +251,12 @@
   }
   .sedim-auth-card {
     padding: 1.25rem 0.875rem !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sedim-auth-card,
+  .sedim-auth-card * {
+    transition: none !important;
   }
 }

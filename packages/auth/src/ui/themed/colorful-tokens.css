@@ -11,9 +11,9 @@
   --auth-border: #0a0a0a;
   --auth-input-bg: #ffffff;
   --auth-input-focus-ring: #0a0a0a;
-  --auth-btn-bg: #f72585;
+  --auth-btn-bg: #d6186f;
   --auth-btn-fg: #ffffff;
-  --auth-btn-hover-bg: #e0177a;
+  --auth-btn-hover-bg: #b91260;
   --auth-error-fg: #991b1b;
   --auth-error-bg: #fecdd3;
   --auth-error-border: #0a0a0a;
@@ -26,7 +26,8 @@
   --auth-shadow-btn: 4px 4px 0px #0a0a0a;
 }
 
-*, *::before, *::after {
+.sedim-auth-page *,
+.sedim-auth-card * {
   box-sizing: border-box;
 }
 
@@ -43,6 +44,7 @@
 
 /* Card — Hard Neubrutalist Block */
 .sedim-auth-card {
+  color: var(--auth-fg);
   font-family: var(--auth-font-family);
   background: var(--auth-bg) !important;
   border: 2.5px solid var(--auth-border) !important;
@@ -80,7 +82,7 @@
 }
 
 .sedim-auth-card input::placeholder {
-  color: #71717a !important;
+  color: var(--auth-muted) !important;
 }
 
 /* Submit Button */
@@ -139,7 +141,7 @@
 }
 
 /* Password Toggle */
-.password-toggle {
+.sedim-auth-card button[type='button'].password-toggle {
   position: absolute !important;
   right: 0.75rem !important;
   background: transparent !important;
@@ -155,7 +157,9 @@
   text-align: center;
 }
 
-.password-toggle:hover {
+.sedim-auth-card button[type='button'].password-toggle:is(:hover, :active) {
+  box-shadow: none !important;
+  transform: none;
   color: var(--auth-fg) !important;
   background: transparent !important;
 }
@@ -206,6 +210,13 @@
   }
 }
 
+@media (max-width: 900px) {
+  .sedim-auth-panel > * {
+    width: 100%;
+    max-width: 420px;
+  }
+}
+
 @media (max-width: 640px) {
   .sedim-auth-page {
     padding: 1.5rem 1rem !important;
@@ -241,8 +252,8 @@
     --auth-border: #ffffff;
     --auth-input-bg: #282a36;
     --auth-input-focus-ring: #ffde59;
-    --auth-btn-bg: #ff007a;
-    --auth-btn-hover-bg: #e0006c;
+    --auth-btn-bg: #d6186f;
+    --auth-btn-hover-bg: #b91260;
     --auth-shadow-hard: 6px 6px 0px #ffde59;
     --auth-shadow-btn: 4px 4px 0px #ffffff;
   }
@@ -275,5 +286,12 @@
   .sedim-auth-card button[type='button']:hover {
     background: #343746 !important;
     box-shadow: 5px 5px 0px #ffffff !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sedim-auth-card,
+  .sedim-auth-card * {
+    transition: none !important;
   }
 }
