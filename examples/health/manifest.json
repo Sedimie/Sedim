@@ -1,0 +1,16 @@
+{
+  "name": "health",
+  "version": "0.1.0",
+  "layers": {
+    "protocol": ["http"],
+    "logic": [],
+    "persistence": { "tables": [], "requires": [] },
+    "contract": { "types": "" },
+    "adapter": { "frameworks": ["express"], "orms": ["none", "drizzle", "prisma"] },
+    "delivery": { "stamps": ["routes"] },
+    "ui": { "headless": false, "tailwind": false, "themes": [] }
+  },
+  "features": {},
+  "requires": { "envVars": [], "peerModules": [] },
+  "adapters": { "frameworks": ["express"], "orms": ["none", "drizzle", "prisma"] }
+}

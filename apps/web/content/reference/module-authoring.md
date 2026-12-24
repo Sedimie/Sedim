@@ -1,214 +1,100 @@
 ---
-title: Module Authoring Contract
-description: Complete reference for authoring stampable Sedim modules, including PlanConfig, manifest schemas, and stamping lifecycle.
-slug: reference/module-authoring
+title: Module authoring
+description: How to build a module that the Sedim CLI can install.
+slug: module-authoring
 ---
 
-# Module Authoring Contract
+A module is a folder of source files plus one function that decides which of them a project gets. The CLI does the rest: it detects the stack, asks for features, writes the files, edits the entry file and fills in `.env`.
 
-Sedim is designed as a modular, open code-generation engine. Instead of publishing black-box npm packages, Sedim allows authors to build **stampable modules** that generate clean, editable, type-safe source code directly into user applications.
+Start from [`examples/health`](https://github.com/Sedimie/Sedim/tree/main/examples/health). It is the smallest complete module, and a test installs it on every change.
 
-This document specifies the contract between a module author and the Sedim engine.
+## Files
 
----
+| File | Purpose |
+| --- | --- |
+| `registry/<module>/latest.json` | Manifest: name, features, supported stacks |
+| `packages/<module>/src/plan-config.ts` | Exports `create<Module>PlanConfig` |
+| `packages/<module>/planConfig/plan-config.js` | The same file, compiled. This is what the installed CLI downloads, so build and commit it with every change |
+| `packages/<module>/src/**` | The files users get |
 
-## Architecture Overview
+The types are in [`packages/core/src/types.ts`](https://github.com/Sedimie/Sedim/blob/main/packages/core/src/types.ts). They are the contract, so check there when this page and the code disagree.
 
-A Sedim module consists of two core contracts:
-1. **Module Manifest (`registry/<module>/latest.json`)**: Declares the module's capabilities, supported frameworks/ORMs, required environment variables, and selectable features.
-2. **Plan Configuration Factory (`create<Module>PlanConfig`)**: A deterministic function that receives the detected project context (`DetectedContext`) and user-selected features, and returns an `InstallPlanConfig` (`PlanConfig`) instructing Sedim what files to stamp, what AST injections to apply, and what dependencies to install.
+**A merge to `main` is a release.** The CLI reads manifests, plans and source files from `main`, so users get a change right away, including people with an older CLI.
 
+## Manifest
+
+- `name`: the word people type after `sedim add`.
+- `features`: groups of options, such as `{ "providers": ["email-password", "totp"] }`.
+- `featureMeta`: the question and labels the CLI shows for each group. Without it, the CLI makes them from the names.
+- `requires.envVars` and `envVarMeta`: variables the module can need. `requiredFor` limits one to certain features.
+- `adapters`: supported frameworks and ORMs.
+
+## The plan function
+
+```ts
+export function createHealthPlanConfig(ctx: DetectedContext, selectedFeatures: string[]): PlanConfig
 ```
-┌────────────────────────────────────────────────────────┐
-│                   Sedim CLI Engine                     │
-├────────────────────┬───────────────────────────────────┤
-│ 1. detectContext() │ Analyzes framework, ORM, DB, etc. │
-│ 2. loadManifest()  │ Reads registry/<module>/latest.json│
-│ 3. user prompts    │ Selects features from manifest    │
-│ 4. planConfig()    │ Calls create<Module>PlanConfig()  │
-│ 5. buildPlan()     │ Computes files, diffs, conflicts  │
-│ 6. writeFiles()    │ Stamps source code into project   │
-└────────────────────┴───────────────────────────────────┘
-```
 
----
+`ctx` describes the project. The parts you need most are `ctx.framework.value`, `ctx.orm.value`, `ctx.db.value`, `ctx.structure.srcDir` and `ctx.codeArchitecture.appEntrypoint`. Each detected value also has a `confidence` and the `evidence` for it.
 
-## 1. Module Manifest Specification
+The function must not read or write files. It only returns a `PlanConfig`:
 
-Every module publishes a manifest file at `registry/<module>/latest.json`. This JSON document defines the module metadata, feature taxonomy, and compatibility matrix.
+| Field | Meaning |
+| --- | --- |
+| `moduleName` | Same as the manifest |
+| `version` | Three numbers, starting with `0.` and at least `0.1.0`. The CLI refuses anything else |
+| `templates` | Files to write |
+| `injections` | Edits to files the project already has |
+| `dependencies`, `devDependencies` | Packages to install. You can pin one: `argon2@0.44` |
+| `envVars` | Variables to add to `.env`. Existing ones are kept |
+| `schemaTables` | Tables the module needs, for conflict checks |
+| `peerContracts` | Other modules this one needs |
+| `_unsupportedReasons` | Optional. Any text here stops the install and is shown to the user |
 
-### Schema (`ModuleManifest`)
+### Templates
 
-```typescript
-export interface ModuleManifest {
-  name: string
-  version: string
-  layers: {
-    protocol: string[]
-    logic: string[]
-    persistence: {
-      tables: string[]
-      requires: string[]
-    }
-    contract: {
-      types: string
-    }
-    adapter: {
-      frameworks: Framework[]
-      orms: ORM[]
-    }
-    delivery: {
-      stamps: string[]
-    }
-    ui: {
-      headless: boolean
-      tailwind: boolean
-      themes: string[]
-    }
-  }
-  features: {
-    providers?: string[]
-    authorization?: string[]
-    ui?: UILevel[]
-    session?: string[]
-    security?: string[]
-  }
-  requires: {
-    envVars: string[]
-    peerModules: string[]
-  }
-  envVarMeta?: Record<string, {
-    description: string
-    example?: string
-    required: boolean
-    requiredFor?: string[]
-  }>
+```ts
+{
+  templateKey: 'health/health-check',
+  outputPath: () => `${src}/sedim/health/health-check.ts`,
+  overwriteStrategy: 'skip',
 }
 ```
 
-### Manifest Fields
+`templateKey` is the module name plus the path inside `packages/<module>/src`, without the extension. `.ts`, `.tsx`, `.css` and `.prisma` are tried in that order, then the `templates` folder.
 
-| Field | Type | Description |
-| :--- | :--- | :--- |
-| `name` | `string` | Unique module identifier (e.g. `auth`, `health`, `analytics`). |
-| `version` | `string` | Semantic version string (e.g. `0.2.0`). |
-| `layers.adapter` | `object` | Matrix of supported `frameworks` (`nextjs`, `express`, `hono`, `fastify`) and `orms` (`drizzle`, `prisma`, `none`). |
-| `features` | `object` | Groups of features prompted to the user during `sedim add <module>`. |
-| `requires.envVars` | `string[]` | Environment variables that this module may require. |
-| `envVarMeta` | `object` | Metadata per environment variable describing purpose, examples, and conditional requirement (`requiredFor`). |
+`overwriteStrategy` applies when the file exists:
 
----
+- `skip`: keep the user's file, also with `--force`. Use it for all logic.
+- `ask`: ask first. Use it for pages and config.
+- `overwrite`: replace it. Rarely right, because the file belongs to the user.
 
-## 2. PlanConfig Specification
+### Placeholders
 
-The `PlanConfig` is the blueprint executed by Sedim's thinker. Module packages implement an entrypoint named `create<Module>PlanConfig`.
+The CLI fills these in inside templates: `{{API_BASE_PATH}}`, `{{COOKIE_NAME}}` and `{{FRAMEWORK}}`. The full list is in `packages/cli/src/thinker/resolve-template.ts`. A new placeholder only works for people who have updated their CLI.
 
-### Function Signature
+Write relative imports with `.js`. The CLI removes the extension so every bundler can resolve them.
 
-```typescript
-export function create<Module>PlanConfig(
-  ctx: DetectedContext,
-  selectedFeatures: string[],
-): PlanConfig
-```
+### Injections
 
-### Input: `DetectedContext`
-
-The engine provides full visibility into the user's project:
-- `ctx.projectRoot`: Absolute path to project root.
-- `ctx.framework`: Detected framework (`nextjs`, `express`, `hono`, `fastify`, `unknown`).
-- `ctx.orm`: Detected ORM (`drizzle`, `prisma`, `none`).
-- `ctx.db`: Detected database dialect (`postgres`, `mysql`, `sqlite`, `unknown`).
-- `ctx.language`: Detected language (`typescript`, `javascript`).
-- `ctx.structure.srcDir`: Base source directory (`src` or `.`).
-- `ctx.codeArchitecture.appEntrypoint`: Entrypoint file path (e.g., `src/index.ts`, `src/app.ts`).
-
-### Output: `PlanConfig` Interface
-
-```typescript
-export interface PlanConfig {
-  moduleName: string
-  version: string
-  templates: TemplateConfig[]
-  injections: InjectionConfig[]
-  dependencies: string[]
-  devDependencies: string[]
-  envVars: EnvVarConfig[]
-  schemaTables: string[]
-  peerContracts: PeerContract[]
+```ts
+{
+  type: 'route',
+  target: c => c.codeArchitecture.appEntrypoint?.file ?? null,
+  variants: {
+    express: { payload: `app.get('/health', healthHandler)`, anchor: 'app.listen', position: 'before' },
+  },
 }
 ```
 
----
+`target` returns the file to edit, or `null` for none. Keep it to one import and one route. Next.js usually needs no edits, because new files are enough.
 
-## 3. Template Configuration (`TemplateConfig`)
+## Rules
 
-Templates represent source code stamped into the user's project.
+1. Installed code never imports `@sedim/*`. It must work after the CLI is gone.
+2. Everything lands in `src/sedim/<module>/`, apart from files a framework expects elsewhere, such as Next.js pages.
+3. No `any`, and the result compiles in strict mode.
 
-```typescript
-export interface TemplateConfig {
-  /** Template key resolving to the template source file */
-  templateKey: string
+## Test it
 
-  /** Target path relative to project root */
-  outputPath: (ctx: DetectedContext) => string
-
-  /** Strategy when destination file already exists */
-  overwriteStrategy: 'skip' | 'overwrite' | 'ask'
-}
-```
-
-### Overwrite Strategies
-- `'skip'`: Never overwrite if file exists. Ideal for user-owned logic files and configuration.
-- `'overwrite'`: Overwrite existing file. Use sparingly for pure generated barrels.
-- `'ask'`: Prompt the user interactively with a diff preview before overwriting.
-
----
-
-## 4. AST Injection Configuration (`InjectionConfig`)
-
-Injections make surgical additions to user entrypoints without rewriting existing architecture.
-
-```typescript
-export interface InjectionConfig {
-  type: 'import' | 'route' | 'middleware' | 'provider-wrap'
-  target: (ctx: DetectedContext) => string | null
-  variants: Partial<Record<Framework, InjectionVariant>>
-  fallback?: InjectionVariant
-}
-
-export interface InjectionVariant {
-  payload: string
-  anchor: string
-  position: 'before' | 'after'
-}
-```
-
-### Injection Best Practices
-- **Minimal Touch**: Stamp new files under `src/sedim/<module>/` whenever possible; inject at most one import and one router mount in the user's entrypoint.
-- **Null Safety**: If a project style doesn't require an injection (e.g. Next.js App Router using file-based routes), return `null` from `target` to cleanly skip the injection.
-
----
-
-## 5. Environment Variables (`EnvVarConfig`)
-
-```typescript
-export interface EnvVarConfig {
-  key: string
-  description: string
-  example?: string
-  default?: string
-  required: boolean
-}
-```
-
-Sedim writes these variables to the user's `.env` file without overwriting existing keys, appending comments and examples.
-
----
-
-## 6. Stamping Conventions & User Ownership
-
-Module authors must adhere to the Sedim design philosophy:
-1. **Zero Runtime Engine Dependency**: The stamped code in user projects MUST NOT import `@sedim/*` packages. It must be standalone, editable code depending only on open standard libraries (e.g. `jose`, `argon2`, `@oslojs/*`).
-2. **Predictable Directory Structure**: All stamped files should land under `${src}/sedim/<module>/`.
-3. **Clean Relative Imports**: All relative imports within stamped templates must resolve correctly regardless of user directory structure.
+Copy `packages/cli/tests/thinker/example-module.test.ts`. It installs the example into a playground project and checks the result. To check that a real install compiles, see `packages/cli/tests/stamping/stamp-check.mts`.

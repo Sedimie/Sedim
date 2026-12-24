@@ -1,284 +1,127 @@
 ---
-title: Auth API and Types
-description: Complete API and type reference for @sedim/auth core, operations, adapters, and client libraries.
+title: Auth API
+description: Routes, server functions and browser functions in the auth module.
 slug: auth/api
 ---
 
-## Overview
+All of this is code in your project, under `src/sedim/auth`. Change what you like.
 
-The `@sedim/auth` module stamps production-ready authentication directly into your application. This reference documents all core operations, cryptographic helpers, framework adapter bindings, and database interfaces.
+## Routes
 
----
+They are mounted at `/api/auth` on Next.js and at `/auth` on Express, Hono and Fastify. Keep `basePath` in `config.ts` the same as the place where you mount them, because emailed links and OAuth callbacks are built from it.
 
-## Core Operations
+Every `POST` needs the token from `GET /csrf-token` in an `x-csrf-token` header. The browser functions below do this for you.
 
-All business logic operations reside in `adapters/framework/operations.ts`. They are framework-agnostic and operate against any implementation of the `DatabaseAdapter` interface.
+| Route | Body | Result |
+| --- | --- | --- |
+| `GET /csrf-token` | | `{ token }` |
+| `POST /signup` | `email, password` | `{ user }` and a session |
+| `POST /login` | `email, password` | `{ user }` and a session, or `{ requiresTotp: true }` |
+| `POST /logout` | | Ends the session |
+| `GET /session` | | `{ user }`, or 401 |
+| `GET /sessions` | | `{ sessions }` |
+| `POST /sessions/revoke` | `sessionId` | Ends one of your sessions |
+| `POST /sessions/revoke-all` | | Ends all your sessions |
+| `POST /magic-link` | `email` | Always `{ ok: true }`, unless limited |
+| `GET /magic-link/verify?token=` | | Signs in, or goes to `/login/verify` for a 2FA code |
+| `GET /oauth/:provider` | | Goes to the provider |
+| `GET /oauth/:provider/callback` | | Signs in, or goes to `/login/verify` |
+| `POST /password-reset/request` | `email` | Always `{ ok: true }` |
+| `POST /password-reset/confirm` | `token, password` | Sets the password and ends all sessions |
+| `POST /verify-email/request` | | Emails a link to confirm your address |
+| `GET /verify-email?token=` | | Confirms it, in the same browser session, then goes to `/two-factor` |
+| `POST /totp/setup` | | `{ setupToken, secret, uri }`. Saves nothing yet |
+| `POST /totp/enable` | `setupToken, code` | `{ backupCodes }`, shown once |
+| `POST /totp/disable` | `code` | Takes an authenticator or backup code |
+| `POST /totp/verify` | `code` | Second step of signing in |
+| `POST /totp/backup` | `code` | The same with a backup code |
+| `POST /refresh`, `POST /refresh/revoke` | | JWT refresh token |
 
-### `signupWithPassword`
+Errors are `{ error }` with a short code, such as `invalid-credentials`, `rate-limited` (429) or `totp-invalid`. The full list is `AuthError` in `adapters/framework/operations.ts`.
 
-Creates a new user account with argon2id password hashing and provisions an initial active session.
+On Express, Hono and Fastify, create the pages `/login/verify`, `/two-factor` and `/reset-password` yourself. On Next.js they are part of the install for the features you choose.
 
-```typescript
-function signupWithPassword(
-  db: DatabaseAdapter,
-  email: string,
-  ip: string,
-  password: string,
-): Promise<AuthResult<{ user: User; token: string; session: Session }>>
+## Protect a route
+
+**Next.js**
+
+```ts
+import { authConfig, getSession } from '@/sedim/auth'
+
+const session = await getSession(authConfig) // { user, session } or null
 ```
 
-- **Parameters**:
-  - `db`: The active database adapter.
-  - `email`: Normalized user email address.
-  - `ip`: Client IP address (used for rate-limiting).
-  - `password`: Plaintext password.
-- **Returns**: Result object containing sanitized user, raw session token, and session metadata, or `{ ok: false, error: 'rate-limited' | 'email-taken' }`.
+**Express**
 
-### `loginWithPassword`
+```ts
+import { authRouter, requireAuth, sessionMiddleware } from './sedim/auth'
 
-Validates user credentials against stored argon2id password hash, checks account lockout state, and handles TOTP 2FA challenge flow.
-
-```typescript
-function loginWithPassword(
-  db: DatabaseAdapter,
-  ip: string,
-  email: string,
-  password: string,
-): Promise<AuthResult<{ user: User; token: string; session: Session; needsTotp: boolean }>>
+app.use(sessionMiddleware)
+app.use('/auth', authRouter)
+app.get('/me', requireAuth, (_req, res) => res.json({ id: res.locals['authUser'].id }))
 ```
 
-- If `needsTotp: true`, the user must submit a code to `/totp/verify` or `/totp/backup` before a full session cookie is issued.
+**Hono**
 
-### `validateRequest`
-
-Validates an incoming session token from cookies or authorization headers. Automatically handles session rolling extensions if the session is near expiration.
-
-```typescript
-function validateRequest(
-  db: DatabaseAdapter,
-  token: string | null,
-): Promise<{ user: User; session: Session } | null>
-```
-
-- Returns `null` if the token is null, invalid, or expired.
-
-### `logout`
-
-Terminates the current session by deleting the token hash from persistence.
-
-```typescript
-function logout(
-  db: DatabaseAdapter,
-  sessionId: string,
-): Promise<void>
-```
-
-### `createMagicLink` & `verifyMagicLink`
-
-Passwordless email authentication with single-use cryptographic tokens.
-
-```typescript
-function createMagicLink(
-  db: DatabaseAdapter,
-  email: string,
-  ip: string,
-): Promise<AuthResult<{ token: string; expiresAt: Date }>>
-
-function verifyMagicLink(
-  db: DatabaseAdapter,
-  token: string,
-): Promise<AuthResult<{ user: User; token: string; session: Session }>>
-```
-
-### `createOAuthRedirect` & `handleOAuthCallback`
-
-Standard authorization code flow with PKCE code verifier and cryptographic state verification. Supported providers: Google, GitHub, Discord.
-
-```typescript
-function createOAuthRedirect(
-  config: ResolvedAuthConfig,
-  providerName: string,
-): AuthResult<{ url: URL; state: string; codeVerifier: string }>
-
-function handleOAuthCallback(
-  db: DatabaseAdapter,
-  config: ResolvedAuthConfig,
-  providerName: string,
-  code: string,
-  codeVerifier: string,
-): Promise<AuthResult<{ user: User; token: string; session: Session }>>
-```
-
-### `completeTotpLogin` & `verifyBackupCode`
-
-Two-factor authentication verification using RFC 6238 TOTP algorithms and single-use hashed recovery backup codes.
-
-```typescript
-function completeTotpLogin(
-  db: DatabaseAdapter,
-  secret: string,
-  userId: string,
-  code: string,
-  ip: string,
-): Promise<AuthResult<{ user: User; token: string; session: Session }>>
-
-function verifyBackupCode(
-  db: DatabaseAdapter,
-  userId: string,
-  code: string,
-): Promise<AuthResult<{ user: User; token: string; session: Session }>>
-```
-
-### `listUserSessions`, `revokeSession` & `revokeAllSessions`
-
-Multi-device session management and remote revocation.
-
-```typescript
-function listUserSessions(
-  db: DatabaseAdapter,
-  userId: string,
-): Promise<Session[]>
-
-function revokeSession(
-  db: DatabaseAdapter,
-  sessionId: string,
-): Promise<void>
-
-function revokeAllSessions(
-  db: DatabaseAdapter,
-  userId: string,
-): Promise<void>
-```
-
----
-
-## Cryptography & Token Helpers
-
-Located in `core/`:
-
-| Helper | File | Purpose |
-|---|---|---|
-| `hashPassword(password)` | `core/hash-password.ts` | Argon2id password hash generation with secure salt. |
-| `verifyPassword(hash, password)` | `core/hash-password.ts` | Constant-time Argon2id password hash verification. |
-| `generateSessionToken()` | `core/generate-token.ts` | Generates 32 bytes of cryptographically secure random bytes encoded as base32. |
-| `hashSessionToken(token)` | `core/generate-token.ts` | SHA-256 hash of token for safe database persistence. |
-| `createTotpKey()` | `core/totp.ts` | Generates Base32-encoded HMAC-SHA1 secret key and `otpauth://` URI. |
-| `verifyTotpCode(secret, code)` | `core/totp.ts` | RFC 6238 TOTP verification with clock drift tolerance. |
-
----
-
-## Database Adapter Interface
-
-Any ORM adapter implements the `DatabaseAdapter` interface defined in `adapters/types.ts`:
-
-```typescript
-export interface DatabaseAdapter {
-  // Users
-  createUser(data: { email: string; passwordHash: string | null }): Promise<User>
-  findUserByEmail(email: string): Promise<User | null>
-  findUserById(id: string): Promise<User | null>
-  updateUser(id: string, data: Partial<User>): Promise<User>
-
-  // Sessions
-  createSession(session: Session): Promise<void>
-  findSession(tokenHash: string): Promise<Session | null>
-  findSessionById(sessionId: string): Promise<Session | null>
-  updateSessionExpiry(tokenHash: string, expiresAt: Date): Promise<void>
-  deleteSession(tokenHash: string): Promise<void>
-  deleteSessionById(sessionId: string): Promise<void>
-  deleteAllUserSessions(userId: string): Promise<void>
-  findAllUserSessions(userId: string): Promise<Session[]>
-
-  // OTP Tokens (magic link / email verification)
-  createOtpToken(data: Omit<OtpToken, 'id'>): Promise<OtpToken>
-  findOtpToken(tokenHash: string, type: OtpToken['type']): Promise<OtpToken | null>
-  deleteOtpToken(id: string): Promise<void>
-
-  // OAuth Accounts
-  createOAuthAccount(data: Omit<OAuthAccount, 'id'>): Promise<OAuthAccount>
-  findOAuthAccount(provider: string, providerAccountId: string): Promise<OAuthAccount | null>
-
-  // TOTP & 2FA
-  createTotpCredential(data: Omit<TotpCredential, 'id'>): Promise<TotpCredential>
-  findTotpCredential(userId: string): Promise<TotpCredential | null>
-  createBackupCodes(codes: Omit<BackupCode, 'id'>[]): Promise<void>
-  consumeBackupCode(userId: string, codeHash: string): Promise<boolean>
-}
-```
-
-First-party implementations include:
-- `createDrizzleAdapter(db, schema)`: Supports PostgreSQL, MySQL, and SQLite dialects.
-- `createPrismaAdapter(prisma)`: Supports PostgreSQL, MySQL, and SQLite via Prisma Client.
-
----
-
-## Framework Adapters
-
-### Next.js (App Router)
-```typescript
-import { createNextjsAuthHandlers, getSession } from '@/sedim/auth'
-
-// Route Handler: src/app/api/auth/[...all]/route.ts
-export const { GET, POST } = createNextjsAuthHandlers(authConfig)
-
-// Server Component / Server Action Session Lookup
-const { user, session } = await getSession(authConfig) ?? {}
-```
-
-### Express
-```typescript
-import { createExpressAuthRouter, createSessionMiddleware, expressRequireAuth } from './sedim/auth'
-
-app.use(createSessionMiddleware(authConfig))
-app.use('/auth', createExpressAuthRouter(authConfig))
-app.get('/protected', expressRequireAuth, (req, res) => {
-  res.json({ user: res.locals.authUser })
-})
-```
-
-### Hono
-```typescript
-import { createHonoAuthRoutes, createHonoSessionMiddleware, honoRequireAuth } from './sedim/auth'
+```ts
+import { authConfig, authRoutes } from './sedim/auth'
+import { createHonoSessionMiddleware, requireAuth } from './sedim/auth/adapters/framework/hono'
 
 app.use('*', createHonoSessionMiddleware(authConfig))
-app.route('/auth', createHonoAuthRoutes(authConfig))
-app.get('/protected', honoRequireAuth, (c) => {
-  return c.json({ user: c.var.user })
-})
+app.route('/auth', authRoutes)
+app.get('/me', requireAuth, c => c.json({ id: c.var.user!.id }))
 ```
 
-### Fastify
-```typescript
-import { createFastifyAuthPlugin, createFastifySessionHook, fastifyRequireAuth } from './sedim/auth'
+**Fastify**
 
-app.addHook('onRequest', createFastifySessionHook(authConfig))
-app.register(createFastifyAuthPlugin(authConfig), { prefix: '/auth' })
-app.get('/protected', { preHandler: [fastifyRequireAuth] }, async (req) => {
-  return { user: req.authUser }
-})
+```ts
+import { authPlugin, requireAuth, sessionHook } from './sedim/auth'
+
+app.addHook('onRequest', sessionHook)
+app.register(authPlugin, { prefix: '/auth' })
+app.get('/me', { preHandler: requireAuth }, async req => ({ id: req.authUser!.id }))
 ```
 
----
+Login limits use the client address. Behind a proxy, set `trust proxy` on Express or `trustProxy` on Fastify, or everyone shares the address of the proxy.
 
-## Client API (`auth-client.ts`)
+## Server functions
 
-Pure TypeScript fetch client generated into frontend companion apps or Next.js clients:
+They are in `adapters/framework/operations.ts`, work with any framework, and take the database adapter first. Most return `{ ok: true, data }` or `{ ok: false, error }`.
 
-```typescript
-import { login, signup, logout, getSession, redirectToOAuth } from '@/sedim/auth'
+| Function | After `db` |
+| --- | --- |
+| `signupWithPassword` | `ip, email, password` |
+| `loginWithPassword` | `ip, email, password` |
+| `validateRequest` | `token`. Returns `{ user, session }` or `null` |
+| `logout` | `tokenHash` |
+| `createMagicLink`, `verifyMagicLink` | `email, ip` and `token` |
+| `createEmailVerification`, `verifyEmail` | `user` and `userId, token` |
+| `createPasswordResetToken`, `confirmPasswordReset` | `email` and `token, newPassword` |
+| `startTotpSetup` | `user, authSecret, issuer` |
+| `enableTotp`, `disableTotp` | `authSecret, userId, setupToken, code` and `authSecret, userId, code` |
+| `completeTotpLogin`, `verifyBackupCode` | `authSecret, userId, code, ip` and `userId, code` |
+| `listUserSessions`, `revokeAllSessions` | `userId` |
+| `revokeSession` | `userId, sessionId` |
 
-// Signup
-const { user } = await signup({ email: 'user@example.com', password: 'secretpassword' })
+Password, magic link and OAuth sign-ins return `needsTotp`. When it is `true` there is no session yet, so ask for a code first.
 
-// Login
-const result = await login({ email: 'user@example.com', password: 'secretpassword' })
-if (result.requiresTotp) {
-  // redirect or prompt for 2FA code
-}
+`requirePermission` and `requireAbac` check roles and policies. They are in the same file.
 
-// Client-side Session Check
-const user = await getSession()
+## Browser functions
 
-// Logout
-await logout()
+`auth-client.ts` has one function per route. Import from that file, not from the index, which also loads server code.
+
+```ts
+import { login } from '@/sedim/auth/ui/auth-client'
+
+const result = await login('ada@example.com', password)
+if (!result.ok) showError(result.error)
+else if ('requiresTotp' in result.data) location.href = '/login/verify'
+else welcome(result.data.user)
 ```
+
+If your API is on another origin, it must allow your site with CORS and credentials.
+
+## Another database
+
+Implement `DatabaseAdapter` from `adapters/types.ts` and pass it as `db` in `config.ts`. Drizzle and Prisma adapters are included.
