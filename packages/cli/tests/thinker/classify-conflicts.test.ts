@@ -67,7 +67,7 @@ describe('classifyConflicts', () => {
       existingAuthDetected: true,
       signals: ['next-auth found in dependencies'],
     })
-    const result = await classifyConflicts(fix('nextjs-drizzle-ts'), ctx, [], [])
+    const result = await classifyConflicts(fix('nextjs-drizzle-ts'), ctx, [], ['users'])
     expect(result.level).toBe('partial')
     expect(result.actions.some(a => a.description.includes('next-auth'))).toBe(true)
   })
@@ -82,7 +82,7 @@ describe('classifyConflicts', () => {
       fix('nextjs-drizzle-ts'),
       ctx,
       ['src/app/layout.tsx'], // this file exists
-      [],
+      ['users'],
     )
     expect(result.level).toBe('full')
   })
