@@ -136,7 +136,7 @@ export function createNextjsAuthHandlers(config: AuthConfig): {
     if (path === 'session') {
       const token = await getSessionToken(resolved)
       const result = await validateRequest(resolved.db, token)
-      if (!result) return NextResponse.json({ user: null }, { status: 401 })
+      if (!result) return NextResponse.json({ user: null, error: 'unauthorized' }, { status: 401 })
       return NextResponse.json({ user: sanitizeUser(result.user) })
     }
 
@@ -224,7 +224,7 @@ export function createNextjsAuthHandlers(config: AuthConfig): {
       }
 
       const result = await handleOAuthCallback(resolved.db, resolved, provider, code, codeVerifier)
-      if (!result.ok) return NextResponse.json({ error: result.error }, { status: 400 })
+      if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status ?? 400 })
       // #if totp
       if (result.data.needsTotp) {
         return setPendingMfaCookie(NextResponse.redirect(`${resolved.appUrl}/login/verify`), result.data.user.id, resolved)
@@ -270,9 +270,9 @@ export function createNextjsAuthHandlers(config: AuthConfig): {
         return NextResponse.json({ error: 'email and password required' }, { status: 400 })
       }
       const ip = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? 'unknown'
-      const result = await signupWithPassword(resolved.db, ip, email, password)
+      const result = await signupWithPassword(resolved.db, ip, email, password, resolved.rules, body as Record<string, unknown>)
       if (!result.ok) {
-        const status = result.error === 'rate-limited' ? 429 : 409
+        const status = result.status ?? (result.error === 'rate-limited' ? 429 : 409)
         return NextResponse.json({ error: result.error }, { status })
       }
 
@@ -318,12 +318,14 @@ export function createNextjsAuthHandlers(config: AuthConfig): {
       const { email } = body as { email: string }
       if (!isText(email)) return NextResponse.json({ error: 'email required' }, { status: 400 })
       const ip = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? 'unknown'
-      const result = await createMagicLink(resolved.db, email, ip)
+      const result = await createMagicLink(resolved.db, email, ip, resolved.rules)
       if (!result.ok) {
+        // a rule refused. Answer as usual, or the reply would tell who has an account
+        if (result.status) return NextResponse.json({ ok: true })
         return NextResponse.json({ error: result.error }, { status: result.error === 'rate-limited' ? 429 : 400 })
       }
       const magicLinkUrl = `${resolved.basePath}/magic-link/verify?token=${result.data.token}`
-      sendEmail(buildMagicLinkEmail({ email, magicLinkUrl }), resolved.email).catch(console.error)
+      sendEmail(buildMagicLinkEmail({ email: result.data.email, magicLinkUrl }), resolved.email).catch(console.error)
       return NextResponse.json({ ok: true })
     }
     // #endif
@@ -334,7 +336,7 @@ export function createNextjsAuthHandlers(config: AuthConfig): {
       const userId = readPendingMfa(req.cookies.get('auth_pending_mfa')?.value, resolved.secret)
       const { code } = body as { code: string }
       if (!userId || !isText(code)) {
-        return NextResponse.json({ error: 'invalid request' }, { status: 400 })
+        return NextResponse.json({ error: 'invalid request' }, { status: userId ? 400 : 401 })
       }
       const ip = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? 'unknown'
       const result = await completeTotpLogin(resolved.db, resolved.secret, userId, code, ip)
@@ -357,7 +359,7 @@ export function createNextjsAuthHandlers(config: AuthConfig): {
       const userId = readPendingMfa(req.cookies.get('auth_pending_mfa')?.value, resolved.secret)
       const { code } = body as { code: string }
       if (!userId || !isText(code)) {
-        return NextResponse.json({ error: 'invalid request' }, { status: 400 })
+        return NextResponse.json({ error: 'invalid request' }, { status: userId ? 400 : 401 })
       }
       const result = await verifyBackupCode(resolved.db, userId, code)
       if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.error === 'rate-limited' ? 429 : 401 })
@@ -375,7 +377,7 @@ export function createNextjsAuthHandlers(config: AuthConfig): {
     if (path === 'totp/setup') {
       const current = await validateRequest(resolved.db, await getSessionToken(resolved))
       if (!current) return NextResponse.json({ error: 'unauthorized' }, { status: 401 })
-      const result = await startTotpSetup(resolved.db, current.user, resolved.secret, new URL(resolved.appUrl).hostname)
+      const result = await startTotpSetup(resolved.db, current.user, resolved.secret, new URL(resolved.appUrl).hostname, resolved.rules)
       if (!result.ok) return NextResponse.json({ error: result.error }, { status: 400 })
       return NextResponse.json(result.data)
     }
@@ -422,7 +424,7 @@ export function createNextjsAuthHandlers(config: AuthConfig): {
       const result = await createPasswordResetToken(resolved.db, email)
       if (result.ok && result.data.token) {
         const resetUrl = `${resolved.appUrl}/reset-password?token=${result.data.token}`
-        sendEmail(buildPasswordResetEmail({ email, resetUrl }), resolved.email).catch(console.error)
+        sendEmail(buildPasswordResetEmail({ email: result.data.email, resetUrl }), resolved.email).catch(console.error)
       }
       return NextResponse.json({ ok: true })
     }
@@ -433,7 +435,7 @@ export function createNextjsAuthHandlers(config: AuthConfig): {
       if (!isText(token, password)) {
         return NextResponse.json({ error: 'token and password required' }, { status: 400 })
       }
-      const result = await confirmPasswordReset(resolved.db, token, password)
+      const result = await confirmPasswordReset(resolved.db, token, password, resolved.rules, req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? 'unknown')
       if (!result.ok) return NextResponse.json({ error: result.error }, { status: 400 })
       await clearSessionCookie(resolved)
       return NextResponse.json({ ok: true })

@@ -15,8 +15,8 @@ interface PrismaClient {
   session: PrismaModel<Session, { id: string }, { id?: string; userId?: string }, { expiresAt: Date }>
   otpToken: PrismaModel<OtpToken, { id: string }, { id?: string; userId?: string; tokenHash?: string; type?: string; expiresAt?: { lt: Date } }, { expiresAt: Date }>
   oAuthAccount: PrismaModel<OAuthAccount, { providerId_providerUserId: { providerId: string; providerUserId: string } }, { userId: string }, { userId: string }>
-  totpCredential: PrismaModel<TotpCredential, { userId: string }, { userId: string }, { lastUsedCounter: number }>
-  backupCode: PrismaModel<BackupCode, { id: string }, { userId: string; codeHash?: string }, { usedAt: Date }>
+  totpCredential: PrismaModel<TotpCredential, { userId: string }, { userId: string; OR?: { lastUsedCounter: null | { lt: number } }[] }, { lastUsedCounter: number }>
+  backupCode: PrismaModel<BackupCode, { id: string }, { id?: string; userId?: string; codeHash?: string; usedAt?: null }, { usedAt: Date }>
   refreshToken: PrismaModel<RefreshToken, { id: string }, { id?: string; expiresAt?: { lt: Date } }, { expiresAt: Date }>
 }
 
@@ -28,7 +28,8 @@ interface PrismaModel<TRow, TUnique, TWhere, TUpdate> {
   findFirst(args: { where: TWhere }): Promise<unknown>
   findMany(args: { where: TWhere }): Promise<unknown>
   update(args: { where: TUnique; data: TUpdate }): Promise<unknown>
-  deleteMany(args: { where: TWhere }): Promise<unknown>
+  updateMany(args: { where: TWhere; data: TUpdate }): Promise<{ count: number }>
+  deleteMany(args: { where: TWhere }): Promise<{ count: number }>
 }
 
 // ── Factory ───────────────────────────────────────────────────
@@ -114,7 +115,11 @@ export function createPrismaAdapter(prisma: PrismaClient): DatabaseAdapter {
     },
 
     async deleteOtpToken(id) {
-      await prisma.otpToken.deleteMany({ where: { id } })
+      return (await prisma.otpToken.deleteMany({ where: { id } })).count > 0
+    },
+
+    async deleteOtpTokensOfType(userId, type) {
+      await prisma.otpToken.deleteMany({ where: { userId, type } })
     },
 
     async deleteExpiredOtpTokens(userId) {
@@ -146,10 +151,11 @@ export function createPrismaAdapter(prisma: PrismaClient): DatabaseAdapter {
     },
 
     async updateTotpLastUsedCounter(userId, counter) {
-      await prisma.totpCredential.update({
-        where: { userId },
+      const { count } = await prisma.totpCredential.updateMany({
+        where: { userId, OR: [{ lastUsedCounter: null }, { lastUsedCounter: { lt: counter } }] },
         data: { lastUsedCounter: counter },
       })
+      return count > 0
     },
 
     async deleteTotpCredential(userId) {
@@ -171,7 +177,7 @@ export function createPrismaAdapter(prisma: PrismaClient): DatabaseAdapter {
     },
 
     async markBackupCodeUsed(id) {
-      await prisma.backupCode.update({ where: { id }, data: { usedAt: new Date() } })
+      return (await prisma.backupCode.updateMany({ where: { id, usedAt: null }, data: { usedAt: new Date() } })).count > 0
     },
 
     async deleteAllBackupCodes(userId) {

@@ -169,9 +169,9 @@ export function createFastifyAuthPlugin(config: AuthConfig): FastifyPluginAsync 
         return
       }
       const ip = req.ip
-      const r = await signupWithPassword(rc.db, ip, email, password)
+      const r = await signupWithPassword(rc.db, ip, email, password, rc.rules, req.body as Record<string, unknown>)
       if (!r.ok) {
-        reply.status(r.error === 'rate-limited' ? 429 : 409).send({ error: r.error })
+        reply.status(r.status ?? (r.error === 'rate-limited' ? 429 : 409)).send({ error: r.error })
         return
       }
       setSessionCookie(reply, r.data.token, r.data.session.expiresAt, rc)
@@ -211,7 +211,7 @@ export function createFastifyAuthPlugin(config: AuthConfig): FastifyPluginAsync 
     fastify.get('/session', async (req: FastifyRequest, reply: FastifyReply) => {
       const r = await validateRequest(rc.db, getToken(req, rc))
       if (!r) {
-        reply.status(401).send({ user: null })
+        reply.status(401).send({ user: null, error: 'unauthorized' })
         return
       }
       return { user: sanitizeUser(r.user) }
@@ -261,13 +261,15 @@ export function createFastifyAuthPlugin(config: AuthConfig): FastifyPluginAsync 
         return
       }
       const ip = req.ip
-      const r = await createMagicLink(rc.db, email, ip)
+      const r = await createMagicLink(rc.db, email, ip, rc.rules)
       if (!r.ok) {
+        // a rule refused. Answer as usual, or the reply would tell who has an account
+        if (r.status) return { ok: true }
         reply.status(r.error === 'rate-limited' ? 429 : 400).send({ error: r.error })
         return
       }
       const magicLinkUrl = `${rc.basePath}/magic-link/verify?token=${r.data.token}`
-      sendEmail(buildMagicLinkEmail({ email, magicLinkUrl }), rc.email).catch(console.error)
+      sendEmail(buildMagicLinkEmail({ email: r.data.email, magicLinkUrl }), rc.email).catch(console.error)
       return { ok: true }
     })
 
@@ -327,7 +329,7 @@ export function createFastifyAuthPlugin(config: AuthConfig): FastifyPluginAsync 
       clearCookie(reply, 'oauth_code_verifier', rc)
       const r = await handleOAuthCallback(rc.db, rc, provider, q['code']!, verifierCookie)
       if (!r.ok) {
-        reply.status(400).send({ error: r.error })
+        reply.status(r.status ?? 400).send({ error: r.error })
         return
       }
       // #if totp
@@ -346,7 +348,7 @@ export function createFastifyAuthPlugin(config: AuthConfig): FastifyPluginAsync 
       const userId = readPendingMfa(getCookie(req, 'auth_pending_mfa') ?? undefined, rc.secret)
       const { code } = (req.body ?? {}) as { code: string }
       if (!userId || !isText(code)) {
-        reply.status(400).send({ error: 'invalid request' })
+        reply.status(userId ? 400 : 401).send({ error: 'invalid request' })
         return
       }
       const ip = req.ip
@@ -364,7 +366,7 @@ export function createFastifyAuthPlugin(config: AuthConfig): FastifyPluginAsync 
       const userId = readPendingMfa(getCookie(req, 'auth_pending_mfa') ?? undefined, rc.secret)
       const { code } = (req.body ?? {}) as { code: string }
       if (!userId || !isText(code)) {
-        reply.status(400).send({ error: 'invalid request' })
+        reply.status(userId ? 400 : 401).send({ error: 'invalid request' })
         return
       }
       const r = await verifyBackupCode(rc.db, userId, code)
@@ -381,7 +383,7 @@ export function createFastifyAuthPlugin(config: AuthConfig): FastifyPluginAsync 
     fastify.post('/totp/setup', async (req: FastifyRequest, reply: FastifyReply) => {
       const s = await validateRequest(rc.db, getToken(req, rc))
       if (!s) return reply.status(401).send({ error: 'unauthorized' })
-      const r = await startTotpSetup(rc.db, s.user, rc.secret, new URL(rc.appUrl).hostname)
+      const r = await startTotpSetup(rc.db, s.user, rc.secret, new URL(rc.appUrl).hostname, rc.rules)
       return r.ok ? r.data : reply.status(400).send({ error: r.error })
     })
 
@@ -434,7 +436,7 @@ export function createFastifyAuthPlugin(config: AuthConfig): FastifyPluginAsync 
       const r = await createPasswordResetToken(rc.db, email)
       if (r.ok && r.data.token) {
         const resetUrl = `${rc.appUrl}/reset-password?token=${r.data.token}`
-        sendEmail(buildPasswordResetEmail({ email, resetUrl }), rc.email).catch(console.error)
+        sendEmail(buildPasswordResetEmail({ email: r.data.email, resetUrl }), rc.email).catch(console.error)
       }
       return { ok: true }
     })
@@ -445,7 +447,7 @@ export function createFastifyAuthPlugin(config: AuthConfig): FastifyPluginAsync 
         reply.status(400).send({ error: 'token and password required' })
         return
       }
-      const r = await confirmPasswordReset(rc.db, token, password)
+      const r = await confirmPasswordReset(rc.db, token, password, rc.rules, req.ip)
       if (!r.ok) {
         reply.status(400).send({ error: r.error })
         return

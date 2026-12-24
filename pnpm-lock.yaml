@@ -82,6 +82,9 @@ importers:
         specifier: '>=14.0.0'
         version: 16.2.6(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
     devDependencies:
+      '@libsql/client':
+        specifier: ^0.15.0
+        version: 0.15.15
       '@prisma/client':
         specifier: ^7.8.0
         version: 7.8.0(typescript@6.0.3)
@@ -91,6 +94,9 @@ importers:
       '@types/node':
         specifier: ^25.6.2
         version: 25.6.2
+      drizzle-kit:
+        specifier: ^0.31.0
+        version: 0.31.11
       drizzle-orm:
         specifier: ^0.45.2
         version: 0.45.2(@electric-sql/pglite@0.3.16)(@libsql/client@0.15.15)(@prisma/client@7.8.0(typescript@6.0.3))

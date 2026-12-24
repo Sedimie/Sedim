@@ -5,19 +5,20 @@ import { generatePkcePair, buildAuthorizationUrl } from '../../core/pkce.js'
 import { generateTotpSecret, verifyTotpCode, buildTotpUri } from '../../core/totp.js'
 import { decryptTotpSecret, encryptTotpSecret } from '../../core/totp-crypto.js'
 import { validateIdToken, extractEmailFromClaims, hasOIDC } from '../../core/oidc.js'
-import { buildEmailKey, buildLoginKey, buildSignupKey, buildTotpKey, emailLimiter, loginLimiter, signupLimiter, totpLimiter } from '../../core/rate-limit.js'
+import { accountLimiter, buildAccountKey, buildEmailKey, buildLoginKey, buildSignupKey, buildTotpKey, emailLimiter, loginLimiter, signupLimiter, totpLimiter } from '../../core/rate-limit.js'
 import { createAccessToken, hashRefreshToken, ACCESS_TOKEN_TTL_MS } from '../../core/jwt.js'
 import { requireRole, hasPermission, hasMinimumRole, type Action, type Resource } from '../../core/rbac.js'
 import { evaluateAbac, type AbacResult, type AbacPolicy, type AbacContext, type SubjectAttributes, type ResourceAttributes } from '../../core/abac.js'
 import type { DatabaseAdapter, User } from '../types.js'
 import type { Session } from '../../core/session.js'
-import type { ResolvedAuthConfig, OAuthProfile } from './framework-config.js'
+import type { AuthRules, ResolvedAuthConfig, OAuthProfile, SignupRequest } from './framework-config.js'
 
 // ── Result types ──────────────────────────────────────────────
 
 export type AuthResult<T> =
   | { ok: true; data: T }
-  | { ok: false; error: AuthError }
+  /** `status` is set when one of your rules refused, and then `error` is the rule's own. */
+  | { ok: false; error: AuthError | (string & {}); status?: number }
 
 export type AuthError =
   | 'invalid-credentials'
@@ -36,6 +37,8 @@ export type AuthError =
   | 'oauth-email-unverified'
   | 'account-locked'
   | 'rate-limited'
+  | 'email-invalid'
+  | 'password-length'
 
 /** True if every value is a non-empty string. Request bodies are untrusted, so check before use. */
 export function isText(...values: unknown[]): boolean {
@@ -45,23 +48,40 @@ export function isText(...values: unknown[]): boolean {
 // one address must be one account, however it is typed
 const normalizeEmail = (email: string) => email.trim().toLowerCase()
 
+const isEmail = (email: string) => email.length <= 254 && /^[^\s@]+@[^\s@]+$/.test(email)
+
 // #if email-password | magic-link | oauth-*
-/** Two requests can both see that an email is free. The slower one then gets the first one's account. */
+/** The only place that creates accounts, so your rules cover every way to sign up. */
 async function createUserOnce(
   db: DatabaseAdapter,
-  data: { email: string; passwordHash: string | null },
-): Promise<{ user: User; isNew: boolean }> {
+  passwordHash: string | null,
+  signup: SignupRequest,
+  rules: AuthRules | undefined,
+): Promise<AuthResult<{ user: User; isNew: boolean }>> {
+  const refusal = await rules?.beforeSignup?.(signup)
+  if (refusal) return { ok: false, ...refusal }
+  let user: User
   try {
-    return { user: await db.createUser(data), isNew: true }
+    user = await db.createUser({ email: signup.email, passwordHash })
   } catch (err) {
-    const user = await db.findUserByEmail(data.email)
-    if (user) return { user, isNew: false }
+    // two requests can both see that an email is free, and the slower one gets the first one's account
+    const existing = await db.findUserByEmail(signup.email)
+    if (existing) return { ok: true, data: { user: existing, isNew: false } }
     throw err
   }
+  await rules?.afterSignup?.(user, signup)
+  return { ok: true, data: { user, isNew: true } }
 }
 // #endif
 
 // #if email-password
+// longer ones would only cost the server time
+const MAX_PASSWORD_LENGTH = 128
+
+function isPasswordLength(password: string, rules: AuthRules | undefined): boolean {
+  return password.length >= (rules?.minPasswordLength ?? 8) && password.length <= MAX_PASSWORD_LENGTH
+}
+
 // verified when there is no account, so that the reply takes as long as a wrong password
 let decoyHash: Promise<string> | undefined
 
@@ -76,8 +96,12 @@ export async function signupWithPassword(
   ip: string,
   email: string,
   password: string,
+  rules?: AuthRules,
+  input: Record<string, unknown> = {},
 ): Promise<AuthResult<{ user: User; token: string; session: Session }>> {
   email = normalizeEmail(email)
+  if (!isEmail(email)) return { ok: false, status: 400, error: 'email-invalid' }
+  if (!isPasswordLength(password, rules)) return { ok: false, status: 400, error: 'password-length' }
   const limitKey = buildSignupKey(ip, email)
   if (!(await signupLimiter.take(limitKey))) return { ok: false, error: 'rate-limited' }
 
@@ -87,7 +111,9 @@ export async function signupWithPassword(
   }
 
   const passwordHash = await hashPassword(password)
-  const { user, isNew } = await createUserOnce(db, { email, passwordHash })
+  const created = await createUserOnce(db, passwordHash, { email, method: 'password', input }, rules)
+  if (!created.ok) return created
+  const { user, isNew } = created.data
   if (!isNew) return { ok: false, error: 'email-taken' }
 
   const token = generateSessionToken()
@@ -109,23 +135,23 @@ export async function loginWithPassword(
   email = normalizeEmail(email)
   const limitKey = buildLoginKey(ip, email)
   if (!(await loginLimiter.take(limitKey))) return { ok: false, error: 'rate-limited' }
+  // counted for every address, so this answer does not tell who has an account
+  if (!(await accountLimiter.take(buildAccountKey(email)))) return { ok: false, error: 'account-locked' }
 
   const user = await db.findUserByEmail(email)
-  if (!user || !user.passwordHash) {
+  // the lock in the database also holds after a restart. It answers like a wrong password, for the same reason
+  const isLocked = user?.lockedAt != null && user.lockedAt.getTime() > Date.now()
+  if (!user?.passwordHash || isLocked) {
     decoyHash ??= hashPassword(generateOtpToken())
     await verifyPassword(await decoyHash, password)
     return { ok: false, error: 'invalid-credentials' }
   }
 
-  // Check account lockout
-  if (user.lockedAt !== null && user.lockedAt.getTime() > Date.now()) {
-    return { ok: false, error: 'account-locked' }
-  }
-
   const valid = await verifyPassword(user.passwordHash, password)
   if (!valid) {
-    const attempts = (user.failedLoginAttempts ?? 0) + 1
-    const updates: Partial<Pick<User, 'failedLoginAttempts' | 'lockedAt'>> = { failedLoginAttempts: attempts }
+    // a lock that is over starts a new count
+    const attempts = (user.lockedAt === null ? user.failedLoginAttempts : 0) + 1
+    const updates: Partial<Pick<User, 'failedLoginAttempts' | 'lockedAt'>> = { failedLoginAttempts: attempts, lockedAt: null }
     if (attempts >= MAX_FAILED_ATTEMPTS) {
       updates.lockedAt = new Date(Date.now() + LOCKOUT_DURATION_MS)
     }
@@ -135,6 +161,7 @@ export async function loginWithPassword(
 
   // Correct password: forget the failed attempts
   await loginLimiter.clear(limitKey)
+  await accountLimiter.clear(buildAccountKey(email))
   if (user.failedLoginAttempts > 0 || user.lockedAt !== null) {
     await db.updateUser(user.id, { failedLoginAttempts: 0, lockedAt: null })
   }
@@ -252,7 +279,7 @@ export async function verifyEmail(
 ): Promise<AuthResult<{ user: User }>> {
   const otp = await db.findOtpToken(hashSessionToken(token), 'email-verification')
   if (!otp || otp.userId !== userId) return { ok: false, error: 'token-invalid' }
-  await db.deleteOtpToken(otp.id)
+  if (!(await db.deleteOtpToken(otp.id))) return { ok: false, error: 'token-invalid' }
   if (otp.expiresAt < new Date()) return { ok: false, error: 'token-expired' }
   return { ok: true, data: { user: await db.updateUser(userId, { emailVerified: true }) } }
 }
@@ -265,8 +292,10 @@ export async function createMagicLink(
   db: DatabaseAdapter,
   email: string,
   ip?: string,
-): Promise<AuthResult<{ token: string; userId: string }>> {
+  rules?: AuthRules,
+): Promise<AuthResult<{ token: string; userId: string; email: string }>> {
   email = normalizeEmail(email)
+  if (!isEmail(email)) return { ok: false, error: 'email-invalid' }
   if (ip && !(await emailLimiter.take(buildEmailKey(email)))) {
     return { ok: false, error: 'rate-limited' }
   }
@@ -275,7 +304,9 @@ export async function createMagicLink(
 
   // create account if it doesn't exist — magic link is also signup
   if (!user) {
-    user = (await createUserOnce(db, { email, passwordHash: null })).user
+    const created = await createUserOnce(db, null, { email, method: 'magic-link', input: {} }, rules)
+    if (!created.ok) return created
+    user = created.data.user
   }
 
   await db.deleteExpiredOtpTokens(user.id)
@@ -290,7 +321,7 @@ export async function createMagicLink(
     expiresAt: new Date(Date.now() + 1000 * 60 * 15), // 15 minutes
   })
 
-  return { ok: true, data: { token, userId: user.id } }
+  return { ok: true, data: { token, userId: user.id, email } }
 }
 
 export async function verifyMagicLink(
@@ -306,7 +337,7 @@ export async function verifyMagicLink(
     return { ok: false, error: 'token-expired' }
   }
 
-  await db.deleteOtpToken(otp.id)
+  if (!(await db.deleteOtpToken(otp.id))) return { ok: false, error: 'token-invalid' }
 
   const found = await db.findUserById(otp.userId)
   if (!found) return { ok: false, error: 'user-not-found' }
@@ -411,7 +442,12 @@ export async function handleOAuthCallback(
     // An unverified address may belong to someone else, so it must never open or create an account.
     if (!profile.emailVerified || !profile.email) return { ok: false, error: 'oauth-email-unverified' }
     const email = normalizeEmail(profile.email)
-    const owner = (await db.findUserByEmail(email)) ?? (await createUserOnce(db, { email, passwordHash: null })).user
+    let owner = await db.findUserByEmail(email)
+    if (!owner) {
+      const created = await createUserOnce(db, null, { email, method: 'oauth', input: {} }, config.rules)
+      if (!created.ok) return created
+      owner = created.data.user
+    }
     user = await confirmEmail(db, owner)
     await db.createOAuthAccount({ providerId, providerUserId: profile.providerUserId, userId: user.id })
   }
@@ -434,9 +470,10 @@ export async function startTotpSetup(
   user: User,
   authSecret: string,
   issuer: string,
+  rules?: AuthRules,
 ): Promise<AuthResult<{ setupToken: string; secret: string; uri: string }>> {
   // The first proof of an address removes 2FA (see confirmEmail), so it has to come first.
-  if (!user.emailVerified) return { ok: false, error: 'email-unverified' }
+  if (!user.emailVerified && rules?.confirmEmailBefore2fa !== false) return { ok: false, error: 'email-unverified' }
   if (await db.findTotpCredential(user.id)) return { ok: false, error: 'totp-already-enabled' }
 
   const secret = generateTotpSecret()
@@ -508,15 +545,13 @@ async function consumeTotpCode(
   if (!valid || usedCounter === null) return 'totp-invalid'
   if (credential.lastUsedCounter !== null && usedCounter <= credential.lastUsedCounter) return 'totp-invalid'
 
-  await db.updateTotpLastUsedCounter(userId, usedCounter)
-  return null
+  return (await db.updateTotpLastUsedCounter(userId, usedCounter)) ? null : 'totp-invalid'
 }
 
 async function consumeBackupCode(db: DatabaseAdapter, userId: string, rawCode: string): Promise<AuthError | null> {
   const backupCode = await db.findBackupCode(userId, hashBackupCode(rawCode))
   if (!backupCode || backupCode.usedAt !== null) return 'backup-code-invalid'
-  await db.markBackupCodeUsed(backupCode.id)
-  return null
+  return (await db.markBackupCodeUsed(backupCode.id)) ? null : 'backup-code-invalid'
 }
 
 export async function completeTotpLogin(
@@ -607,10 +642,10 @@ export async function listUserSessions(
 export async function createPasswordResetToken(
   db: DatabaseAdapter,
   email: string,
-): Promise<AuthResult<{ token: string; userId: string }>> {
+): Promise<AuthResult<{ token: string; userId: string; email: string }>> {
   email = normalizeEmail(email)
   // always return ok — don't leak whether email exists, or that the inbox hit its limit
-  const nothingToSend = { ok: true, data: { token: '', userId: '' } } as const
+  const nothingToSend = { ok: true, data: { token: '', userId: '', email } } as const
   const key = `reset:${email}`
   if (!(await emailLimiter.take(key))) return nothingToSend
 
@@ -629,14 +664,18 @@ export async function createPasswordResetToken(
     expiresAt: new Date(Date.now() + 1000 * 60 * 60), // 1 hour
   })
 
-  return { ok: true, data: { token, userId: user.id } }
+  return { ok: true, data: { token, userId: user.id, email } }
 }
 
 export async function confirmPasswordReset(
   db: DatabaseAdapter,
   token: string,
   newPassword: string,
+  rules?: AuthRules,
+  ip?: string,
 ): Promise<AuthResult<{ user: User }>> {
+  // checked first, so the link still works for a better password
+  if (!isPasswordLength(newPassword, rules)) return { ok: false, error: 'password-length' }
   const tokenHash = hashSessionToken(token)
   const otp = await db.findOtpToken(tokenHash, 'password-reset')
 
@@ -646,12 +685,19 @@ export async function confirmPasswordReset(
     return { ok: false, error: 'token-expired' }
   }
 
-  await db.deleteOtpToken(otp.id)
+  if (!(await db.deleteOtpToken(otp.id))) return { ok: false, error: 'token-invalid' }
 
-  const newHash = await hashPassword(newPassword)
-  const user = await db.updateUser(otp.userId, { passwordHash: newHash, emailVerified: true })
+  const user = await db.updateUser(otp.userId, {
+    passwordHash: await hashPassword(newPassword),
+    emailVerified: true,
+    failedLoginAttempts: 0,
+    lockedAt: null,
+  })
+  await accountLimiter.clear(buildAccountKey(user.email))
+  if (ip) await loginLimiter.clear(buildLoginKey(ip, user.email))
 
-  // invalidate all existing sessions on password reset
+  // whoever had the old password, or an older link, is out
+  await db.deleteOtpTokensOfType(otp.userId, 'password-reset')
   await db.deleteAllUserSessions(otp.userId)
 
   return { ok: true, data: { user } }
