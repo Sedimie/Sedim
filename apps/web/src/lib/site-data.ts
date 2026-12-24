@@ -134,8 +134,12 @@ export const workflowSteps = [
 export const stackSupport = {
   frameworks: [
     { name: 'Next.js (App Router)', note: 'Full-stack - frontend + API routes', fullStack: true },
-    { name: 'Express', note: 'Backend with React or Vue frontend', fullStack: false },
-    { name: 'Hono', note: 'Backend with React or Vue frontend', fullStack: false },
+    {
+      name: 'Express',
+      note: 'Backend with React companion frontend (Vue in v1.2)',
+      fullStack: false,
+    },
+    { name: 'Hono', note: 'Backend with React companion frontend (Vue in v1.2)', fullStack: false },
   ],
   orms: ['Drizzle', 'Prisma'],
   databases: ['PostgreSQL', 'MySQL', 'SQLite'],
@@ -395,7 +399,7 @@ export const philosophyPillars = [
   {
     title: 'Framework & DB agnostic',
     description:
-      'Next.js full-stack, or Express/Hono with React/Vue. Drizzle or Prisma. PostgreSQL, MySQL, SQLite. The Detector adapts - no greenfield required.',
+      'Next.js full-stack, or Express/Hono with React companion frontend (Vue in v1.2). Drizzle or Prisma. PostgreSQL, MySQL, SQLite. The Detector adapts - no greenfield required.',
   },
   {
     title: 'Endless customization',
