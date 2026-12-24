@@ -222,10 +222,9 @@ export function createChatService({ db, bus, limit, rules = {}, ...users }: Chat
     if (replyTo != null && (answered?.conversationId !== conversationId || answered.seq <= member.joinedSeq)) {
       throw new ChatError(404, 'reply-not-found')
     }
-    const message: Message = {
+    const draft = {
       id: crypto.randomUUID(),
       conversationId,
-      seq: await db.nextSeq(conversationId),
       senderId: userId,
       clientId,
       body,
@@ -234,8 +233,9 @@ export function createChatService({ db, bus, limit, rules = {}, ...users }: Chat
       editedAt: null,
       deletedAt: null,
     }
-    if (!(await db.insertMessage(message))) return viewOne((await db.findSent(conversationId, userId, clientId))!, member.joinedSeq)
-    await db.setRead(conversationId, userId, message.seq)
+    const seq = await db.addMessage(draft)
+    if (seq === null) return viewOne((await db.findSent(conversationId, userId, clientId))!, member.joinedSeq)
+    const message: Message = { ...draft, seq }
     await tellMessage('message', message)
     return viewOne(message, member.joinedSeq)
   }

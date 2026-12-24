@@ -148,10 +148,21 @@ describe.each<Dialect>(['sqlite', 'postgres'])('chat on %s', dialect => {
     expect(await readers(2)).toEqual([0, 1])
   })
 
+  it('stores two copies that arrive at different servers once', async () => {
+    const group = await app.start('ann', ['ben'], 'Copies')
+    const add = (id: string, clientId: string) =>
+      db.addMessage({ id: `${dialect}-${id}`, conversationId: group.id, senderId: 'ann', clientId, body: 'x', replyToId: null, createdAt: new Date(), editedAt: null, deletedAt: null })
+    const seqs = await Promise.all([add('copy-1', 'same'), add('copy-2', 'same'), add('copy-3', 'other')])
+    expect(seqs.filter(seq => seq === null)).toHaveLength(1)
+    expect(new Set(seqs).size).toBe(3)
+    expect((await db.findMember(group.id, 'ann'))?.lastReadSeq).toBe(Math.max(...seqs.map(Number)))
+    await expect(db.addMessage({ id: `${dialect}-gone`, conversationId: 'gone', senderId: 'ann', clientId: 'c', body: 'x', replyToId: null, createdAt: new Date(), editedAt: null, deletedAt: null })).rejects.toThrow()
+  })
+
   it('pages through long conversations in both directions', async () => {
     const group = await app.start('ann', ['ben'], 'Long')
     for (let i = 1; i <= 60; i++) {
-      await db.insertMessage({ id: `${dialect}-${i}`, conversationId: group.id, seq: await db.nextSeq(group.id), senderId: 'ann', clientId: `c${i}`, body: `${i}`, replyToId: null, createdAt: new Date(), editedAt: null, deletedAt: null })
+      await db.addMessage({ id: `${dialect}-${i}`, conversationId: group.id, senderId: 'ann', clientId: `c${i}`, body: `${i}`, replyToId: null, createdAt: new Date(), editedAt: null, deletedAt: null })
     }
     const page = async (query: string) => texts(await app.call('ann', 'GET', `/conversations/${group.id}/messages${query}`))
     expect([(await page('')).at(0), (await page('')).at(-1)]).toEqual(['11', '60'])
