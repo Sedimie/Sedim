@@ -11,51 +11,25 @@ import type { DatabaseAdapter, User, OtpToken, OAuthAccount, TotpCredential, Bac
 //   export const dbAdapter = createPrismaAdapter(prisma)
 
 interface PrismaClient {
-  user: PrismaModel<UserCreateInput, UserWhereInput, UserUpdateInput>
-  session: PrismaModel<SessionCreateInput, SessionWhereInput, SessionUpdateInput>
-  otpToken: PrismaModel<OtpTokenCreateInput, OtpTokenWhereInput, Record<string, never>>
-  oAuthAccount: PrismaModel<OAuthAccountCreateInput, OAuthAccountWhereInput, Record<string, never>>
-  totpCredential: PrismaModel<TotpCredentialCreateInput, TotpCredentialWhereInput, TotpCredentialUpdateInput>
-  backupCode: PrismaModel<BackupCodeCreateInput, BackupCodeWhereInput, BackupCodeUpdateInput>
-  refreshToken: PrismaModel<RefreshTokenCreateInput, RefreshTokenWhereInput, Record<string, never>>
+  user: PrismaModel<User, { id: string } | { email: string }, { id: string }, Partial<User>>
+  session: PrismaModel<Session, { id: string }, { id?: string; userId?: string }, { expiresAt: Date }>
+  otpToken: PrismaModel<OtpToken, { id: string }, { id?: string; userId?: string; tokenHash?: string; type?: string; expiresAt?: { lt: Date } }, { expiresAt: Date }>
+  oAuthAccount: PrismaModel<OAuthAccount, { providerId_providerUserId: { providerId: string; providerUserId: string } }, { userId: string }, { userId: string }>
+  totpCredential: PrismaModel<TotpCredential, { userId: string }, { userId: string }, { lastUsedCounter: number }>
+  backupCode: PrismaModel<BackupCode, { id: string }, { userId: string; codeHash?: string }, { usedAt: Date }>
+  refreshToken: PrismaModel<RefreshToken, { id: string }, { id?: string; expiresAt?: { lt: Date } }, { expiresAt: Date }>
 }
 
-interface PrismaModel<TCreate, TWhere, TUpdate> {
-  create(args: { data: TCreate }): Promise<unknown>
-  findUnique(args: { where: TWhere }): Promise<unknown>
+// No plain delete: deleting a row that is already gone must not throw, so deleteMany is used.
+interface PrismaModel<TRow, TUnique, TWhere, TUpdate> {
+  create(args: { data: TRow }): Promise<unknown>
+  createMany(args: { data: TRow[] }): Promise<unknown>
+  findUnique(args: { where: TUnique }): Promise<unknown>
   findFirst(args: { where: TWhere }): Promise<unknown>
   findMany(args: { where: TWhere }): Promise<unknown>
-  update(args: { where: TWhere; data: TUpdate }): Promise<unknown>
-  delete(args: { where: TWhere }): Promise<void>
-  deleteMany(args: { where: Partial<TWhere> }): Promise<void>
-  createMany(args: { data: TCreate[] }): Promise<void>
+  update(args: { where: TUnique; data: TUpdate }): Promise<unknown>
+  deleteMany(args: { where: TWhere }): Promise<unknown>
 }
-
-// Input types — mirror what Prisma generates from the auth schema
-interface UserCreateInput { id: string; email: string; emailVerified: boolean; passwordHash: string | null; failedLoginAttempts: number; lockedAt: Date | null; createdAt: Date }
-interface UserWhereInput { id?: string; email?: string }
-interface UserUpdateInput { emailVerified?: boolean; passwordHash?: string | null; failedLoginAttempts?: number; lockedAt?: Date | null }
-
-interface SessionCreateInput { id: string; userId: string; expiresAt: Date; fresh: boolean; createdAt: Date }
-interface SessionWhereInput { id?: string; userId?: string }
-interface SessionUpdateInput { expiresAt?: Date; fresh?: boolean }
-
-interface OtpTokenCreateInput { id: string; userId: string; tokenHash: string; type: string; expiresAt: Date }
-interface OtpTokenWhereInput { id?: string; tokenHash?: string; type?: string; userId?: string }
-
-interface OAuthAccountCreateInput { providerId: string; providerUserId: string; userId: string }
-interface OAuthAccountWhereInput { providerId_providerUserId?: { providerId: string; providerUserId: string } }
-
-interface TotpCredentialCreateInput { userId: string; secret: string; lastUsedCounter: number | null; createdAt: Date }
-interface TotpCredentialWhereInput { userId?: string }
-interface TotpCredentialUpdateInput { lastUsedCounter?: number }
-
-interface BackupCodeCreateInput { id: string; userId: string; codeHash: string; usedAt: null }
-interface BackupCodeWhereInput { id?: string; userId?: string; codeHash?: string }
-interface BackupCodeUpdateInput { usedAt?: Date }
-
-interface RefreshTokenCreateInput { id: string; userId: string; sessionId: string; expiresAt: Date; createdAt?: Date }
-interface RefreshTokenWhereInput { id?: string; expiresAt?: { lt: Date } }
 
 // ── Factory ───────────────────────────────────────────────────
 
@@ -110,11 +84,11 @@ export function createPrismaAdapter(prisma: PrismaClient): DatabaseAdapter {
     },
 
     async deleteSession(tokenHash) {
-      await prisma.session.delete({ where: { id: tokenHash } })
+      await prisma.session.deleteMany({ where: { id: tokenHash } })
     },
 
     async deleteSessionById(sessionId) {
-      await prisma.session.delete({ where: { id: sessionId } })
+      await prisma.session.deleteMany({ where: { id: sessionId } })
     },
 
     async deleteAllUserSessions(userId) {
@@ -140,11 +114,11 @@ export function createPrismaAdapter(prisma: PrismaClient): DatabaseAdapter {
     },
 
     async deleteOtpToken(id) {
-      await prisma.otpToken.delete({ where: { id } })
+      await prisma.otpToken.deleteMany({ where: { id } })
     },
 
     async deleteExpiredOtpTokens(userId) {
-      await prisma.otpToken.deleteMany({ where: { userId } })
+      await prisma.otpToken.deleteMany({ where: { userId, expiresAt: { lt: new Date() } } })
     },
 
     // ── oauth accounts ──────────────────────────────────────
@@ -179,7 +153,7 @@ export function createPrismaAdapter(prisma: PrismaClient): DatabaseAdapter {
     },
 
     async deleteTotpCredential(userId) {
-      await prisma.totpCredential.delete({ where: { userId } })
+      await prisma.totpCredential.deleteMany({ where: { userId } })
     },
 
     // ── backup codes ────────────────────────────────────────
@@ -215,7 +189,7 @@ export function createPrismaAdapter(prisma: PrismaClient): DatabaseAdapter {
     },
 
     async deleteRefreshToken(id) {
-      await prisma.refreshToken.delete({ where: { id } })
+      await prisma.refreshToken.deleteMany({ where: { id } })
     },
 
     async deleteExpiredRefreshTokens() {

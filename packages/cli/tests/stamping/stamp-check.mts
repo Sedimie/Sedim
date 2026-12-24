@@ -1,7 +1,7 @@
 // Stamps auth from this checkout into fresh projects, installs its packages and type checks them.
-// Usage: pnpm test:stamp-check [nextjs|express|hono ...]   (needs network for npm install)
+// Usage: pnpm test:stamp-check [nextjs|express|hono|prisma ...]   (needs network for npm install)
 import { execFile } from 'node:child_process'
-import { cp, mkdir, mkdtemp, readFile, rm, writeFile as write } from 'node:fs/promises'
+import { appendFile, cp, mkdir, mkdtemp, readFile, rm, writeFile as write } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -15,6 +15,36 @@ const run = promisify(execFile)
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..')
 const features = ['email-password', 'magic-link', 'oauth-google', 'oauth-github', 'totp', 'headless', 'rbac', 'session-cookie']
 
+// NixOS has no prebuilt Prisma engines, so the prisma check only runs elsewhere, such as in CI.
+const prismaProject: Record<string, string> = {
+  'package.json': JSON.stringify({
+    name: 'stamp-check',
+    private: true,
+    type: 'module',
+    dependencies: { express: '^5.2.1', '@prisma/client': '^6.19.0' },
+    devDependencies: {
+      prisma: '^6.19.0',
+      tsx: '^4.20.0',
+      typescript: '^5.9.0',
+      '@types/node': '^22.0.0',
+      '@types/express': '^5.0.6',
+    },
+  }),
+  'prisma/schema.prisma':
+    'generator client {\n  provider = "prisma-client-js"\n}\n\ndatasource db {\n  provider = "sqlite"\n  url = env("DATABASE_URL")\n}\n\n',
+}
+
+const drizzleProject = (stack: string): Record<string, string> => ({
+    'package.json': JSON.stringify({
+      name: 'stamp-check',
+      private: true,
+      type: 'module',
+      dependencies: { [stack]: stack === 'express' ? '^5.2.1' : '^4.12.0', 'drizzle-orm': '^0.45.2', '@libsql/client': '^0.15.0' },
+      devDependencies: { typescript: '^5.9.0', '@types/node': '^22.0.0', ...(stack === 'express' && { '@types/express': '^5.0.6' }) },
+    }),
+    'src/db/index.ts': "import { drizzle } from 'drizzle-orm/libsql'\n\nexport const db = drizzle('file:app.db')\n",
+})
+
 async function makeProject(stack: string, dir: string): Promise<void> {
   if (stack === 'nextjs') {
     await cp(path.join(repo, 'apps/playground/nextjs-drizzle-ts'), dir, {
@@ -24,18 +54,11 @@ async function makeProject(stack: string, dir: string): Promise<void> {
     return
   }
   const files: Record<string, string> = {
-    'package.json': JSON.stringify({
-      name: 'stamp-check',
-      private: true,
-      type: 'module',
-      dependencies: { [stack]: stack === 'express' ? '^5.2.1' : '^4.12.0', 'drizzle-orm': '^0.45.2', '@libsql/client': '^0.15.0' },
-      devDependencies: { typescript: '^5.9.0', '@types/node': '^22.0.0', ...(stack === 'express' && { '@types/express': '^5.0.6' }) },
-    }),
     'tsconfig.json': JSON.stringify({
       compilerOptions: { target: 'ES2022', module: 'ESNext', moduleResolution: 'bundler', types: ['node'], strict: true, skipLibCheck: true, noEmit: true, esModuleInterop: true },
       include: ['src'],
     }),
-    'src/db/index.ts': "import { drizzle } from 'drizzle-orm/libsql'\n\nexport const db = drizzle('file:app.db')\n",
+    ...(stack === 'prisma' ? prismaProject : drizzleProject(stack)),
   }
   for (const [name, content] of Object.entries(files)) {
     await mkdir(path.dirname(path.join(dir, name)), { recursive: true })
@@ -43,12 +66,21 @@ async function makeProject(stack: string, dir: string): Promise<void> {
   }
 }
 
+const prismaEnv = { ...process.env, DATABASE_URL: 'file:./app.db' }
+
+async function setUpPrisma(dir: string): Promise<void> {
+  const models = await readFile(path.join(dir, 'src/sedim/auth/schema.prisma'), 'utf8')
+  await appendFile(path.join(dir, 'prisma/schema.prisma'), models)
+  await cp(path.join(path.dirname(fileURLToPath(import.meta.url)), 'flow.ts'), path.join(dir, 'src/flow.ts'))
+  await run('npx', ['prisma', 'db', 'push'], { cwd: dir, env: prismaEnv })
+}
+
 async function check(stack: string): Promise<string> {
   const dir = await mkdtemp(path.join(tmpdir(), `sedim-${stack}-`))
   try {
     await makeProject(stack, dir)
     const ctx = await detect(dir)
-    if (ctx.framework.value !== stack) throw new Error(`detected ${ctx.framework.value}, not ${stack}`)
+    if (ctx.framework.value !== (stack === 'prisma' ? 'express' : stack)) throw new Error(`detected ${ctx.framework.value}, not ${stack}`)
     const plan = await buildPlan(ctx, createAuthPlanConfig(ctx, features as never), features)
     for (const file of plan.filesToCreate) await writeFile(dir, file)
     const pkgPath = path.join(dir, 'package.json')
@@ -60,17 +92,19 @@ async function check(stack: string): Promise<string> {
     }
     await write(pkgPath, JSON.stringify(pkg))
     await run('npm', ['install', '--ignore-scripts', '--legacy-peer-deps', '--no-audit', '--no-fund', '--prefer-offline'], { cwd: dir })
+    if (stack === 'prisma') await setUpPrisma(dir)
     await run('npx', ['tsc', '--noEmit'], { cwd: dir })
-    return `${stack}: ${plan.filesToCreate.length} files, compiles`
+    if (stack === 'prisma') await run('npx', ['tsx', 'src/flow.ts'], { cwd: dir, env: prismaEnv })
+    return `${stack}: ${plan.filesToCreate.length} files, compiles${stack === 'prisma' ? ', all login flows work' : ''}`
   } catch (err) {
     process.exitCode = 1
-    const { stdout, message } = err as { stdout?: string; message: string }
-    return `${stack}: FAILED\n${stdout || message}`
+    const { stdout, stderr, message } = err as { stdout?: string; stderr?: string; message: string }
+    return `${stack}: FAILED\n${[stdout, stderr].filter(Boolean).join('\n') || message}`
   } finally {
     await rm(dir, { recursive: true, force: true })
   }
 }
 
 const wanted = process.argv.slice(2)
-const stacks = wanted.length > 0 ? wanted : ['nextjs', 'express', 'hono']
+const stacks = wanted.length > 0 ? wanted : ['nextjs', 'express', 'hono', 'prisma']
 for (const line of await Promise.all(stacks.map(check))) console.log(line)

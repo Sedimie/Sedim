@@ -85,7 +85,7 @@ describe('createAuthPlanConfig template and feature mapping', () => {
     const templateKeys = plan.templates.map(t => t.templateKey)
     expect(templateKeys).toContain('auth/adapters/framework/express')
     expect(templateKeys).toContain('auth/adapters/prisma')
-    expect(templateKeys).toContain('auth/schema/prisma-base')
+    expect(templateKeys).toContain('auth/schema/prisma')
   })
 
   it('maps Hono routing and middleware templates correctly', () => {
