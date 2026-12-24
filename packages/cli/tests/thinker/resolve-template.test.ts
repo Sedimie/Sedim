@@ -1,6 +1,10 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import os from 'node:os'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { DetectedContext } from '../../src/planning/types'
 import { RegistryError } from '../../src/shared/errors'
 import {
+  clearTemplateCache,
+  resolveTemplate,
   stripRelativeJsExtensions,
   tryFetch,
 } from '../../src/thinker/resolve-template'
@@ -136,6 +140,8 @@ export * from './barrel'
 })
 
 describe('tryFetch (fixes #6 & #7)', () => {
+  beforeEach(clearTemplateCache)
+
   afterEach(() => {
     vi.restoreAllMocks()
   })
@@ -208,5 +214,227 @@ describe('tryFetch (fixes #6 & #7)', () => {
       expect(regErr.message).toContain('Network error')
       expect(regErr.nextAction).toContain('internet connection')
     }
+  })
+})
+
+describe('resolveTemplate in-run caching and concurrent fetching', () => {
+  const originalFetch = globalThis.fetch
+
+  const mockCtx: DetectedContext = {
+    projectRoot: '/test',
+    packageJson: {},
+    framework: { value: 'nextjs', confidence: 1 },
+    orm: { value: 'drizzle', confidence: 1 },
+    db: { value: 'postgres', confidence: 1 },
+    language: 'ts',
+    packageManager: 'pnpm',
+    structure: { srcDir: 'src', routesDir: 'src/app' },
+  }
+
+  beforeEach(() => {
+    vi.stubEnv('SEDIM_LOCAL_PATH', os.tmpdir()) // no local templates, so it has to fetch
+    clearTemplateCache()
+  })
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch
+    clearTemplateCache()
+    vi.unstubAllEnvs()
+    vi.restoreAllMocks()
+  })
+
+  it('caches tryFetch 200 responses so the same URL is only requested once', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      text: vi.fn().mockResolvedValue('export const a = 1;'),
+    } as unknown as Response)
+    globalThis.fetch = fetchMock
+
+    const res1 = await tryFetch('https://example.com/file.ts')
+    const res2 = await tryFetch('https://example.com/file.ts')
+
+    expect(res1).toBe('export const a = 1;')
+    expect(res2).toBe('export const a = 1;')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('caches tryFetch 404 responses so the same missing URL is not re-queried', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 404,
+      text: vi.fn().mockResolvedValue(''),
+    } as unknown as Response)
+    globalThis.fetch = fetchMock
+
+    const res1 = await tryFetch('https://example.com/missing.ts')
+    const res2 = await tryFetch('https://example.com/missing.ts')
+
+    expect(res1).toBeNull()
+    expect(res2).toBeNull()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('deduplicates simultaneous in-flight requests for the exact same URL', async () => {
+    let resolvePromise: (value: Response) => void
+    const pending = new Promise<Response>(resolve => {
+      resolvePromise = resolve
+    })
+    const fetchMock = vi.fn().mockReturnValue(pending)
+    globalThis.fetch = fetchMock
+
+    const p1 = tryFetch('https://example.com/shared.ts')
+    const p2 = tryFetch('https://example.com/shared.ts')
+
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+
+    resolvePromise!({
+      ok: true,
+      status: 200,
+      text: async () => 'shared content',
+    } as unknown as Response)
+
+    const [r1, r2] = await Promise.all([p1, p2])
+    expect(r1).toBe('shared content')
+    expect(r2).toBe('shared content')
+  })
+
+  it('caches raw template content across multiple resolveTemplate invocations', async () => {
+    const fetchMock = vi.fn().mockImplementation(async (url: string) => {
+      if (url.endsWith('/auth/src/core/hash-password.ts')) {
+        return {
+          ok: true,
+          status: 200,
+          text: async () => 'export async function hashPassword() {}',
+        } as Response
+      }
+      return { ok: false, status: 404, text: async () => '' } as Response
+    })
+    globalThis.fetch = fetchMock
+
+    const first = await resolveTemplate('auth/core/hash-password', mockCtx)
+    const second = await resolveTemplate('auth/core/hash-password', mockCtx)
+
+    expect(first).toContain('hashPassword')
+    expect(second).toContain('hashPassword')
+
+    const totalCallsAfterFirst = fetchMock.mock.calls.length
+    await resolveTemplate('auth/core/hash-password', mockCtx)
+    expect(fetchMock.mock.calls.length).toBe(totalCallsAfterFirst)
+  })
+
+  it('respects file extension priority order (.ts before .tsx)', async () => {
+    const fetchMock = vi.fn().mockImplementation(async (url: string) => {
+      if (url.endsWith('/auth/src/ui/form.ts')) {
+        return {
+          ok: true,
+          status: 200,
+          text: async () => '// TS version',
+        } as Response
+      }
+      if (url.endsWith('/auth/src/ui/form.tsx')) {
+        return {
+          ok: true,
+          status: 200,
+          text: async () => '// TSX version',
+        } as Response
+      }
+      return { ok: false, status: 404, text: async () => '' } as Response
+    })
+    globalThis.fetch = fetchMock
+
+    const result = await resolveTemplate('auth/ui/form', mockCtx)
+    expect(result).toBe('// TS version')
+  })
+
+  it('correctly resolves paths that already have extensions without probing unnecessary variants', async () => {
+    const requestedUrls: string[] = []
+    const fetchMock = vi.fn().mockImplementation(async (url: string) => {
+      requestedUrls.push(url)
+      if (url.endsWith('/auth/src/ui/themed/tokens.css')) {
+        return {
+          ok: true,
+          status: 200,
+          text: async () => ':root { --color: red; }',
+        } as Response
+      }
+      return { ok: false, status: 404, text: async () => '' } as Response
+    })
+    globalThis.fetch = fetchMock
+
+    const result = await resolveTemplate('auth/ui/themed/tokens.css', mockCtx)
+    expect(result).toBe(':root { --color: red; }')
+    expect(requestedUrls.some(u => u.endsWith('.css.ts'))).toBe(false)
+  })
+
+  it('does not probe templates/ directory when primary src/ candidate succeeds', async () => {
+    const requestedUrls: string[] = []
+    const fetchMock = vi.fn().mockImplementation(async (url: string) => {
+      requestedUrls.push(url)
+      if (url.endsWith('/auth/src/core/session.ts')) {
+        return {
+          ok: true,
+          status: 200,
+          text: async () => 'export const session = true;',
+        } as Response
+      }
+      return { ok: false, status: 404, text: async () => '' } as Response
+    })
+    globalThis.fetch = fetchMock
+
+    await resolveTemplate('auth/core/session', mockCtx)
+    expect(requestedUrls.some(u => u.includes('/templates/'))).toBe(false)
+  })
+
+  it('falls back to templates/ directory when primary src/ candidate fails', async () => {
+    const fetchMock = vi.fn().mockImplementation(async (url: string) => {
+      if (url.endsWith('/auth/src/templates/ui/page.ts')) {
+        return {
+          ok: true,
+          status: 200,
+          text: async () => 'export const page = true;',
+        } as Response
+      }
+      return { ok: false, status: 404, text: async () => '' } as Response
+    })
+    globalThis.fetch = fetchMock
+
+    const result = await resolveTemplate('auth/ui/page', mockCtx)
+    expect(result).toBe('export const page = true;')
+  })
+
+  it('throws descriptive error if template is not found anywhere', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 404,
+      text: async () => '',
+    } as Response)
+    globalThis.fetch = fetchMock
+
+    await expect(resolveTemplate('auth/nonexistent/file', mockCtx)).rejects.toThrow(
+      'Template not found for key "auth/nonexistent/file"',
+    )
+  })
+
+  it('clears cache when clearTemplateCache is called', async () => {
+    const fetchMock = vi.fn().mockImplementation(async (url: string) => {
+      if (url.endsWith('/auth/src/core/hash-password.ts')) {
+        return {
+          ok: true,
+          status: 200,
+          text: async () => 'export async function hashPassword() {}',
+        } as Response
+      }
+      return { ok: false, status: 404, text: async () => '' } as Response
+    })
+    globalThis.fetch = fetchMock
+
+    await resolveTemplate('auth/core/hash-password', mockCtx)
+    const callsBeforeClear = fetchMock.mock.calls.length
+
+    clearTemplateCache()
+
+    await resolveTemplate('auth/core/hash-password', mockCtx)
+    expect(fetchMock.mock.calls.length).toBeGreaterThan(callsBeforeClear)
   })
 })

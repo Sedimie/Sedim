@@ -126,58 +126,16 @@ export async function resolveTemplate(
     return generatedKeys[relPath](selectedFeatures, ctx)
   }
 
-  let content: string | null = null
+  // Local files first (this repository or SEDIM_LOCAL_PATH), then GitHub
+  let content =
+    (await resolveLocalTemplate(moduleName, relPath)) ??
+    (await fetchTemplate(`${packagesUrl}/${moduleName}/src`, relPath))
 
-  // 1. Try local-first resolution (monorepo packages/ or SEDIM_LOCAL_PATH)
-  content = await resolveLocalTemplate(moduleName, relPath)
-
-  // 2. Fall back to remote fetch (GitHub raw content)
   if (content === null) {
-    let found = false
-
-    // Try as-is (for files that already have their extension in the templateKey)
-    const asIsUrl = `${packagesUrl}/${moduleName}/src/${relPath}`
-    const asIsFetched = await tryFetch(asIsUrl)
-    if (asIsFetched !== null) {
-      content = asIsFetched
-      found = true
-    } else {
-      // Try with each extension appended (for files without extension in templateKey)
-      for (const tryExt of ['ts', 'tsx', 'css', 'prisma']) {
-        const url = `${packagesUrl}/${moduleName}/src/${relPath}.${tryExt}`
-        const raw = await tryFetch(url)
-        if (raw !== null) {
-          content = raw
-          found = true
-          break
-        }
-      }
-    }
-
-    if (!found) {
-      // Try templates/ dir as fallback (for UI pages that live under templates/)
-      // Try as-is first for files with existing extensions, then with .ts appended
-      const templateAsIs = `${packagesUrl}/${moduleName}/src/templates/${relPath}`
-      const fetchedAsIs = await tryFetch(templateAsIs)
-      if (fetchedAsIs !== null) {
-        content = fetchedAsIs
-        found = true
-      } else {
-        const templateUrl = `${packagesUrl}/${moduleName}/src/templates/${relPath}.ts`
-        const fetched = await tryFetch(templateUrl)
-        if (fetched !== null) {
-          content = fetched
-          found = true
-        }
-      }
-    }
-
-    if (!found || content === null) {
-      throw new Error(
-        `Template not found for key "${templateKey}". ` +
-          `Checked:\n  ${packagesUrl}/${moduleName}/src/${relPath}.[ts|tsx|css|prisma]\n  ${packagesUrl}/${moduleName}/src/templates/${relPath}.ts`,
-      )
-    }
+    throw new Error(
+      `Template not found for key "${templateKey}". ` +
+        `Checked:\n  ${packagesUrl}/${moduleName}/src/${relPath}.[ts|tsx|css|prisma]\n  ${packagesUrl}/${moduleName}/src/templates/${relPath}.ts`,
+    )
   }
 
   // Apply substitutions and strip .js extensions
@@ -189,7 +147,39 @@ export async function resolveTemplate(
   return content
 }
 
-export async function tryFetch(url: string, timeoutMs = 10_000): Promise<string | null> {
+// Tries the likely paths at the same time and keeps their order of priority.
+async function fetchTemplate(base: string, relPath: string): Promise<string | null> {
+  const groups = /\.(ts|tsx|css|prisma)$/.test(relPath)
+    ? [[relPath, `templates/${relPath}`]]
+    : [
+        ['ts', 'tsx', 'css', 'prisma'].map(ext => `${relPath}.${ext}`),
+        ['ts', 'tsx'].map(ext => `templates/${relPath}.${ext}`),
+      ]
+  for (const paths of groups) {
+    const found = await Promise.all(paths.map(p => tryFetch(`${base}/${p}`)))
+    const content = found.find(text => text !== null)
+    if (content !== undefined) return content
+  }
+  return null
+}
+
+// One request per URL and run. Failures are not kept, so they can be tried again.
+const fetchCache = new Map<string, Promise<string | null>>()
+
+export function clearTemplateCache(): void {
+  fetchCache.clear()
+}
+
+export function tryFetch(url: string, timeoutMs = 10_000): Promise<string | null> {
+  const cached = fetchCache.get(url)
+  if (cached) return cached
+  const request = fetchText(url, timeoutMs)
+  fetchCache.set(url, request)
+  request.catch(() => fetchCache.delete(url))
+  return request
+}
+
+async function fetchText(url: string, timeoutMs: number): Promise<string | null> {
   let res: Response
   try {
     const controller = new AbortController()
