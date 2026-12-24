@@ -49,7 +49,7 @@ export async function runPlan(moduleName: string): Promise<void> {
 
   let planConfig: import('../planning/types').PlanConfig
   try {
-    planConfig = await loadPlanConfig(moduleName, manifest, ctx, allManifestFeatures)
+    planConfig = await loadPlanConfig(moduleName, ctx, allManifestFeatures)
   } catch (err) {
     planSpinner.stop('Planning failed')
     ui.showError(err)

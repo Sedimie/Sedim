@@ -121,7 +121,7 @@ export async function runAdd(
 
   // load plan config — uses module's own plan-config.ts if available,
   // falls back to generic manifest conversion
-  const planConfig = await loadPlanConfig(moduleName, manifest, ctx, selectedFeatures)
+  const planConfig = await loadPlanConfig(moduleName, ctx, selectedFeatures)
 
   // Fail fast for unsupported stacks — don't build a plan we can't use
   const unsupported = (planConfig as unknown as Record<string, unknown>)['_unsupportedReasons'] as

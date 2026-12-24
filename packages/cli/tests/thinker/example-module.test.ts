@@ -5,7 +5,6 @@ import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createHealthPlanConfig } from '../../../../examples/health/src/plan-config'
 import { detect } from '../../src/detector/index'
-import { DEFAULT_PACKAGES_URL } from '../../src/shared/constants'
 import { buildPlan } from '../../src/thinker/build-plan'
 import { applyPlan } from '../../src/writer/apply-plan'
 
@@ -14,15 +13,10 @@ let dir: string
 
 beforeEach(async () => {
   dir = await mkdtemp(path.join(tmpdir(), 'sedim-example-'))
-  // the example is not published, so serve it from examples/ where the CLI looks for packages/
-  vi.stubGlobal('fetch', async (url: string) => {
-    const file = url.replace(DEFAULT_PACKAGES_URL, path.join(repo, 'examples'))
-    const body = await readFile(file, 'utf8').catch(() => null)
-    return new Response(body ?? '', { status: body === null ? 404 : 200 })
-  })
+  vi.stubEnv('SEDIM_LOCAL_PATH', path.join(repo, 'examples'))
 })
 afterEach(async () => {
-  vi.unstubAllGlobals()
+  vi.unstubAllEnvs()
   await rm(dir, { recursive: true, force: true })
 })
 

@@ -252,7 +252,7 @@ The module source lives in `packages/<module>/src/` - this is where auth logic, 
 
 ## Registry
 
-Module manifests live in the [`registry/`](https://github.com/Sedimie/Sedim/tree/main/registry) directory. The CLI uses the local registry during development and falls back to the GitHub raw URL for published releases.
+Module manifests live in the [`registry/`](https://github.com/Sedimie/Sedim/tree/main/registry) directory. Each CLI release carries its own copy of the modules, so one version always installs the same code, also without a network. To get newer code, use a newer CLI: `npx @sedim/cli@latest add auth` updates the files you never changed and keeps the ones you did.
 
 **Available modules:**
 

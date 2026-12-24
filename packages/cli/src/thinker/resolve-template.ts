@@ -1,111 +1,27 @@
-import fs from 'node:fs'
 import fsPromises from 'node:fs/promises'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 import type { DetectedContext } from '../planning/types'
-import { DEFAULT_PACKAGES_URL } from '../shared/constants'
-import { RegistryError } from '../shared/errors.js'
+import { packagesRoot } from '../shared/module-files'
 import { stripFeatureBlocks } from './feature-blocks'
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url))
+const EXTENSIONS = ['ts', 'tsx', 'css', 'prisma']
 
-// Locates the local monorepo `packages/` directory if running within the repository
-// or if the SEDIM_LOCAL_PATH environment variable is configured.
-function isSedimRepo(packagesDir: string): boolean {
-  try {
-    const pkg = fs.readFileSync(path.join(packagesDir, 'cli', 'package.json'), 'utf8')
-    return JSON.parse(pkg).name === '@sedim/cli'
-  } catch {
-    return false
-  }
-}
-
-export function findMonorepoPackagesRoot(startDir = __dirname): string | null {
-  if (process.env['SEDIM_LOCAL_PATH']) {
-    const override = path.resolve(process.env['SEDIM_LOCAL_PATH'])
-    if (fs.existsSync(override)) {
-      return override
-    }
-  }
-
-  let cur = startDir
-  while (cur !== path.dirname(cur)) {
-    const packagesDir = path.join(cur, 'packages')
-    // Only this repository. A user's own monorepo can have a packages/auth too.
-    if (isSedimRepo(packagesDir)) {
-      return packagesDir
-    }
-    cur = path.dirname(cur)
+async function readTemplate(moduleName: string, relPath: string): Promise<string | null> {
+  const src = path.join(packagesRoot(), moduleName, 'src')
+  const hasExtension = EXTENSIONS.some(ext => relPath.endsWith(`.${ext}`))
+  const names = hasExtension ? [relPath] : EXTENSIONS.map(ext => `${relPath}.${ext}`)
+  for (const candidate of [...names, ...names.map(name => `templates/${name}`)]) {
+    const content = await fsPromises.readFile(path.join(src, candidate), 'utf-8').catch(() => null)
+    if (content !== null) return content
   }
   return null
 }
 
-async function tryReadLocalFile(filePath: string): Promise<string | null> {
-  try {
-    return await fsPromises.readFile(filePath, 'utf-8')
-  } catch {
-    return null
-  }
-}
-
-// Attempts to resolve a template file locally from packages/<module>/src/
-export async function resolveLocalTemplate(
-  moduleName: string,
-  relPath: string,
-): Promise<string | null> {
-  const packagesRoot = findMonorepoPackagesRoot()
-  if (!packagesRoot) return null
-
-  const localSrc = path.join(packagesRoot, moduleName, 'src')
-  if (!fs.existsSync(localSrc)) return null
-
-  // 1. If relPath already contains a file extension, check exact match
-  if (/\.(ts|tsx|css|prisma)$/.test(relPath)) {
-    const exact = await tryReadLocalFile(path.join(localSrc, relPath))
-    if (exact !== null) return exact
-
-    const templateExact = await tryReadLocalFile(path.join(localSrc, 'templates', relPath))
-    if (templateExact !== null) return templateExact
-    return null
-  }
-
-  // 2. Try with extensions in local module src/
-  for (const ext of ['ts', 'tsx', 'css', 'prisma']) {
-    const candidate = path.join(localSrc, `${relPath}.${ext}`)
-    const content = await tryReadLocalFile(candidate)
-    if (content !== null) return content
-  }
-
-  // 3. Try with templates/ directory
-  for (const ext of ['ts', 'tsx']) {
-    const candidate = path.join(localSrc, 'templates', `${relPath}.${ext}`)
-    const content = await tryReadLocalFile(candidate)
-    if (content !== null) return content
-  }
-
-  const asIs = path.join(localSrc, 'templates', relPath)
-  const asIsContent = await tryReadLocalFile(asIs)
-  if (asIsContent !== null) return asIsContent
-
-  return null
-}
-
-// ── Template resolution ───────────────────────────────────────
-// Fetches template content from the remote GitHub registry.
-//
-// templateKey format: "auth/core/hash-password"
-//
-// Remote URLs:
-//   - templates/<module>/<key>.ts  → https://raw.githubusercontent.com/sedimie/Sedim/main/packages/<module>/src/templates/<key>.ts
-//   - verbatim: <module>/<key>.ts  → https://raw.githubusercontent.com/sedimie/Sedim/main/packages/<module>/src/<key>.ts
-//
-// The fetched content has {{PLACEHOLDER}} substitutions applied before being returned.
-
+// templateKey "auth/core/session" is packages/auth/src/core/session.ts, or src/templates/core/session.ts
 export async function resolveTemplate(
   templateKey: string,
   ctx: DetectedContext,
   selectedFeatures: string[] = [],
-  packagesUrl = DEFAULT_PACKAGES_URL,
 ): Promise<string> {
   const [moduleName, ...rest] = templateKey.split('/')
   if (!moduleName || rest.length === 0) {
@@ -115,7 +31,7 @@ export async function resolveTemplate(
   const relPath = rest.join('/')
 
   // ── Special case: generated page content ─────────────────
-  // These keys produce fully generated content — no network fetch needed.
+  // These keys produce fully generated content.
   const generatedKeys: Record<string, (f: string[], c: DetectedContext) => string> = {
     'ui/pages/login-page': f => buildLoginPage(f),
     'ui/pages/signup-page': f => buildSignupPage(f),
@@ -127,15 +43,10 @@ export async function resolveTemplate(
     return generatedKeys[relPath](selectedFeatures, ctx)
   }
 
-  // Local files first (this repository or SEDIM_LOCAL_PATH), then GitHub
-  let content =
-    (await resolveLocalTemplate(moduleName, relPath)) ??
-    (await fetchTemplate(`${packagesUrl}/${moduleName}/src`, relPath))
-
+  let content = await readTemplate(moduleName, relPath)
   if (content === null) {
     throw new Error(
-      `Template not found for key "${templateKey}". ` +
-        `Checked:\n  ${packagesUrl}/${moduleName}/src/${relPath}.[ts|tsx|css|prisma]\n  ${packagesUrl}/${moduleName}/src/templates/${relPath}.ts`,
+      `Template not found for key "${templateKey}" in ${path.join(packagesRoot(), moduleName, 'src')}`,
     )
   }
 
@@ -146,98 +57,6 @@ export async function resolveTemplate(
   }
 
   return content
-}
-
-// Tries the likely paths at the same time and keeps their order of priority.
-async function fetchTemplate(base: string, relPath: string): Promise<string | null> {
-  const groups = /\.(ts|tsx|css|prisma)$/.test(relPath)
-    ? [[relPath, `templates/${relPath}`]]
-    : [
-        ['ts', 'tsx', 'css', 'prisma'].map(ext => `${relPath}.${ext}`),
-        ['ts', 'tsx'].map(ext => `templates/${relPath}.${ext}`),
-      ]
-  for (const paths of groups) {
-    const found = await Promise.all(paths.map(p => tryFetch(`${base}/${p}`)))
-    const content = found.find(text => text !== null)
-    if (content !== undefined) return content
-  }
-  return null
-}
-
-// One request per URL and run. Failures are not kept, so they can be tried again.
-const fetchCache = new Map<string, Promise<string | null>>()
-
-export function clearTemplateCache(): void {
-  fetchCache.clear()
-}
-
-export function tryFetch(url: string, timeoutMs = 10_000): Promise<string | null> {
-  const cached = fetchCache.get(url)
-  if (cached) return cached
-  const request = fetchText(url, timeoutMs)
-  fetchCache.set(url, request)
-  request.catch(() => fetchCache.delete(url))
-  return request
-}
-
-async function fetchText(url: string, timeoutMs: number): Promise<string | null> {
-  let res: Response
-  try {
-    const controller = new AbortController()
-    const timer = setTimeout(() => controller.abort(), timeoutMs)
-    try {
-      res = await fetch(url, { signal: controller.signal })
-    } finally {
-      clearTimeout(timer)
-    }
-  } catch (err: unknown) {
-    const error = err as { name?: string; message?: string }
-    if (error?.name === 'AbortError') {
-      throw new RegistryError(
-        `Connection timed out (${timeoutMs}ms) while fetching template from ${url}`,
-        err,
-        'Check your internet connection or configure a local template directory.',
-      )
-    }
-    throw new RegistryError(
-      `Network error connecting to registry at ${url}: ${error?.message ?? 'Unknown error'}`,
-      err,
-      'Check your internet connection or proxy settings.',
-    )
-  }
-
-  // 404 indicates candidate file does not exist at this path/extension — allow normal fallback
-  if (res.status === 404) {
-    return null
-  }
-
-  // 429 indicates GitHub rate limit exceeded
-  if (res.status === 429) {
-    throw new RegistryError(
-      `GitHub API rate limit exceeded while fetching template from ${url}`,
-      undefined,
-      'Wait for your GitHub rate limit to reset, or configure a local registry in sedim.config.ts.',
-    )
-  }
-
-  // 5xx indicates upstream registry server error
-  if (res.status >= 500) {
-    throw new RegistryError(
-      `Registry server returned HTTP ${res.status} when fetching ${url}`,
-      undefined,
-      'Check https://www.githubstatus.com or retry in a few moments.',
-    )
-  }
-
-  if (!res.ok) {
-    throw new RegistryError(
-      `Unexpected HTTP ${res.status} response from registry at ${url}`,
-      undefined,
-      'Verify your network connection and retry.',
-    )
-  }
-
-  return res.text()
 }
 
 // ── Substitution variables ────────────────────────────────────

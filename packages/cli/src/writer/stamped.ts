@@ -78,8 +78,8 @@ export function mergeFeatures(
 
 export function editedFilesNote(files: string[]): string {
   return [
-    'You changed these files, so they were kept. The new versions are in .sedim/new:',
+    'These files are yours or were changed by you, so they were kept. The Sedim versions are in .sedim/new:',
     ...files.map(f => `  git diff --no-index ${f} .sedim/new/${f}`),
-    'Bring the changes over, or your new features may not work.',
+    'Bring over what you need, or new features may not work.',
   ].join('\n')
 }

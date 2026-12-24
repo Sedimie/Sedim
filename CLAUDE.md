@@ -113,11 +113,11 @@ Sedim/
 **Command flow for `sedim add <module>`:**
 1. `commands/add.ts` → checks `sedim.config.ts` exists
 2. `detector/index.ts` → detects stack (framework, ORM, language, DB)
-3. `load-module-manifest.ts` → loads manifest from registry (local first, then GitHub)
+3. `load-module-manifest.ts` → loads the manifest from `registry/`
 4. `thinker/index.ts` → builds `InstallPlan` from manifest + detected context
 5. `writer/apply-plan.ts` → executes file operations
 
-**Local registry:** `registry/<module>/latest.json` — the registry lives at `github.com/Sedimie/Sedim/tree/main/registry`
+**Local registry:** `registry/<module>/latest.json` — `pnpm build` copies it and the module sources into the npm package. CLI 1.0.3 and older still download from `main`, so what is on `main` must keep working for them.
 
 ---
 
