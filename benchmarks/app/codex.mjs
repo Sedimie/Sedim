@@ -8,6 +8,9 @@ import { createInterface } from 'node:readline'
 const ARGS = ['exec', '--json', '--ignore-user-config', '--ephemeral', '--skip-git-repo-check', '--sandbox', 'workspace-write',
   '-c', 'sandbox_workspace_write.network_access=true', '--web-search', 'disabled', '--no-subagents']
 
+// USD per million tokens: fresh input, cached input, output. developers.openai.com/api/docs/pricing, 25 December 2026
+const PRICE = { 'gpt-6.2-sol': [2, 0.1, 10], 'gpt-6.1-terra': [1, 0.05, 5] }
+
 export async function codex({ dir, task, model, work, env }) {
   const log = path.join(work, `${path.basename(dir)}.log.jsonl`), home = path.join(work, '.link')
   mkdirSync(home, { recursive: true })
@@ -29,8 +32,10 @@ export async function codex({ dir, task, model, work, env }) {
   const turns = events.filter(e => e.type === 'turn.completed'), sum = key => turns.reduce((n, e) => n + (e.usage?.[key] ?? 0), 0)
   const last = events.findLast(e => e.item?.type === 'agent_message')?.item.text ?? '', failed = events.find(e => e.type === 'turn.failed' || e.type === 'error')
   const done = turns.length > 0 && !answer.result?.isError && !last.includes('[QUESTION]')
+  const fresh = sum('input_tokens') - sum('cached_input_tokens'), cached = sum('cached_input_tokens'), output = sum('output_tokens'), [a, b, c] = PRICE[model]
   return {
+    total_cost_usd: (fresh * a + cached * b + output * c) / 1e6,
     subtype: done ? 'success' : 'failed', stop_reason: done ? 'end_turn' : null, result: failed ? JSON.stringify(failed) : done ? last : answer.result?.content?.[0]?.text ?? last, modelUsage: { [model]: 1 }, duration_ms: Date.now() - started,
-    num_turns: events.filter(e => e.type === 'item.completed').length, usage: { input_tokens: sum('input_tokens') - sum('cached_input_tokens'), cache_read_input_tokens: sum('cached_input_tokens'), cache_creation_input_tokens: 0, output_tokens: sum('output_tokens') },
+    num_turns: events.filter(e => e.type === 'item.completed').length, usage: { input_tokens: fresh, cache_read_input_tokens: cached, cache_creation_input_tokens: 0, output_tokens: output },
   }
 }
