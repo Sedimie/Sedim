@@ -165,7 +165,8 @@ function readSeq(url: URL, name: string): number | undefined {
 
 async function readJson(request: Request): Promise<Record<string, unknown>> {
   // A form on another website cannot send this type, which keeps forged requests out (CSRF).
-  if (!request.headers.get('content-type')?.startsWith('application/json')) throw new ChatError(415, 'json-required')
+  // It cannot send DELETE at all, and that has no body to give a type to.
+  if (request.method !== 'DELETE' && !request.headers.get('content-type')?.startsWith('application/json')) throw new ChatError(415, 'json-required')
   const decoder = new TextDecoder()
   let [text, size] = ['', 0]
   const reader = request.body?.getReader()
