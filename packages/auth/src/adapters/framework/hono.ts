@@ -1,3 +1,4 @@
+import { Hono } from 'hono'
 import type { Context, MiddlewareHandler } from 'hono'
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie'
 import { hashSessionToken } from '../../core/generate-token.js'
@@ -98,7 +99,6 @@ function generateCsrfToken(): string {
  *   app.route('/auth', createHonoAuthRoutes({ db, secret, providers: [...] }))
  */
 export function createHonoAuthRoutes(config: AuthConfig) {
-  const { Hono } = require('hono') as typeof import('hono')
   const app = new Hono<{ Variables: AuthVariables }>()
   const resolved = resolveConfig(config)
 

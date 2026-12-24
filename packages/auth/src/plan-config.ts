@@ -216,7 +216,8 @@ export function createAuthPlanConfig(
 
   // barrel index
   templates.push({
-    templateKey: 'auth/templates/index',
+    // only Next.js has a server getSession() and UI files next to the server code
+    templateKey: framework === 'nextjs' ? 'auth/templates/index' : `auth/templates/index-${framework}`,
     outputPath: () => `${authDir}/index.ts`,
     overwriteStrategy: 'skip',
   })
