@@ -1,22 +1,21 @@
-import { HMAC } from '@oslojs/crypto/hmac'
-import { SHA1 } from '@oslojs/crypto/sha1'
-import { encodeBase32UpperCaseNoPadding, decodeBase32IgnorePadding } from '@oslojs/encoding'
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 
 // RFC 6238 TOTP / RFC 4226 HOTP
 const TOTP_PERIOD = 30
 const TOTP_DIGITS = 6
 const TOTP_WINDOW = 1 // ±1 step to handle clock drift
 
+// RFC 4648, the format authenticator apps expect
+const BASE32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'
+
 /** Generates a new TOTP secret. Store in DB, encode into QR code URI via buildTotpUri. */
 export function generateTotpSecret(): string {
-  const bytes = new Uint8Array(20)
-  crypto.getRandomValues(bytes)
-  return encodeBase32UpperCaseNoPadding(bytes)
+  return encodeBase32(randomBytes(20))
 }
 
 /** Generates the current TOTP code for a secret. Useful for testing. */
 export function generateTotpCode(secret: string, timestamp = Date.now()): string {
-  const secretBytes = decodeBase32IgnorePadding(secret)
+  const secretBytes = decodeBase32(secret)
   const counter = Math.floor(timestamp / 1000 / TOTP_PERIOD)
   return hotp(secretBytes, counter)
 }
@@ -32,12 +31,12 @@ export function verifyTotpCode(
   code: string,
   timestamp = Date.now(),
 ): { valid: boolean; usedCounter: number | null } {
-  const secretBytes = decodeBase32IgnorePadding(secret)
+  const secretBytes = decodeBase32(secret)
   const currentCounter = Math.floor(timestamp / 1000 / TOTP_PERIOD)
 
   for (let delta = -TOTP_WINDOW; delta <= TOTP_WINDOW; delta++) {
     const counter = currentCounter + delta
-    if (timingSafeEqual(code, hotp(secretBytes, counter))) {
+    if (isSameCode(code, hotp(secretBytes, counter))) {
       return { valid: true, usedCounter: counter }
     }
   }
@@ -60,15 +59,22 @@ export function buildTotpUri(secret: string, account: string, issuer: string): s
   return `otpauth://totp/${encodeURIComponent(issuer)}:${encodeURIComponent(account)}?${params}`
 }
 
-function hotp(secret: Uint8Array, counter: number): string {
-  const buf = new ArrayBuffer(8)
-  const view = new DataView(buf)
-  view.setUint32(0, Math.floor(counter / 0x100000000), false)
-  view.setUint32(4, counter >>> 0, false)
+export function encodeBase32(bytes: Uint8Array): string {
+  const bits = Array.from(bytes, byte => byte.toString(2).padStart(8, '0')).join('')
+  return (bits.match(/.{1,5}/g) ?? []).map(five => BASE32[parseInt(five.padEnd(5, '0'), 2)]).join('')
+}
 
-  const mac = new HMAC(SHA1, secret)
-  mac.update(new Uint8Array(buf))
-  const digest = mac.digest()
+export function decodeBase32(text: string): Uint8Array {
+  const values = Array.from(text.replace(/=+$/, ''), char => BASE32.indexOf(char))
+  if (values.includes(-1)) throw new Error('Invalid base32 text')
+  const bits = values.map(value => value.toString(2).padStart(5, '0')).join('')
+  return Uint8Array.from(bits.match(/.{8}/g) ?? [], byte => parseInt(byte, 2))
+}
+
+function hotp(secret: Uint8Array, counter: number): string {
+  const message = Buffer.alloc(8)
+  message.writeBigUInt64BE(BigInt(counter))
+  const digest = createHmac('sha1', secret).update(message).digest()
 
   const offset = digest[digest.length - 1]! & 0x0f
   const code =
@@ -81,13 +87,7 @@ function hotp(secret: Uint8Array, counter: number): string {
   return code.toString().padStart(TOTP_DIGITS, '0')
 }
 
-function timingSafeEqual(a: string, b: string): boolean {
-  if (a.length !== b.length) return false
-  const aBytes = new TextEncoder().encode(a)
-  const bBytes = new TextEncoder().encode(b)
-  let result = 0
-  for (let i = 0; i < aBytes.length; i++) {
-    result |= (aBytes[i] ?? 0) ^ (bBytes[i] ?? 0)
-  }
-  return result === 0
+function isSameCode(a: string, b: string): boolean {
+  const [given, expected] = [Buffer.from(a), Buffer.from(b)]
+  return given.length === expected.length && timingSafeEqual(given, expected)
 }

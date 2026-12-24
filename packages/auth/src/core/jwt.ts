@@ -20,9 +20,7 @@
 //   Compromised JWTs expire automatically in 15 minutes
 //   Full session revocation works via the sessions table
 
-import { encodeBase32LowerCaseNoPadding } from '@oslojs/encoding'
-import { hmac as createHMAC } from '@oslojs/crypto/hmac'
-import { SHA256 } from '@oslojs/crypto/sha2'
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 
 // ── Token shapes ────────────────────────────────────────────────
 
@@ -60,7 +58,7 @@ export function createAccessToken(
   secret: string,
 ): string {
   const now = Date.now()
-  const jti = encodeBase32LowerCaseNoPadding(crypto.getRandomValues(new Uint8Array(16)))
+  const jti = randomBytes(16).toString('hex')
   const payload: JwtAccessToken = {
     sub: userId,
     sid: sessionId,
@@ -95,7 +93,7 @@ export function verifyAccessToken(
   let payload: JwtAccessToken
   try {
     if (!body) return null
-    payload = JSON.parse(atob(body.replace(/-/g, '+').replace(/_/g, '/')))
+    payload = JSON.parse(Buffer.from(body, 'base64url').toString())
   } catch {
     return null
   }
@@ -108,7 +106,7 @@ export function verifyAccessToken(
 // ── Refresh token ────────────────────────────────────────────────
 
 /**
- * Creates a raw refresh token (random bytes, base32 encoded).
+ * Creates a raw refresh token (random bytes, hex encoded).
  * The hash of this token is stored in the DB.
  * Returns { raw, record } — store 'raw' in an httpOnly cookie.
  */
@@ -116,8 +114,7 @@ export function createRefreshToken(
   userId: string,
   sessionId: string,
 ): { raw: string; record: RefreshTokenRecord } {
-  const bytes = crypto.getRandomValues(new Uint8Array(32))
-  const raw = encodeBase32LowerCaseNoPadding(bytes)
+  const raw = randomBytes(32).toString('hex')
   const id = hashRefreshToken(raw)
 
   return {
@@ -136,24 +133,20 @@ export function createRefreshToken(
  * Hashes a refresh token for DB storage (never store the raw token).
  */
 export function hashRefreshToken(rawToken: string): string {
-  const hash = createHMAC(SHA256, new TextEncoder().encode('refresh-token-v1'), new TextEncoder().encode(rawToken))
-  return Buffer.from(hash).toString('hex')
+  return createHmac('sha256', 'refresh-token-v1').update(rawToken).digest('hex')
 }
 
 // ── Low-level helpers ───────────────────────────────────────────
 
 function base64urlEncode(input: string): string {
-  return btoa(input).replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '')
+  return Buffer.from(input).toString('base64url')
 }
 
 function hmacSign(msg: string, secret: string): string {
-  const sig = createHMAC(SHA256, new TextEncoder().encode(secret), new TextEncoder().encode(msg))
-  return base64urlEncode(Array.from(sig).map(b => String.fromCharCode(b)).join(''))
+  return createHmac('sha256', secret).update(msg).digest('base64url')
 }
 
 function timingSafeEquals(a: string, b: string): boolean {
-  if (a.length !== b.length) return false
-  let diff = 0
-  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i)
-  return diff === 0
+  const [given, expected] = [Buffer.from(a), Buffer.from(b)]
+  return given.length === expected.length && timingSafeEqual(given, expected)
 }

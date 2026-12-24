@@ -500,7 +500,7 @@ export function createAuthPlanConfig(
 
   // ── dependencies ──────────────────────────────────────────
   // argon2 0.45 crashes Node 20 (segfault on the first hash). Try newer versions on Node 20 before raising this.
-  const dependencies = ['@oslojs/crypto', '@oslojs/encoding']
+  const dependencies: string[] = []
   if (core['hash-password']) dependencies.push('argon2@0.44')
   if (core['oidc']) dependencies.push('jose')
   // email features use nodemailer (lazy-imported) as the default SMTP transport

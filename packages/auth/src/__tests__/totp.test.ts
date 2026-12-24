@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { verifyTotpCode, buildTotpUri, generateTotpSecret } from '../core/totp.js'
+import { verifyTotpCode, buildTotpUri, generateTotpSecret, decodeBase32, encodeBase32, generateTotpCode } from '../core/totp.js'
 
 describe('totp', () => {
   describe('generateTotpSecret', () => {
@@ -53,5 +53,21 @@ describe('totp', () => {
       const result = verifyTotpCode(secret, 'NOTADIGIT')
       expect(result.valid).toBe(false)
     })
+  })
+})
+
+describe('standard test values', () => {
+  it('gives the codes from RFC 6238, last six digits', () => {
+    const secret = encodeBase32(Buffer.from('12345678901234567890'))
+    const codes = { 59: '287082', 1111111109: '081804', 1234567890: '005924', 20000000000: '353130' }
+    for (const [seconds, code] of Object.entries(codes)) expect(generateTotpCode(secret, Number(seconds) * 1000)).toBe(code)
+  })
+
+  it('encodes and decodes base32 like RFC 4648', () => {
+    for (const [text, encoded] of [['', ''], ['f', 'MY'], ['fo', 'MZXQ'], ['foo', 'MZXW6'], ['foob', 'MZXW6YQ'], ['foobar', 'MZXW6YTBOI']] as const) {
+      expect(encodeBase32(Buffer.from(text))).toBe(encoded)
+      expect(Buffer.from(decodeBase32(encoded)).toString()).toBe(text)
+    }
+    expect(() => decodeBase32('not base32!')).toThrow('Invalid base32')
   })
 })
