@@ -198,3 +198,18 @@ export function buildPasswordResetEmail(opts: { email: string; resetUrl: string 
   const text = `Reset your password\n\nClick this link to reset your password${opts.email ? ` for ${opts.email}` : ''}: ${opts.resetUrl}\n\nIt expires in 1 hour. If you didn't request this, ignore this email.`
   return { to: opts.email, subject: 'Reset your password', html, text }
 }
+
+export function buildVerifyEmail(opts: { email: string; verifyUrl: string }): EmailOptions {
+  const html = `<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"></head>
+<body style="font-family: sans-serif; max-width: 480px; margin: 2rem auto; color: #111;">
+  <h2 style="color: #1a1a1a;">Confirm your email</h2>
+  <p>Click the link below in the browser where you are signed in. It expires in 1 hour.</p>
+  <a href="${opts.verifyUrl}" style="display: inline-block; margin: 1.5rem 0; padding: 0.75rem 1.5rem; background: #2563eb; color: #fff; text-decoration: none; border-radius: 6px; font-weight: 600;">Confirm email</a>
+  <p style="color: #666; font-size: 0.875rem;">If you didn't request this, you can safely ignore this email.</p>
+</body>
+</html>`
+  const text = `Confirm your email\n\nOpen this link in the browser where you are signed in: ${opts.verifyUrl}\n\nIt expires in 1 hour. If you didn't request this, ignore this email.`
+  return { to: opts.email, subject: 'Confirm your email', html, text }
+}

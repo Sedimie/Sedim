@@ -2,7 +2,7 @@ import { hashPassword, verifyPassword, needsRehash } from '../../core/hash-passw
 import { generateSessionToken, hashSessionToken, generateOtpToken, hashBackupCode, generateBackupCodes } from '../../core/generate-token.js'
 import { buildSession, validateSession } from '../../core/session.js'
 import { generatePkcePair, buildAuthorizationUrl } from '../../core/pkce.js'
-import { verifyTotpCode, buildTotpUri } from '../../core/totp.js'
+import { generateTotpSecret, verifyTotpCode, buildTotpUri } from '../../core/totp.js'
 import { decryptTotpSecret, encryptTotpSecret } from '../../core/totp-crypto.js'
 import { validateIdToken, extractEmailFromClaims, hasOIDC } from '../../core/oidc.js'
 import { buildEmailKey, buildLoginKey, buildSignupKey, buildTotpKey, emailLimiter, loginLimiter, signupLimiter, totpLimiter } from '../../core/rate-limit.js'
@@ -28,6 +28,7 @@ export type AuthError =
   | 'totp-invalid'
   | 'totp-not-enabled'
   | 'totp-already-enabled'
+  | 'email-unverified'
   | 'backup-code-invalid'
   | 'oauth-state-mismatch'
   | 'oauth-provider-unknown'
@@ -86,7 +87,7 @@ export async function loginWithPassword(
   ip: string,
   email: string,
   password: string,
-): Promise<AuthResult<{ user: User; token: string; session: Session; needsTotp: boolean }>> {
+): Promise<AuthResult<SignIn>> {
   email = normalizeEmail(email)
   const limitKey = buildLoginKey(ip, email)
   if (!(await loginLimiter.take(limitKey))) return { ok: false, error: 'rate-limited' }
@@ -126,19 +127,31 @@ export async function loginWithPassword(
     await db.updateUser(user.id, { passwordHash: newHash })
   }
 
-  const totp = await db.findTotpCredential(user.id)
-  if (totp) {
-    return { ok: true, data: { user, token: '', session: {} as Session, needsTotp: true } }
-  }
+  return { ok: true, data: await signIn(db, user) }
+}
 
+export interface SignIn {
+  user: User
+  /** Empty when needsTotp is true: there is no session until the second step. */
+  token: string
+  session: Session
+  needsTotp: boolean
+}
+
+/** Last step of every first factor (password, magic link, OAuth), so none of them can skip 2FA. */
+async function signIn(db: DatabaseAdapter, user: User): Promise<SignIn> {
+  if (await db.findTotpCredential(user.id)) {
+    return { user, token: '', session: {} as Session, needsTotp: true }
+  }
+  return { ...(await startSession(db, user)), needsTotp: false }
+}
+
+async function startSession(db: DatabaseAdapter, user: User): Promise<{ user: User; token: string; session: Session }> {
   const token = generateSessionToken()
   const session = buildSession(hashSessionToken(token), user.id)
   await db.createSession(session)
-
-  return { ok: true, data: { user, token, session, needsTotp: false } }
+  return { user, token, session }
 }
-
-// ── Logout ────────────────────────────────────────────────────
 
 export async function logout(db: DatabaseAdapter, tokenHash: string): Promise<void> {
   await db.deleteSession(tokenHash)
@@ -188,6 +201,38 @@ async function confirmEmail(db: DatabaseAdapter, user: User): Promise<User> {
   return db.updateUser(user.id, { emailVerified: true, passwordHash: null })
 }
 
+/**
+ * Confirms the address of a signed-in user without replacing their password.
+ * The link only works in that user's own session: otherwise the owner of the address could
+ * be tricked into confirming an account that somebody else created with it.
+ */
+export async function createEmailVerification(
+  db: DatabaseAdapter,
+  user: User,
+): Promise<AuthResult<{ token: string }>> {
+  if (!(await emailLimiter.take(`verify:${user.email}`))) return { ok: false, error: 'rate-limited' }
+  const token = generateOtpToken()
+  await db.createOtpToken({
+    userId: user.id,
+    tokenHash: hashSessionToken(token),
+    type: 'email-verification',
+    expiresAt: new Date(Date.now() + 1000 * 60 * 60), // 1 hour
+  })
+  return { ok: true, data: { token } }
+}
+
+export async function verifyEmail(
+  db: DatabaseAdapter,
+  userId: string,
+  token: string,
+): Promise<AuthResult<{ user: User }>> {
+  const otp = await db.findOtpToken(hashSessionToken(token), 'email-verification')
+  if (!otp || otp.userId !== userId) return { ok: false, error: 'token-invalid' }
+  await db.deleteOtpToken(otp.id)
+  if (otp.expiresAt < new Date()) return { ok: false, error: 'token-expired' }
+  return { ok: true, data: { user: await db.updateUser(userId, { emailVerified: true }) } }
+}
+
 // ── Magic link ────────────────────────────────────────────────
 
 export async function createMagicLink(
@@ -225,7 +270,7 @@ export async function createMagicLink(
 export async function verifyMagicLink(
   db: DatabaseAdapter,
   token: string,
-): Promise<AuthResult<{ user: User; token: string; session: Session }>> {
+): Promise<AuthResult<SignIn>> {
   const tokenHash = hashSessionToken(token)
   const otp = await db.findOtpToken(tokenHash, 'magic-link')
 
@@ -241,11 +286,7 @@ export async function verifyMagicLink(
   if (!found) return { ok: false, error: 'user-not-found' }
   const user = await confirmEmail(db, found)
 
-  const sessionToken = generateSessionToken()
-  const session = buildSession(hashSessionToken(sessionToken), user.id)
-  await db.createSession(session)
-
-  return { ok: true, data: { user, token: sessionToken, session } }
+  return { ok: true, data: await signIn(db, user) }
 }
 
 // ── OAuth ─────────────────────────────────────────────────────
@@ -277,7 +318,7 @@ export async function handleOAuthCallback(
   providerId: string,
   code: string,
   codeVerifier: string,
-): Promise<AuthResult<{ user: User; token: string; session: Session }>> {
+): Promise<AuthResult<SignIn>> {
   const provider = config.providerMap.get(providerId)
   if (!provider) return { ok: false, error: 'oauth-provider-unknown' }
 
@@ -347,55 +388,105 @@ export async function handleOAuthCallback(
     await db.createOAuthAccount({ providerId, providerUserId: profile.providerUserId, userId: user.id })
   }
 
-  const sessionToken = generateSessionToken()
-  const session = buildSession(hashSessionToken(sessionToken), user.id)
-  await db.createSession(session)
-
-  return { ok: true, data: { user, token: sessionToken, session } }
+  return { ok: true, data: await signIn(db, user) }
 }
 
 // ── TOTP ──────────────────────────────────────────────────────
 
-export async function setupTotp(
+const TOTP_SETUP_TTL_MS = 1000 * 60 * 10
+
+/**
+ * First step of turning on 2FA. Nothing is saved until enableTotp sees a correct code, so a
+ * failed scan cannot lock anyone out. The client sends setupToken back with that code.
+ */
+export async function startTotpSetup(
   db: DatabaseAdapter,
-  userId: string,
-  secret: string,        // base32-encoded secret from generateTotpSecret
-  authSecret: string,    // AUTH_SECRET env var — used to encrypt the secret at rest
-): Promise<{ encryptedSecret: string; backupCodes: string[] }> {
-  const existing = await db.findTotpCredential(userId)
-  if (existing) return { ok: false, error: 'totp-already-enabled' } as any
+  user: User,
+  authSecret: string,
+  issuer: string,
+): Promise<AuthResult<{ setupToken: string; secret: string; uri: string }>> {
+  // The first proof of an address removes 2FA (see confirmEmail), so it has to come first.
+  if (!user.emailVerified) return { ok: false, error: 'email-unverified' }
+  if (await db.findTotpCredential(user.id)) return { ok: false, error: 'totp-already-enabled' }
 
-  // encrypt before storing — never store plaintext secrets
-  const encryptedSecret = encryptTotpSecret(secret, authSecret)
-
-  await db.createTotpCredential({
-    userId,
-    secret: encryptedSecret,
-    lastUsedCounter: null,
-  })
-
-  // generate and hash backup codes
-  const rawCodes = generateBackupCodes(10)
-  const codesWithHash = rawCodes.map(code => ({ codeHash: hashBackupCode(code), userId, id: crypto.randomUUID(), usedAt: null }))
-  await db.createBackupCodes(codesWithHash)
-
-  return { encryptedSecret, backupCodes: rawCodes }
+  const secret = generateTotpSecret()
+  const setupToken = encryptTotpSecret(`${Date.now() + TOTP_SETUP_TTL_MS}.${user.id}.${secret}`, authSecret)
+  return { ok: true, data: { setupToken, secret, uri: buildTotpUri(secret, user.email, issuer) } }
 }
 
-export async function getTotpUri(
+/** Second step: turns 2FA on. The backup codes are returned once and only stored hashed. */
+export async function enableTotp(
   db: DatabaseAdapter,
-  userId: string,
-  email: string,
   authSecret: string,
-): Promise<string | null> {
+  userId: string,
+  setupToken: string,
+  code: string,
+): Promise<AuthResult<{ backupCodes: string[] }>> {
+  const [, expiresAt, owner, secret] =
+    decryptTotpSecret(setupToken, authSecret)?.match(/^(\d+)\.(.+)\.([^.]+)$/) ?? []
+  if (!secret || owner !== userId) return { ok: false, error: 'token-invalid' }
+  if (Date.now() > Number(expiresAt)) return { ok: false, error: 'token-expired' }
+  if (await db.findTotpCredential(userId)) return { ok: false, error: 'totp-already-enabled' }
+
+  const { valid, usedCounter } = verifyTotpCode(secret, code)
+  if (!valid) return { ok: false, error: 'totp-invalid' }
+
+  // Codes first: if saving stops halfway, 2FA is off instead of on without backup codes.
+  const backupCodes = generateBackupCodes(10)
+  await db.deleteAllBackupCodes(userId)
+  await db.createBackupCodes(
+    backupCodes.map(c => ({ codeHash: hashBackupCode(c), userId, id: crypto.randomUUID(), usedAt: null })),
+  )
+  await db.createTotpCredential({ userId, secret: encryptTotpSecret(secret, authSecret), lastUsedCounter: usedCounter })
+
+  return { ok: true, data: { backupCodes } }
+}
+
+/** Turns 2FA off. Needs an authenticator or backup code, so a stolen session is not enough. */
+export async function disableTotp(
+  db: DatabaseAdapter,
+  authSecret: string,
+  userId: string,
+  code: string,
+): Promise<AuthResult<{ ok: true }>> {
+  if (!(await totpLimiter.take(buildTotpKey(userId)))) return { ok: false, error: 'rate-limited' }
+  const error = code.includes('-')
+    ? await consumeBackupCode(db, userId, code)
+    : await consumeTotpCode(db, authSecret, userId, code)
+  if (error) return { ok: false, error }
+
+  await totpLimiter.clear(buildTotpKey(userId))
+  await db.deleteTotpCredential(userId)
+  await db.deleteAllBackupCodes(userId)
+  return { ok: true, data: { ok: true } }
+}
+
+/** Accepts each code once. Returns the error, or null when the code is right. */
+async function consumeTotpCode(
+  db: DatabaseAdapter,
+  authSecret: string,
+  userId: string,
+  code: string,
+): Promise<AuthError | null> {
   const credential = await db.findTotpCredential(userId)
-  if (!credential) return null
+  if (!credential) return 'totp-not-enabled'
 
-  // decrypt to get the plaintext secret for URI construction
   const secret = decryptTotpSecret(credential.secret, authSecret)
-  if (!secret) return null
+  if (!secret) return 'totp-invalid'
 
-  return buildTotpUri(secret, email, 'Sedim')
+  const { valid, usedCounter } = verifyTotpCode(secret, code)
+  if (!valid || usedCounter === null) return 'totp-invalid'
+  if (credential.lastUsedCounter !== null && usedCounter <= credential.lastUsedCounter) return 'totp-invalid'
+
+  await db.updateTotpLastUsedCounter(userId, usedCounter)
+  return null
+}
+
+async function consumeBackupCode(db: DatabaseAdapter, userId: string, rawCode: string): Promise<AuthError | null> {
+  const backupCode = await db.findBackupCode(userId, hashBackupCode(rawCode))
+  if (!backupCode || backupCode.usedAt !== null) return 'backup-code-invalid'
+  await db.markBackupCodeUsed(backupCode.id)
+  return null
 }
 
 export async function completeTotpLogin(
@@ -409,34 +500,14 @@ export async function completeTotpLogin(
     return { ok: false, error: 'rate-limited' }
   }
 
-  const credential = await db.findTotpCredential(userId)
-  if (!credential) return { ok: false, error: 'totp-not-enabled' }
-
-  // Decrypt the stored secret before verifying
-  const secret = decryptTotpSecret(credential.secret, authSecret)
-  if (!secret) return { ok: false, error: 'totp-invalid' }
-
-  const { valid, usedCounter } = verifyTotpCode(secret, code)
-  if (!valid) return { ok: false, error: 'totp-invalid' }
-
-  // reject replay within drift window
-  if (usedCounter !== null && credential.lastUsedCounter !== null && usedCounter <= credential.lastUsedCounter) {
-    return { ok: false, error: 'totp-invalid' }
-  }
-
-  if (usedCounter !== null) {
-    await db.updateTotpLastUsedCounter(userId, usedCounter)
-  }
+  const error = await consumeTotpCode(db, authSecret, userId, code)
+  if (error) return { ok: false, error }
 
   if (ip) await totpLimiter.clear(buildTotpKey(userId))
   const user = await db.findUserById(userId)
   if (!user) return { ok: false, error: 'user-not-found' }
 
-  const sessionToken = generateSessionToken()
-  const session = buildSession(hashSessionToken(sessionToken), user.id)
-  await db.createSession(session)
-
-  return { ok: true, data: { user, token: sessionToken, session } }
+  return { ok: true, data: await startSession(db, user) }
 }
 
 export async function verifyBackupCode(
@@ -446,24 +517,14 @@ export async function verifyBackupCode(
 ): Promise<AuthResult<{ user: User; token: string; session: Session }>> {
   if (!(await totpLimiter.take(buildTotpKey(userId)))) return { ok: false, error: 'rate-limited' }
 
-  const codeHash = hashBackupCode(rawCode)
-  const backupCode = await db.findBackupCode(userId, codeHash)
-
-  if (!backupCode || backupCode.usedAt !== null) {
-    return { ok: false, error: 'backup-code-invalid' }
-  }
-
-  await db.markBackupCodeUsed(backupCode.id)
+  const error = await consumeBackupCode(db, userId, rawCode)
+  if (error) return { ok: false, error }
   await totpLimiter.clear(buildTotpKey(userId))
 
   const user = await db.findUserById(userId)
   if (!user) return { ok: false, error: 'user-not-found' }
 
-  const sessionToken = generateSessionToken()
-  const session = buildSession(hashSessionToken(sessionToken), user.id)
-  await db.createSession(session)
-
-  return { ok: true, data: { user, token: sessionToken, session } }
+  return { ok: true, data: await startSession(db, user) }
 }
 
 // ── Session revocation ─────────────────────────────────────────

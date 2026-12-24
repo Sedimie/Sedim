@@ -19,6 +19,11 @@ import {
   handleOAuthCallback,
   completeTotpLogin,
   verifyBackupCode,
+  startTotpSetup,
+  enableTotp,
+  disableTotp,
+  createEmailVerification,
+  verifyEmail,
   createPasswordResetToken,
   confirmPasswordReset,
   listUserSessions,
@@ -28,7 +33,7 @@ import {
   revokeRefreshToken,
 } from './operations.js'
 import { readPendingMfa, signPendingMfa } from '../../core/totp-crypto.js'
-import { sendEmail, buildMagicLinkEmail, buildPasswordResetEmail } from '../../core/email-transport.js'
+import { sendEmail, buildMagicLinkEmail, buildPasswordResetEmail, buildVerifyEmail } from '../../core/email-transport.js'
 
 // Hono context variable types
 type AuthVariables = {
@@ -50,6 +55,13 @@ function setSessionCookie(
     sameSite: 'Lax',
     expires: expiresAt,
     path: '/',
+  })
+}
+
+// After a correct first factor: the user still has to enter their 2FA code.
+function setPendingMfaCookie(c: Context, userId: string, config: ReturnType<typeof resolveConfig>): void {
+  setCookie(c, 'auth_pending_mfa', signPendingMfa(userId, config.secret), {
+    httpOnly: true, secure: config.secureCookies, sameSite: 'Lax', maxAge: 300, path: '/',
   })
 }
 
@@ -144,9 +156,7 @@ export function createHonoAuthRoutes(config: AuthConfig) {
     if (!result.ok) return c.json({ error: result.error }, result.error === 'rate-limited' ? 429 : 401)
 
     if (result.data.needsTotp) {
-      setCookie(c, 'auth_pending_mfa', signPendingMfa(result.data.user.id, resolved.secret), {
-        httpOnly: true, secure: resolved.secureCookies, sameSite: 'Lax', maxAge: 300, path: '/',
-      })
+      setPendingMfaCookie(c, result.data.user.id, resolved)
       return c.json({ requiresTotp: true })
     }
 
@@ -218,6 +228,10 @@ export function createHonoAuthRoutes(config: AuthConfig) {
     if (!token) return c.json({ error: 'token required' }, 400)
     const result = await verifyMagicLink(resolved.db, token)
     if (!result.ok) return c.json({ error: result.error }, 400)
+    if (result.data.needsTotp) {
+      setPendingMfaCookie(c, result.data.user.id, resolved)
+      return c.redirect(`${resolved.appUrl}/login/verify`)
+    }
     setSessionCookie(c, result.data.token, result.data.session.expiresAt, resolved)
     return c.redirect('/')
   })
@@ -254,6 +268,10 @@ export function createHonoAuthRoutes(config: AuthConfig) {
 
     const result = await handleOAuthCallback(resolved.db, resolved, provider, code, codeVerifier)
     if (!result.ok) return c.json({ error: result.error }, 400)
+    if (result.data.needsTotp) {
+      setPendingMfaCookie(c, result.data.user.id, resolved)
+      return c.redirect(`${resolved.appUrl}/login/verify`)
+    }
 
     setSessionCookie(c, result.data.token, result.data.session.expiresAt, resolved)
     return c.redirect('/')
@@ -286,6 +304,55 @@ export function createHonoAuthRoutes(config: AuthConfig) {
     deleteCookie(c, 'auth_pending_mfa', { path: '/' })
     setSessionCookie(c, result.data.token, result.data.session.expiresAt, resolved)
     return c.json({ user: sanitizeUser(result.data.user) })
+  })
+
+  // Turning 2FA on: setup returns a secret for the authenticator app, enable checks its first code
+  app.post('/totp/setup', async (c) => {
+    const current = await validateRequest(resolved.db, getCookie(c, resolved.cookieName) ?? null)
+    if (!current) return c.json({ error: 'unauthorized' }, 401)
+    const result = await startTotpSetup(resolved.db, current.user, resolved.secret, new URL(resolved.appUrl).hostname)
+    if (!result.ok) return c.json({ error: result.error }, 400)
+    return c.json(result.data)
+  })
+
+  app.post('/totp/enable', async (c) => {
+    const current = await validateRequest(resolved.db, getCookie(c, resolved.cookieName) ?? null)
+    if (!current) return c.json({ error: 'unauthorized' }, 401)
+    const { setupToken, code } = await c.req.json<{ setupToken: string; code: string }>()
+    if (!isText(setupToken, code)) return c.json({ error: 'setupToken and code required' }, 400)
+    const result = await enableTotp(resolved.db, resolved.secret, current.user.id, setupToken, code)
+    if (!result.ok) return c.json({ error: result.error }, 400)
+    return c.json(result.data)
+  })
+
+  app.post('/totp/disable', async (c) => {
+    const current = await validateRequest(resolved.db, getCookie(c, resolved.cookieName) ?? null)
+    if (!current) return c.json({ error: 'unauthorized' }, 401)
+    const { code } = await c.req.json<{ code: string }>()
+    if (!isText(code)) return c.json({ error: 'code required' }, 400)
+    const result = await disableTotp(resolved.db, resolved.secret, current.user.id, code)
+    if (!result.ok) return c.json({ error: result.error }, result.error === 'rate-limited' ? 429 : 400)
+    return c.json({ ok: true })
+  })
+
+  app.post('/verify-email/request', async (c) => {
+    const current = await validateRequest(resolved.db, getCookie(c, resolved.cookieName) ?? null)
+    if (!current) return c.json({ error: 'unauthorized' }, 401)
+    const result = await createEmailVerification(resolved.db, current.user)
+    if (!result.ok) return c.json({ error: result.error }, 429)
+    const verifyUrl = `${resolved.basePath}/verify-email?token=${result.data.token}`
+    sendEmail(buildVerifyEmail({ email: current.user.email, verifyUrl }), resolved.email).catch(console.error)
+    return c.json({ ok: true })
+  })
+
+  app.get('/verify-email', async (c) => {
+    const current = await validateRequest(resolved.db, getCookie(c, resolved.cookieName) ?? null)
+    if (!current) return c.json({ error: 'unauthorized' }, 401)
+    const token = c.req.query('token')
+    if (!token) return c.json({ error: 'token required' }, 400)
+    const result = await verifyEmail(resolved.db, current.user.id, token)
+    if (!result.ok) return c.json({ error: result.error }, 400)
+    return c.redirect(`${resolved.appUrl}/two-factor`)
   })
 
   // POST /password-reset/request

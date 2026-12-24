@@ -1,8 +1,11 @@
+import type { BackupCode, TotpCredential } from '../adapters/types.js'
 /**
  * Mock DatabaseAdapter for testing.
  * All state lives in plain Maps — no DB required.
  */
 export function createMockDb() {
+  const totp = new Map<string, TotpCredential>()
+  let backupCodes: BackupCode[] = []
   const users = new Map<string, import('../../adapters/types.js').User>()
   const sessions = new Map<string, import('../../adapters/types.js').Session>()
   const otpTokens = new Map<string, import('../../adapters/types.js').OtpToken & { id: string }>()
@@ -112,36 +115,31 @@ export function createMockDb() {
       return null
     },
 
-    async createTotpCredential(_data: Omit<import('../../adapters/types.js').TotpCredential, 'createdAt'>) {
-      // no-op
+    async createTotpCredential(data: Omit<TotpCredential, 'createdAt'>) {
+      const row = { ...data, createdAt: new Date() }
+      totp.set(data.userId, row)
+      return row
     },
-
-    async findTotpCredential(_userId: string) {
-      return null
+    async findTotpCredential(userId: string) {
+      return totp.get(userId) ?? null
     },
-
-    async updateTotpLastUsedCounter(_userId: string, _counter: number) {
-      // no-op
+    async updateTotpLastUsedCounter(userId: string, lastUsedCounter: number) {
+      totp.set(userId, { ...totp.get(userId)!, lastUsedCounter })
     },
-
-    async deleteTotpCredential(_userId: string) {
-      // no-op
+    async deleteTotpCredential(userId: string) {
+      totp.delete(userId)
     },
-
-    async createBackupCodes(_codes: Omit<import('../../adapters/types.js').BackupCode, 'usedAt'>[]) {
-      // no-op
+    async createBackupCodes(codes: Omit<BackupCode, 'usedAt'>[]) {
+      backupCodes.push(...codes.map(c => ({ ...c, usedAt: null })))
     },
-
-    async findBackupCode(_userId: string, _codeHash: string) {
-      return null
+    async findBackupCode(userId: string, codeHash: string) {
+      return backupCodes.find(c => c.userId === userId && c.codeHash === codeHash) ?? null
     },
-
-    async markBackupCodeUsed(_id: string) {
-      // no-op
+    async markBackupCodeUsed(id: string) {
+      backupCodes.find(c => c.id === id)!.usedAt = new Date()
     },
-
-    async deleteAllBackupCodes(_userId: string) {
-      // no-op
+    async deleteAllBackupCodes(userId: string) {
+      backupCodes = backupCodes.filter(c => c.userId !== userId)
     },
 
     async createRefreshToken(data: Omit<import('../../adapters/types.js').RefreshToken, 'createdAt'>) {
