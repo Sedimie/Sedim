@@ -242,7 +242,7 @@ export function createExpressAuthRouter(config: AuthConfig): Router {
     if (!isText(email)) { res.status(400).json({ error: 'email required' }); return }
     const r = await createPasswordResetToken(rc.db, email)
     if (r.ok && r.data.token) {
-      const resetUrl = `${rc.basePath}/password-reset/confirm?token=${r.data.token}`
+      const resetUrl = `${rc.appUrl}/reset-password?token=${r.data.token}`
       sendEmail(buildPasswordResetEmail({ email, resetUrl }), rc.email).catch(console.error)
     }
     res.status(200).json({ ok: true })

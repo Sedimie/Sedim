@@ -32,6 +32,7 @@ export type AuthError =
   | 'oauth-state-mismatch'
   | 'oauth-provider-unknown'
   | 'oauth-exchange-failed'
+  | 'oauth-email-unverified'
   | 'account-locked'
   | 'rate-limited'
 
@@ -174,6 +175,19 @@ export async function validateRequest(
   return { user, session: result.session }
 }
 
+/**
+ * Call when a sign-in proves the user owns the email address. If the account never proved
+ * that before, someone else may have created it, so its password, 2FA and sessions are removed.
+ * The owner can set a new password with a reset.
+ */
+async function confirmEmail(db: DatabaseAdapter, user: User): Promise<User> {
+  if (user.emailVerified) return user
+  await db.deleteAllUserSessions(user.id)
+  await db.deleteTotpCredential(user.id)
+  await db.deleteAllBackupCodes(user.id)
+  return db.updateUser(user.id, { emailVerified: true, passwordHash: null })
+}
+
 // ── Magic link ────────────────────────────────────────────────
 
 export async function createMagicLink(
@@ -222,10 +236,10 @@ export async function verifyMagicLink(
   }
 
   await db.deleteOtpToken(otp.id)
-  await db.updateUser(otp.userId, { emailVerified: true })
 
-  const user = await db.findUserById(otp.userId)
-  if (!user) return { ok: false, error: 'user-not-found' }
+  const found = await db.findUserById(otp.userId)
+  if (!found) return { ok: false, error: 'user-not-found' }
+  const user = await confirmEmail(db, found)
 
   const sessionToken = generateSessionToken()
   const session = buildSession(hashSessionToken(sessionToken), user.id)
@@ -267,8 +281,6 @@ export async function handleOAuthCallback(
   const provider = config.providerMap.get(providerId)
   if (!provider) return { ok: false, error: 'oauth-provider-unknown' }
 
-  const isOIDC = Boolean(provider.discoveryUrl)
-
   // exchange code for access token (+ id_token if OIDC)
   let accessToken: string
   let idToken: string | undefined
@@ -291,70 +303,34 @@ export async function handleOAuthCallback(
     if (!res.ok) return { ok: false, error: 'oauth-exchange-failed' }
     const data = await res.json() as Record<string, unknown>
     accessToken = String(data['access_token'])
-    if (isOIDC) idToken = String(data['id_token'] ?? '')
+    if (data['id_token']) idToken = String(data['id_token'])
   } catch {
     return { ok: false, error: 'oauth-exchange-failed' }
   }
 
-  // ── OIDC path: validate id_token, extract claims ───────────────
-  if (isOIDC && idToken && provider.discoveryUrl) {
-    const clientId = provider.oidcClientId ?? provider.clientId
-
-    let claims: Awaited<ReturnType<typeof validateIdToken>>
-    try {
-      claims = await validateIdToken(idToken, provider.discoveryUrl, clientId)
-    } catch {
-      return { ok: false, error: 'oauth-exchange-failed' }
-    }
-
-    const emailData = extractEmailFromClaims(claims)
-    const email = emailData?.email ?? String(claims.sub)
-    const emailVerified = emailData?.emailVerified ?? false
-
-    // find or create user using OIDC claims
-    let user: User
-    const existingAccount = await db.findOAuthAccount(providerId, String(claims.sub))
-
-    if (existingAccount) {
-      const found = await db.findUserById(existingAccount.userId)
-      if (!found) return { ok: false, error: 'user-not-found' }
-      user = found
-    } else {
-      const existingUser = await db.findUserByEmail(email)
-      if (existingUser) {
-        user = existingUser
-      } else {
-        user = await db.createUser({ email, passwordHash: null })
-        if (emailVerified) await db.updateUser(user.id, { emailVerified: true })
-      }
-      await db.createOAuthAccount({
-        providerId,
-        providerUserId: String(claims.sub),
-        userId: user.id,
-      })
-    }
-
-    const sessionToken = generateSessionToken()
-    const session = buildSession(hashSessionToken(sessionToken), user.id)
-    await db.createSession(session)
-
-    return { ok: true, data: { user, token: sessionToken, session } }
-  }
-
-  // ── vanilla OAuth path: use userinfo endpoint ────────────────────
   let profile: OAuthProfile
   try {
-    const res = await fetch(provider.userinfoUrl, {
-      headers: { Authorization: `Bearer ${accessToken}` },
-    })
-    if (!res.ok) return { ok: false, error: 'oauth-exchange-failed' }
-    const raw = await res.json() as Record<string, unknown>
-    profile = provider.mapProfile(raw)
+    if (provider.discoveryUrl) {
+      const claims = await validateIdToken(idToken ?? '', provider.discoveryUrl, provider.oidcClientId ?? provider.clientId)
+      const { email, emailVerified } = extractEmailFromClaims(claims) ?? { email: '', emailVerified: false }
+      profile = { providerUserId: String(claims.sub), email, emailVerified }
+    } else {
+      const get = async (url: string): Promise<unknown> => {
+        const res = await fetch(url, { headers: { Authorization: `Bearer ${accessToken}` } })
+        if (!res.ok) throw new Error(`${url} returned ${res.status}`)
+        return res.json()
+      }
+      profile = provider.mapProfile((await get(provider.userinfoUrl)) as Record<string, unknown>)
+      if (provider.emailsUrl) {
+        const emails = (await get(provider.emailsUrl)) as { email: string; primary: boolean; verified: boolean }[]
+        const primary = emails.find(e => e.primary)
+        profile = { ...profile, email: primary?.email ?? '', emailVerified: primary?.verified === true }
+      }
+    }
   } catch {
     return { ok: false, error: 'oauth-exchange-failed' }
   }
 
-  // find or create user
   let user: User
   const existingAccount = await db.findOAuthAccount(providerId, profile.providerUserId)
 
@@ -363,21 +339,12 @@ export async function handleOAuthCallback(
     if (!found) return { ok: false, error: 'user-not-found' }
     user = found
   } else {
-    // check if email already exists — link accounts
-    const existingUser = await db.findUserByEmail(profile.email)
-    if (existingUser) {
-      user = existingUser
-    } else {
-      user = await db.createUser({ email: profile.email, passwordHash: null })
-      if (profile.emailVerified) {
-        await db.updateUser(user.id, { emailVerified: true })
-      }
-    }
-    await db.createOAuthAccount({
-      providerId,
-      providerUserId: profile.providerUserId,
-      userId: user.id,
-    })
+    // An unverified address may belong to someone else, so it must never open or create an account.
+    if (!profile.emailVerified || !profile.email) return { ok: false, error: 'oauth-email-unverified' }
+    const email = normalizeEmail(profile.email)
+    const owner = (await db.findUserByEmail(email)) ?? (await db.createUser({ email, passwordHash: null }))
+    user = await confirmEmail(db, owner)
+    await db.createOAuthAccount({ providerId, providerUserId: profile.providerUserId, userId: user.id })
   }
 
   const sessionToken = generateSessionToken()
@@ -589,7 +556,7 @@ export async function confirmPasswordReset(
   await db.deleteOtpToken(otp.id)
 
   const newHash = await hashPassword(newPassword)
-  const user = await db.updateUser(otp.userId, { passwordHash: newHash })
+  const user = await db.updateUser(otp.userId, { passwordHash: newHash, emailVerified: true })
 
   // invalidate all existing sessions on password reset
   await db.deleteAllUserSessions(otp.userId)

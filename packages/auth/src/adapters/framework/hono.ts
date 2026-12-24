@@ -294,7 +294,7 @@ export function createHonoAuthRoutes(config: AuthConfig) {
     if (!isText(email)) return c.json({ error: 'email required' }, 400)
     const result = await createPasswordResetToken(resolved.db, email)
     if (result.ok && result.data.token) {
-      const resetUrl = `${resolved.basePath}/password-reset/confirm?token=${result.data.token}`
+      const resetUrl = `${resolved.appUrl}/reset-password?token=${result.data.token}`
       sendEmail(buildPasswordResetEmail({ email, resetUrl }), resolved.email).catch(console.error)
     }
     return c.json({ ok: true })

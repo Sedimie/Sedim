@@ -12,6 +12,8 @@ export interface OAuthProviderConfig {
   authorizationUrl: string
   tokenUrl: string
   userinfoUrl: string
+  /** Lists the user's emails, for providers that leave them out of the profile (GitHub). */
+  emailsUrl?: string
   scopes: string[]
   /** Maps the provider's userinfo response to a normalized profile. */
   mapProfile: (profile: Record<string, unknown>) => OAuthProfile
@@ -76,12 +78,13 @@ export function githubProvider(clientId: string, clientSecret: string): OAuthPro
     authorizationUrl: 'https://github.com/login/oauth/authorize',
     tokenUrl: 'https://github.com/login/oauth/access_token',
     userinfoUrl: 'https://api.github.com/user',
+    emailsUrl: 'https://api.github.com/user/emails',
     scopes: ['read:user', 'user:email'],
     mapProfile(profile) {
       return {
         providerUserId: String(profile['id']),
-        email: String(profile['email']),
-        emailVerified: true, // GitHub verifies emails
+        email: '', // private for many users, so it comes from emailsUrl
+        emailVerified: false,
       }
     },
   }
@@ -139,13 +142,18 @@ export interface ResolvedAuthConfig {
   providers: OAuthProviderConfig[]
   cookieName: string
   secureCookies: boolean
+  /** Full URL of the auth routes, such as https://yourdomain.com/api/auth */
   basePath: string
+  /** APP_URL env var, without a trailing slash */
+  appUrl: string
   providerMap: Map<string, OAuthProviderConfig>
   email: EmailTransportConfig
 }
 
 export function resolveConfig(config: AuthConfig): ResolvedAuthConfig {
   const providers = config.providers ?? []
+  // providers and emails need full URLs
+  const appUrl = (process.env['APP_URL'] || 'http://localhost:3000').replace(/\/$/, '')
   if (config.rateLimiter?.store) setRateLimitStore(config.rateLimiter.store)
   return {
     ...config,
@@ -153,7 +161,8 @@ export function resolveConfig(config: AuthConfig): ResolvedAuthConfig {
     providerMap: new Map(providers.map(p => [p.providerId, p])),
     cookieName: config.cookieName ?? 'auth_session',
     secureCookies: config.secureCookies ?? process.env['NODE_ENV'] === 'production',
-    basePath: config.basePath ?? '/auth',
+    basePath: new URL(config.basePath ?? '/auth', appUrl).href.replace(/\/$/, ''),
+    appUrl,
     email: config.email ?? { transport: 'nodemailer' as const, smtp: { host: process.env.SMTP_HOST!, port: parseInt(process.env.SMTP_PORT ?? '587'), user: process.env.SMTP_USER!, pass: process.env.SMTP_PASS!, from: process.env.SMTP_FROM ?? 'Sedim <noreply@sedim.dev>' } },
   }
 }
