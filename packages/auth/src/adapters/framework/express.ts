@@ -42,12 +42,23 @@ function setPendingMfaCookie(res: Response, userId: string, c: RC): void {
 }
 // #endif
 
-function getToken(req: Request, c: RC): string | null {
-  return (req.cookies as Record<string, string> | undefined)?.[c.cookieName] ?? null
+// Read here, so the app does not need cookie-parser.
+function getCookies(req: Request): Record<string, string | undefined> {
+  const cookies: Record<string, string> = {}
+  for (const part of (req.headers.cookie ?? '').split(';')) {
+    const [name, value] = part.trim().split(/=(.*)/s)
+    if (!name || value === undefined || name in cookies) continue
+    try {
+      cookies[name] = decodeURIComponent(value)
+    } catch {
+      cookies[name] = value
+    }
+  }
+  return cookies
 }
 
-function getCookies(req: Request): Record<string, string> {
-  return (req.cookies as Record<string, string> | undefined) ?? {}
+function getToken(req: Request, c: RC): string | null {
+  return getCookies(req)[c.cookieName] ?? null
 }
 
 function generateCsrfToken(): string {
@@ -96,10 +107,13 @@ export function createExpressAuthRouter(config: AuthConfig): Router {
   const router: Router = express.Router()
   const rc = resolveConfig(config)
 
+  // does nothing if the app has parsed the body already
+  router.use(express.json())
+
   // CSRF guard — validates on all mutating requests
   router.use((req: Request, res: Response, next: NextFunction) => {
     if (['POST', 'PUT', 'DELETE'].includes(req.method)) {
-      const cookieToken = (req.cookies as Record<string, string>)['csrf_token']
+      const cookieToken = getCookies(req)['csrf_token']
       const headerToken = (req.headers['x-csrf-token'] as string) ?? ''
       if (!cookieToken || cookieToken !== headerToken) {
         res.status(403).json({ error: 'csrf-invalid' }); return
@@ -342,7 +356,7 @@ export function createExpressAuthRouter(config: AuthConfig): Router {
 
   // #if jwt
   router.post('/refresh', async (req: Request, res: Response) => {
-    const refreshToken = (req.cookies as Record<string, string>)['refresh_token']
+    const refreshToken = getCookies(req)['refresh_token']
     if (!refreshToken) { res.status(401).json({ error: 'token-invalid' }); return }
     const r = await refreshAccessToken(rc.db, refreshToken, rc.secret)
     if (!r.ok) { res.status(401).json({ error: r.error }); return }
@@ -351,7 +365,7 @@ export function createExpressAuthRouter(config: AuthConfig): Router {
   })
 
   router.post('/refresh/revoke', async (req: Request, res: Response) => {
-    const refreshToken = (req.cookies as Record<string, string>)['refresh_token']
+    const refreshToken = getCookies(req)['refresh_token']
     if (refreshToken) await revokeRefreshToken(rc.db, refreshToken)
     res.status(200).json({ ok: true })
   })
