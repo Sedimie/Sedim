@@ -44,6 +44,7 @@ export type AuthError =
   | 'totp-not-enabled'
   | 'backup-code-invalid'
   | 'oauth-provider-unknown'
+  | 'oauth-email-unverified'
   | 'account-locked'
   | 'rate-limited'
   | 'network-error'

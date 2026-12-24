@@ -333,7 +333,7 @@ export function createNextjsAuthHandlers(config: AuthConfig): {
       if (!isText(email)) return NextResponse.json({ error: 'email required' }, { status: 400 })
       const result = await createPasswordResetToken(resolved.db, email)
       if (result.ok && result.data.token) {
-        const resetUrl = `${resolved.basePath}/password-reset/confirm?token=${result.data.token}`
+        const resetUrl = `${resolved.appUrl}/reset-password?token=${result.data.token}`
         sendEmail(buildPasswordResetEmail({ email, resetUrl }), resolved.email).catch(console.error)
       }
       return NextResponse.json({ ok: true })
