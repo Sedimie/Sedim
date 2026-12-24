@@ -5,4 +5,3 @@ export { createExpressAuthRouter, createSessionMiddleware, requireAuth as expres
 export { createNextjsAuthHandlers, getSession } from './nextjs.js'
 export { createHonoAuthRoutes, createHonoSessionMiddleware, requireAuth as honoRequireAuth } from './hono.js'
 export { createFastifyAuthPlugin, createFastifySessionHook, requireAuth as fastifyRequireAuth } from './fastify.js'
-

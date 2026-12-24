@@ -2,7 +2,7 @@
 // ── Fastify auth plugin ─────────────────────────────────────────
 // Register this in your Fastify app:
 //   import { authPlugin } from './sedim/auth'
-//   fastify.register(authPlugin, { prefix: '/auth' })
+//   app.register(authPlugin, { prefix: '/auth' })
 
 import { createFastifyAuthPlugin } from './adapters/framework/fastify.js'
 import { authConfig } from './config.js'

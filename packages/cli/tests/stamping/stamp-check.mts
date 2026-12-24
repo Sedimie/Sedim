@@ -1,5 +1,5 @@
 // Stamps auth from this checkout into fresh projects, installs its packages and type checks them.
-// Usage: pnpm test:stamp-check [nextjs|express|hono|prisma ...]   (needs network for npm install)
+// Usage: pnpm test:stamp-check [nextjs|express|hono|fastify|prisma ...]   (needs network for npm install)
 import { execFile } from 'node:child_process'
 import { appendFile, cp, mkdir, mkdtemp, readFile, rm, writeFile as write } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -39,7 +39,7 @@ const drizzleProject = (stack: string): Record<string, string> => ({
       name: 'stamp-check',
       private: true,
       type: 'module',
-      dependencies: { [stack]: stack === 'express' ? '^5.2.1' : '^4.12.0', 'drizzle-orm': '^0.45.2', '@libsql/client': '^0.15.0' },
+      dependencies: { [stack]: { express: '^5.2.1', hono: '^4.12.0', fastify: '^5.12.0' }[stack], 'drizzle-orm': '^0.45.2', '@libsql/client': '^0.15.0' },
       devDependencies: { typescript: '^5.9.0', '@types/node': '^22.0.0', ...(stack === 'express' && { '@types/express': '^5.0.6' }) },
     }),
     'src/db/index.ts': "import { drizzle } from 'drizzle-orm/libsql'\n\nexport const db = drizzle('file:app.db')\n",
@@ -83,6 +83,9 @@ async function check(stack: string): Promise<string> {
     if (ctx.framework.value !== (stack === 'prisma' ? 'express' : stack)) throw new Error(`detected ${ctx.framework.value}, not ${stack}`)
     const plan = await buildPlan(ctx, createAuthPlanConfig(ctx, features as never), features)
     for (const file of plan.filesToCreate) await writeFile(dir, file)
+    // emailed links and OAuth callbacks are built from this path, so it must be where the routes are
+    const config = await readFile(path.join(dir, 'src/sedim/auth/config.ts'), 'utf8')
+    if (!config.includes(`basePath: '${stack === 'nextjs' ? '/api/auth' : '/auth'}'`)) throw new Error('config.ts has the wrong basePath')
     const pkgPath = path.join(dir, 'package.json')
     const pkg = JSON.parse(await readFile(pkgPath, 'utf8'))
     for (const dep of [...plan.dependenciesToInstall, ...plan.devDependenciesToInstall]) {
@@ -106,5 +109,5 @@ async function check(stack: string): Promise<string> {
 }
 
 const wanted = process.argv.slice(2)
-const stacks = wanted.length > 0 ? wanted : ['nextjs', 'express', 'hono', 'prisma']
+const stacks = wanted.length > 0 ? wanted : ['nextjs', 'express', 'hono', 'fastify', 'prisma']
 for (const line of await Promise.all(stacks.map(check))) console.log(line)

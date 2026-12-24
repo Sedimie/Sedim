@@ -4,8 +4,7 @@ import { createMockDb } from './mock-db.js'
 import {
   createFastifyAuthPlugin,
   createFastifySessionHook,
-  fastifyRequireAuth,
-  getSession,
+  requireAuth as fastifyRequireAuth,
 } from '../adapters/framework/fastify.js'
 import type { AuthConfig } from '../adapters/framework/framework-config.js'
 import type { DatabaseAdapter } from '../adapters/types.js'
@@ -83,28 +82,6 @@ describe('fastify adapter', () => {
       expect(res.statusCode).toBe(401)
       expect(res.json()).toEqual({ error: 'Unauthorized' })
     })
-
-    it('allows getSession helper to retrieve session from request', async () => {
-      const user = await db.createUser({ email: 'helper@example.com', passwordHash: 'hash' })
-      const rawToken = 'test-token-helper'
-      const tokenHash = hashSessionToken(rawToken)
-      const session = {
-        ...buildSession(tokenHash, user.id),
-        expiresAt: new Date(Date.now() + 1000 * 60 * 60 * 24),
-        createdAt: new Date(),
-      }
-      await db.createSession(session)
-
-      const fakeReq = {
-        headers: {
-          cookie: `auth_session=${rawToken}`,
-        },
-      } as any
-
-      const result = await getSession(fakeReq, config)
-      expect(result).not.toBeNull()
-      expect(result?.user.email).toBe('helper@example.com')
-    })
   })
 
   describe('auth plugin routes', () => {
@@ -140,6 +117,19 @@ describe('fastify adapter', () => {
 
       expect(res.statusCode).toBe(403)
       expect(res.json()).toEqual({ error: 'csrf-invalid' })
+    })
+
+    it('refuses a two-factor cookie that the server did not sign', async () => {
+      const user = await db.createUser({ email: 'forged@example.com', passwordHash: 'hash' })
+      const app = fastify()
+      await app.register(createFastifyAuthPlugin(config), { prefix: '/auth' })
+      const res = await app.inject({
+        method: 'POST',
+        url: '/auth/totp/verify',
+        headers: { cookie: `csrf_token=t; auth_pending_mfa=pending:${user.id}`, 'x-csrf-token': 't' },
+        payload: { code: '123456' },
+      })
+      expect(res.statusCode).toBe(400)
     })
 
     it('performs signup, sets session cookie and returns 201', async () => {

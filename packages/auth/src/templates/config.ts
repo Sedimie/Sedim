@@ -14,8 +14,8 @@ export const authConfig: AuthConfig = {
   secret: process.env['AUTH_SECRET']!,
 
 {{PROVIDERS_CONFIG}}
-  // Base path for auth routes. Change this if you want a different prefix.
-  basePath: '/api/auth',
+  // Must be the path where the auth routes are mounted: email links and OAuth callbacks use it.
+  basePath: '{{API_BASE_PATH}}',
 
   // Defaults to true in production automatically.
   // secureCookies: process.env['NODE_ENV'] === 'production',
