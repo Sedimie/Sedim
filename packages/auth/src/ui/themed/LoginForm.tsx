@@ -65,7 +65,11 @@ export function LoginForm({ onSuccess, onTotpRequired, onError, redirectTo }: Lo
     const result = await login(email, password)
     setLoading(false)
     if (!result.ok) { setError(result.error); onError?.(result.error); return }
-    if ('requiresTotp' in result.data) { onTotpRequired?.(); return }
+    if ('requiresTotp' in result.data) {
+      if (onTotpRequired) onTotpRequired()
+      else window.location.href = '/login/verify'
+      return
+    }
     if (redirectTo) { window.location.href = redirectTo } else { onSuccess?.(result.data.user) }
   }
 

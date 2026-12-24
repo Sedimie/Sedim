@@ -42,6 +42,8 @@ export type AuthError =
   | 'token-invalid'
   | 'totp-invalid'
   | 'totp-not-enabled'
+  | 'totp-already-enabled'
+  | 'email-unverified'
   | 'backup-code-invalid'
   | 'oauth-provider-unknown'
   | 'oauth-email-unverified'
@@ -60,7 +62,7 @@ let _csrfToken: string | null = null
 
 /**
  * Fetches and caches the CSRF token from the server.
- * Call this once on app init (e.g., in a root layout or auth provider).
+ * Optional: every POST below loads a token by itself when it needs one.
  */
 export async function loadCsrfToken(): Promise<string | null> {
   const result = await get<{ token: string }>('/csrf-token')
@@ -78,6 +80,15 @@ function csrfHeader(): Record<string, string> {
 // ── Internal fetch helpers ───────────────────────────────────────
 
 async function post<T>(path: string, body: unknown): Promise<AuthResult<T>> {
+  if (!_csrfToken) await loadCsrfToken()
+  const result = await send<T>(path, body)
+  if (result.ok || result.error !== 'csrf-invalid') return result
+  // The token expired, or another tab replaced it: get a new one and try once more.
+  await loadCsrfToken()
+  return send(path, body)
+}
+
+async function send<T>(path: string, body: unknown): Promise<AuthResult<T>> {
   try {
     const res = await fetch(`${BASE_PATH}${path}`, {
       method: 'POST',
@@ -171,6 +182,26 @@ export async function verifyTotp(code: string): Promise<AuthResult<{ user: AuthU
 
 export async function verifyBackupCode(code: string): Promise<AuthResult<{ user: AuthUser }>> {
   return post('/totp/backup', { code })
+}
+
+/** Starts turning on 2FA. Show `uri` as a QR code, then call enableTotp with the first code. */
+export async function setupTotp(): Promise<AuthResult<{ setupToken: string; secret: string; uri: string }>> {
+  return post('/totp/setup', {})
+}
+
+/** Turns 2FA on. Show the backup codes: they cannot be read again. */
+export async function enableTotp(setupToken: string, code: string): Promise<AuthResult<{ backupCodes: string[] }>> {
+  return post('/totp/enable', { setupToken, code })
+}
+
+/** Turns 2FA off. Takes an authenticator code or a backup code. */
+export async function disableTotp(code: string): Promise<AuthResult<{ ok: true }>> {
+  return post('/totp/disable', { code })
+}
+
+/** Emails a link that confirms the signed-in user's address. 2FA needs a confirmed address. */
+export async function requestEmailVerification(): Promise<AuthResult<{ ok: true }>> {
+  return post('/verify-email/request', {})
 }
 
 // ── OAuth ─────────────────────────────────────────────────────

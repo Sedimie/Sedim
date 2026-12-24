@@ -6,11 +6,10 @@ import {
   createPasswordResetToken,
   loginWithPassword,
   revokeSession,
-  setupTotp,
   signupWithPassword,
   validateRequest,
 } from '../adapters/framework/operations.js'
-import { readPendingMfa, signPendingMfa } from '../core/totp-crypto.js'
+import { encryptTotpSecret, readPendingMfa, signPendingMfa } from '../core/totp-crypto.js'
 import { generateTotpSecret } from '../core/totp.js'
 import type { DatabaseAdapter } from '../adapters/types.js'
 import { createMockDb } from './mock-db.js'
@@ -99,11 +98,7 @@ describe('login protection', () => {
     const s = await signupWithPassword(db, '10.0.0.1', 'totp@example.com', PASSWORD)
     if (!s.ok) throw new Error(s.error)
     const id = s.data.user.id
-    // the mock has no two-factor table, so keep the one row here
-    db.createTotpCredential = async row => {
-      db.findTotpCredential = async () => ({ id: 'totp-1', createdAt: new Date(), ...row })
-    }
-    await setupTotp(db, id, generateTotpSecret(), SECRET)
+    await db.createTotpCredential({ userId: id, secret: encryptTotpSecret(generateTotpSecret(), SECRET), lastUsedCounter: null })
     const attempt = async () => {
       const r = await completeTotpLogin(db, SECRET, id, 'wrong!', '10.0.0.1')
       return r.ok ? 'ok' : r.error

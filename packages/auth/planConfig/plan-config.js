@@ -4738,6 +4738,11 @@ function createAuthPlanConfig(ctx, selectedFeatures) {
         outputPath: () => `${feAuthDir}/TotpVerifyForm.tsx`,
         overwriteStrategy: "skip"
       });
+      templates.push({
+        templateKey: "auth/ui/TotpSetupForm",
+        outputPath: () => `${feAuthDir}/TotpSetupForm.tsx`,
+        overwriteStrategy: "skip"
+      });
     }
     if (uiStyle === "themed") {
       const themeVariant = selectedFeatures.find((f) => ["modern", "minimal", "colorful"].includes(f)) || "modern";
@@ -4787,6 +4792,11 @@ function createAuthPlanConfig(ctx, selectedFeatures) {
         outputPath: () => `${authDir}/ui/TotpVerifyForm.tsx`,
         overwriteStrategy: "skip"
       });
+      templates.push({
+        templateKey: "auth/ui/TotpSetupForm",
+        outputPath: () => `${authDir}/ui/TotpSetupForm.tsx`,
+        overwriteStrategy: "skip"
+      });
     }
     if (uiStyle === "themed") {
       const themeVariant = selectedFeatures.find((f) => ["modern", "minimal", "colorful"].includes(f)) || "modern";
@@ -4804,6 +4814,13 @@ function createAuthPlanConfig(ctx, selectedFeatures) {
         outputPath: () => `${src}/app/login/page.tsx`,
         overwriteStrategy: "ask"
       });
+    }
+    if (selectedFeatures.includes("totp")) {
+      templates.push(
+        // the API redirects to these two addresses
+        { templateKey: "auth/templates/pages/login-verify", outputPath: () => `${src}/app/login/verify/page.tsx`, overwriteStrategy: "ask" },
+        { templateKey: "auth/templates/pages/two-factor", outputPath: () => `${src}/app/two-factor/page.tsx`, overwriteStrategy: "ask" }
+      );
     }
     if (selectedFeatures.includes("email-password")) {
       templates.push({
@@ -4951,6 +4968,10 @@ function createAuthPlanConfig(ctx, selectedFeatures) {
   if (features.includes("magic-link") || features.includes("email-password")) {
     dependencies.push("nodemailer");
     devDependencies.push("@types/nodemailer");
+  }
+  if (templates.some((t) => t.templateKey === "auth/ui/TotpSetupForm")) {
+    dependencies.push("qrcode");
+    devDependencies.push("@types/qrcode");
   }
   const envVars = [
     {

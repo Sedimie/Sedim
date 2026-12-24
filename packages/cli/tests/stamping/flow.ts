@@ -1,8 +1,8 @@
 // Copied into a stamped project by stamp-check.mts. Runs every login flow against a real database.
 import { dbAdapter } from './sedim/auth-adapter'
-import { signupWithPassword, loginWithPassword, createPasswordResetToken, confirmPasswordReset, createMagicLink, verifyMagicLink, validateRequest, logout, setupTotp, completeTotpLogin, verifyBackupCode, handleOAuthCallback, revokeAllSessions } from './sedim/auth/adapters/framework/operations'
+import { signupWithPassword, loginWithPassword, createPasswordResetToken, confirmPasswordReset, createMagicLink, verifyMagicLink, validateRequest, logout, startTotpSetup, enableTotp, disableTotp, completeTotpLogin, verifyBackupCode, handleOAuthCallback, revokeAllSessions } from './sedim/auth/adapters/framework/operations'
 import { resolveConfig, discordProvider } from './sedim/auth/adapters/framework/framework-config'
-import { generateTotpSecret, generateTotpCode } from './sedim/auth/core/totp'
+import { generateTotpCode } from './sedim/auth/core/totp'
 import type { DatabaseAdapter } from './sedim/auth/adapters/types'
 type R<T> = { ok: true; data: T } | { ok: false; error: string }
 async function flow(db: DatabaseAdapter) {
@@ -17,9 +17,12 @@ async function flow(db: DatabaseAdapter) {
   is(!(await validateRequest(db, s.token)), 'reset ends sessions'); ok(await loginWithPassword(db, '1', E, 'password two'), 'login after reset')
   const m = ok(await createMagicLink(db, 'b@example.com'), 'magic link'); const u = ok(await verifyMagicLink(db, m.token), 'magic verify')
   is(!(await verifyMagicLink(db, m.token)).ok, 'magic link once')
-  const secret = generateTotpSecret(); const t = await setupTotp(db, u.user.id, secret, S)
-  ok(await completeTotpLogin(db, S, u.user.id, generateTotpCode(secret), '1'), 'totp'); ok(await verifyBackupCode(db, u.user.id, t.backupCodes[0]!), 'backup code')
+  const setup = ok(await startTotpSetup(db, u.user, S, 'app'), 'totp setup'); const now = Date.now()
+  const t = ok(await enableTotp(db, S, u.user.id, setup.setupToken, generateTotpCode(setup.secret, now)), 'totp on')
+  const again = ok(await createMagicLink(db, 'b@example.com'), 'magic link with 2fa'); is(ok(await verifyMagicLink(db, again.token), 'magic verify with 2fa').needsTotp, 'magic link asks for a code')
+  ok(await completeTotpLogin(db, S, u.user.id, generateTotpCode(setup.secret, now + 30_000), '1'), 'totp'); ok(await verifyBackupCode(db, u.user.id, t.backupCodes[0]!), 'backup code')
   is(!(await verifyBackupCode(db, u.user.id, t.backupCodes[0]!)).ok, 'backup code once')
+  ok(await disableTotp(db, S, u.user.id, t.backupCodes[1]!), 'totp off'); is(!(await db.findTotpCredential(u.user.id)), 'totp gone')
   globalThis.fetch = (async (url: string) => Response.json(String(url).includes('token') ? { access_token: 't' } : { id: '9', email: 'c@example.com', verified: true })) as typeof fetch
   const c = resolveConfig({ db, secret: S, providers: [discordProvider('i', 's')] })
   const o1 = ok(await handleOAuthCallback(db, c, 'discord', 'x', 'y'), 'oauth'), o2 = ok(await handleOAuthCallback(db, c, 'discord', 'x', 'y'), 'oauth again')

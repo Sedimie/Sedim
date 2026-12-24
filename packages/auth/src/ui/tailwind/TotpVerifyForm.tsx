@@ -55,7 +55,7 @@ export function TotpVerifyForm({ onSuccess, onError, redirectTo }: TotpVerifyFor
       </div>
       {error && (
         <p role="alert" className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-md px-3 py-2 text-center">
-          {error === 'totp-invalid' ? 'Invalid code. Please try again.' : 'Something went wrong.'}
+          {errorMessage(error)}
         </p>
       )}
       <button type="submit" disabled={loading || code.length < (useBackup ? 9 : 6)}
@@ -68,4 +68,14 @@ export function TotpVerifyForm({ onSuccess, onError, redirectTo }: TotpVerifyFor
       </button>
     </form>
   )
+}
+
+function errorMessage(error: AuthError): string {
+  switch (error) {
+    case 'totp-invalid':
+    case 'backup-code-invalid': return 'Invalid code. Please try again.'
+    case 'rate-limited': return 'Too many attempts. Try again in 5 minutes.'
+    case 'invalid request': return 'This sign-in has expired. Please log in again.'
+    default: return 'Something went wrong.'
+  }
 }

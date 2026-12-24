@@ -33,7 +33,8 @@ export function LoginForm({ onSuccess, onTotpRequired, onError, redirectTo }: Lo
     }
 
     if ('requiresTotp' in result.data) {
-      onTotpRequired?.()
+      if (onTotpRequired) onTotpRequired()
+      else window.location.href = '/login/verify'
       return
     }
 

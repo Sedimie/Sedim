@@ -48,7 +48,7 @@ export function TotpVerifyForm({ onSuccess, onError, redirectTo }: TotpVerifyFor
           maxLength={useBackup ? 9 : 6} disabled={loading} style={s.input}
           placeholder={useBackup ? 'XXXX-XXXX' : '000000'} />
       </div>
-      {error && <p role="alert" style={s.error}>{error === 'totp-invalid' ? 'Invalid code. Please try again.' : 'Something went wrong.'}</p>}
+      {error && <p role="alert" style={s.error}>{errorMessage(error)}</p>}
       <button type="submit" disabled={loading || code.length < (useBackup ? 9 : 6)} style={{ ...s.button, opacity: (loading || code.length < (useBackup ? 9 : 6)) ? 0.5 : 1 }}>
         {loading ? 'Verifying…' : 'Verify'}
       </button>
@@ -57,4 +57,14 @@ export function TotpVerifyForm({ onSuccess, onError, redirectTo }: TotpVerifyFor
       </button>
     </form>
   )
+}
+
+function errorMessage(error: AuthError): string {
+  switch (error) {
+    case 'totp-invalid':
+    case 'backup-code-invalid': return 'Invalid code. Please try again.'
+    case 'rate-limited': return 'Too many attempts. Try again in 5 minutes.'
+    case 'invalid request': return 'This sign-in has expired. Please log in again.'
+    default: return 'Something went wrong.'
+  }
 }

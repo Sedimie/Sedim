@@ -24,6 +24,11 @@ import {
   handleOAuthCallback,
   completeTotpLogin,
   verifyBackupCode,
+  startTotpSetup,
+  enableTotp,
+  disableTotp,
+  createEmailVerification,
+  verifyEmail,
   createPasswordResetToken,
   confirmPasswordReset,
   listUserSessions,
@@ -33,7 +38,7 @@ import {
   revokeRefreshToken,
 } from './operations.js'
 import { readPendingMfa, signPendingMfa } from '../../core/totp-crypto.js'
-import { sendEmail, buildMagicLinkEmail, buildPasswordResetEmail } from '../../core/email-transport.js'
+import { sendEmail, buildMagicLinkEmail, buildPasswordResetEmail, buildVerifyEmail } from '../../core/email-transport.js'
 
 // ── Cookie helpers ────────────────────────────────────────────
 
@@ -50,6 +55,14 @@ async function setSessionCookie(
     expires: expiresAt,
     path: '/',
   })
+}
+
+// After a correct first factor: the user still has to enter their 2FA code.
+function setPendingMfaCookie(response: NextResponse, userId: string, config: ReturnType<typeof resolveConfig>): NextResponse {
+  response.cookies.set('auth_pending_mfa', signPendingMfa(userId, config.secret), {
+    httpOnly: true, secure: config.secureCookies, sameSite: 'lax', maxAge: 300, path: '/',
+  })
+  return response
 }
 
 async function clearSessionCookie(config: ReturnType<typeof resolveConfig>): Promise<void> {
@@ -155,9 +168,23 @@ export function createNextjsAuthHandlers(config: AuthConfig): {
 
       const result = await verifyMagicLink(resolved.db, token)
       if (!result.ok) return NextResponse.json({ error: result.error }, { status: 400 })
+      if (result.data.needsTotp) {
+        return setPendingMfaCookie(NextResponse.redirect(`${resolved.appUrl}/login/verify`), result.data.user.id, resolved)
+      }
 
       await setSessionCookie(result.data.token, result.data.session.expiresAt, resolved)
       return NextResponse.redirect(new URL('/', req.url))
+    }
+
+    // GET /api/auth/verify-email?token=...
+    if (path === 'verify-email') {
+      const current = await validateRequest(resolved.db, await getSessionToken(resolved))
+      if (!current) return NextResponse.json({ error: 'unauthorized' }, { status: 401 })
+      const token = req.nextUrl.searchParams.get('token')
+      if (!token) return NextResponse.json({ error: 'token required' }, { status: 400 })
+      const result = await verifyEmail(resolved.db, current.user.id, token)
+      if (!result.ok) return NextResponse.json({ error: result.error }, { status: 400 })
+      return NextResponse.redirect(`${resolved.appUrl}/two-factor`)
     }
 
     // GET /api/auth/oauth/:provider
@@ -190,6 +217,9 @@ export function createNextjsAuthHandlers(config: AuthConfig): {
 
       const result = await handleOAuthCallback(resolved.db, resolved, provider, code, codeVerifier)
       if (!result.ok) return NextResponse.json({ error: result.error }, { status: 400 })
+      if (result.data.needsTotp) {
+        return setPendingMfaCookie(NextResponse.redirect(`${resolved.appUrl}/login/verify`), result.data.user.id, resolved)
+      }
 
       const response = NextResponse.redirect(new URL('/', req.url))
       response.cookies.delete('oauth_state')
@@ -252,11 +282,7 @@ export function createNextjsAuthHandlers(config: AuthConfig): {
       }
 
       if (result.data.needsTotp) {
-        const response = NextResponse.json({ requiresTotp: true })
-        response.cookies.set('auth_pending_mfa', signPendingMfa(result.data.user.id, resolved.secret), {
-          httpOnly: true, secure: resolved.secureCookies, sameSite: 'lax', maxAge: 300, path: '/',
-        })
-        return response
+        return setPendingMfaCookie(NextResponse.json({ requiresTotp: true }), result.data.user.id, resolved)
       }
 
       await setSessionCookie(result.data.token, result.data.session.expiresAt, resolved)
@@ -325,6 +351,48 @@ export function createNextjsAuthHandlers(config: AuthConfig): {
         expires: result.data.session.expiresAt, path: '/',
       })
       return response
+    }
+
+    // POST /api/auth/totp/setup — returns a secret for the authenticator app, saves nothing yet
+    if (path === 'totp/setup') {
+      const current = await validateRequest(resolved.db, await getSessionToken(resolved))
+      if (!current) return NextResponse.json({ error: 'unauthorized' }, { status: 401 })
+      const result = await startTotpSetup(resolved.db, current.user, resolved.secret, new URL(resolved.appUrl).hostname)
+      if (!result.ok) return NextResponse.json({ error: result.error }, { status: 400 })
+      return NextResponse.json(result.data)
+    }
+
+    // POST /api/auth/totp/enable — turns 2FA on after the first correct code
+    if (path === 'totp/enable') {
+      const current = await validateRequest(resolved.db, await getSessionToken(resolved))
+      if (!current) return NextResponse.json({ error: 'unauthorized' }, { status: 401 })
+      const { setupToken, code } = body as { setupToken: string; code: string }
+      if (!isText(setupToken, code)) return NextResponse.json({ error: 'setupToken and code required' }, { status: 400 })
+      const result = await enableTotp(resolved.db, resolved.secret, current.user.id, setupToken, code)
+      if (!result.ok) return NextResponse.json({ error: result.error }, { status: 400 })
+      return NextResponse.json(result.data)
+    }
+
+    // POST /api/auth/totp/disable
+    if (path === 'totp/disable') {
+      const current = await validateRequest(resolved.db, await getSessionToken(resolved))
+      if (!current) return NextResponse.json({ error: 'unauthorized' }, { status: 401 })
+      const { code } = body as { code: string }
+      if (!isText(code)) return NextResponse.json({ error: 'code required' }, { status: 400 })
+      const result = await disableTotp(resolved.db, resolved.secret, current.user.id, code)
+      if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.error === 'rate-limited' ? 429 : 400 })
+      return NextResponse.json({ ok: true })
+    }
+
+    // POST /api/auth/verify-email/request
+    if (path === 'verify-email/request') {
+      const current = await validateRequest(resolved.db, await getSessionToken(resolved))
+      if (!current) return NextResponse.json({ error: 'unauthorized' }, { status: 401 })
+      const result = await createEmailVerification(resolved.db, current.user)
+      if (!result.ok) return NextResponse.json({ error: result.error }, { status: 429 })
+      const verifyUrl = `${resolved.basePath}/verify-email?token=${result.data.token}`
+      sendEmail(buildVerifyEmail({ email: current.user.email, verifyUrl }), resolved.email).catch(console.error)
+      return NextResponse.json({ ok: true })
     }
 
     // POST /api/auth/password-reset/request

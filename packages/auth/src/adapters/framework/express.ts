@@ -10,12 +10,13 @@ import {
   isText,
   signupWithPassword, loginWithPassword, logout, validateRequest,
   createMagicLink, verifyMagicLink, createOAuthRedirect, handleOAuthCallback,
-  completeTotpLogin, verifyBackupCode, createPasswordResetToken, confirmPasswordReset,
+  completeTotpLogin, verifyBackupCode, startTotpSetup, enableTotp, disableTotp,
+  createEmailVerification, verifyEmail, createPasswordResetToken, confirmPasswordReset,
   listUserSessions, revokeSession, revokeAllSessions,
   refreshAccessToken, revokeRefreshToken,
 } from './operations.js'
 import { readPendingMfa, signPendingMfa } from '../../core/totp-crypto.js'
-import { sendEmail, buildMagicLinkEmail, buildPasswordResetEmail } from '../../core/email-transport.js'
+import { sendEmail, buildMagicLinkEmail, buildPasswordResetEmail, buildVerifyEmail } from '../../core/email-transport.js'
 
 // Auth data is attached to res.locals so it doesn't require module augmentation.
 // Access in route handlers: res.locals['authUser'] and res.locals['authSession']
@@ -32,6 +33,11 @@ function setSessionCookie(res: Response, token: string, expiresAt: Date, c: RC):
 
 function clearSessionCookie(res: Response, c: RC): void {
   res.clearCookie(c.cookieName, { path: '/' })
+}
+
+// After a correct first factor: the user still has to enter their 2FA code.
+function setPendingMfaCookie(res: Response, userId: string, c: RC): void {
+  res.cookie('auth_pending_mfa', signPendingMfa(userId, c.secret), { httpOnly: true, secure: c.secureCookies, sameSite: 'lax', maxAge: 300000, path: '/' })
 }
 
 function getToken(req: Request, c: RC): string | null {
@@ -103,7 +109,7 @@ export function createExpressAuthRouter(config: AuthConfig): Router {
   // GET /csrf-token — returns CSRF token, sets httpOnly cookie
   router.get('/csrf-token', (_req: Request, res: Response) => {
     const token = generateCsrfToken()
-    res.cookie('csrf_token', token, { httpOnly: true, secure: rc.secureCookies, sameSite: 'strict', maxAge: 86400, path: '/' })
+    res.cookie('csrf_token', token, { httpOnly: true, secure: rc.secureCookies, sameSite: 'strict', maxAge: 86400000, path: '/' })
     res.setHeader('X-CSRF-Token', token)
     res.status(200).json({ token })
   })
@@ -125,7 +131,7 @@ export function createExpressAuthRouter(config: AuthConfig): Router {
     const r = await loginWithPassword(rc.db, ip, email, password)
     if (!r.ok) { res.status(r.error === 'rate-limited' ? 429 : 401).json({ error: r.error }); return }
     if (r.data.needsTotp) {
-      res.cookie('auth_pending_mfa', signPendingMfa(r.data.user.id, rc.secret), { httpOnly: true, secure: rc.secureCookies, sameSite: 'lax', maxAge: 300000, path: '/' })
+      setPendingMfaCookie(res, r.data.user.id, rc)
       res.status(200).json({ requiresTotp: true })
       return
     }
@@ -186,6 +192,11 @@ export function createExpressAuthRouter(config: AuthConfig): Router {
     if (!token) { res.status(400).json({ error: 'token required' }); return }
     const r = await verifyMagicLink(rc.db, token)
     if (!r.ok) { res.status(400).json({ error: r.error }); return }
+    if (r.data.needsTotp) {
+      setPendingMfaCookie(res, r.data.user.id, rc)
+      res.redirect(`${rc.appUrl}/login/verify`)
+      return
+    }
     setSessionCookie(res, r.data.token, r.data.session.expiresAt, rc)
     res.status(200).json({ user: sanitizeUser(r.data.user) })
   })
@@ -210,6 +221,11 @@ export function createExpressAuthRouter(config: AuthConfig): Router {
     res.clearCookie('oauth_code_verifier', { path: '/' })
     const r = await handleOAuthCallback(rc.db, rc, provider, q['code']!, c['oauth_code_verifier']!)
     if (!r.ok) { res.status(400).json({ error: r.error }); return }
+    if (r.data.needsTotp) {
+      setPendingMfaCookie(res, r.data.user.id, rc)
+      res.redirect(`${rc.appUrl}/login/verify`)
+      return
+    }
     setSessionCookie(res, r.data.token, r.data.session.expiresAt, rc)
     res.redirect('/')
   })
@@ -235,6 +251,55 @@ export function createExpressAuthRouter(config: AuthConfig): Router {
     res.clearCookie('auth_pending_mfa', { path: '/' })
     setSessionCookie(res, r.data.token, r.data.session.expiresAt, rc)
     res.status(200).json({ user: sanitizeUser(r.data.user) })
+  })
+
+  // Turning 2FA on: setup returns a secret for the authenticator app, enable checks its first code
+  router.post('/totp/setup', async (req: Request, res: Response) => {
+    const s = await validateRequest(rc.db, getToken(req, rc))
+    if (!s) { res.status(401).json({ error: 'unauthorized' }); return }
+    const r = await startTotpSetup(rc.db, s.user, rc.secret, new URL(rc.appUrl).hostname)
+    if (!r.ok) { res.status(400).json({ error: r.error }); return }
+    res.status(200).json(r.data)
+  })
+
+  router.post('/totp/enable', async (req: Request, res: Response) => {
+    const s = await validateRequest(rc.db, getToken(req, rc))
+    if (!s) { res.status(401).json({ error: 'unauthorized' }); return }
+    const { setupToken, code } = req.body as { setupToken: string; code: string }
+    if (!isText(setupToken, code)) { res.status(400).json({ error: 'setupToken and code required' }); return }
+    const r = await enableTotp(rc.db, rc.secret, s.user.id, setupToken, code)
+    if (!r.ok) { res.status(400).json({ error: r.error }); return }
+    res.status(200).json(r.data)
+  })
+
+  router.post('/totp/disable', async (req: Request, res: Response) => {
+    const s = await validateRequest(rc.db, getToken(req, rc))
+    if (!s) { res.status(401).json({ error: 'unauthorized' }); return }
+    const { code } = req.body as { code: string }
+    if (!isText(code)) { res.status(400).json({ error: 'code required' }); return }
+    const r = await disableTotp(rc.db, rc.secret, s.user.id, code)
+    if (!r.ok) { res.status(r.error === 'rate-limited' ? 429 : 400).json({ error: r.error }); return }
+    res.status(200).json({ ok: true })
+  })
+
+  router.post('/verify-email/request', async (req: Request, res: Response) => {
+    const s = await validateRequest(rc.db, getToken(req, rc))
+    if (!s) { res.status(401).json({ error: 'unauthorized' }); return }
+    const r = await createEmailVerification(rc.db, s.user)
+    if (!r.ok) { res.status(429).json({ error: r.error }); return }
+    const verifyUrl = `${rc.basePath}/verify-email?token=${r.data.token}`
+    sendEmail(buildVerifyEmail({ email: s.user.email, verifyUrl }), rc.email).catch(console.error)
+    res.status(200).json({ ok: true })
+  })
+
+  router.get('/verify-email', async (req: Request, res: Response) => {
+    const s = await validateRequest(rc.db, getToken(req, rc))
+    if (!s) { res.status(401).json({ error: 'unauthorized' }); return }
+    const token = (req.query as Record<string, string>)['token']
+    if (!isText(token)) { res.status(400).json({ error: 'token required' }); return }
+    const r = await verifyEmail(rc.db, s.user.id, token!)
+    if (!r.ok) { res.status(400).json({ error: r.error }); return }
+    res.redirect(`${rc.appUrl}/two-factor`)
   })
 
   router.post('/password-reset/request', async (req: Request, res: Response) => {

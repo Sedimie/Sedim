@@ -252,6 +252,11 @@ export function createAuthPlanConfig(
         outputPath: () => `${feAuthDir}/TotpVerifyForm.tsx`,
         overwriteStrategy: 'skip',
       })
+      templates.push({
+        templateKey: 'auth/ui/TotpSetupForm',
+        outputPath: () => `${feAuthDir}/TotpSetupForm.tsx`,
+        overwriteStrategy: 'skip',
+      })
     }
 
     // themed CSS tokens
@@ -313,6 +318,11 @@ export function createAuthPlanConfig(
         outputPath: () => `${authDir}/ui/TotpVerifyForm.tsx`,
         overwriteStrategy: 'skip',
       })
+      templates.push({
+        templateKey: 'auth/ui/TotpSetupForm',
+        outputPath: () => `${authDir}/ui/TotpSetupForm.tsx`,
+        overwriteStrategy: 'skip',
+      })
     }
 
     // themed CSS tokens
@@ -335,6 +345,13 @@ export function createAuthPlanConfig(
         outputPath: () => `${src}/app/login/page.tsx`,
         overwriteStrategy: 'ask',
       })
+    }
+    if (selectedFeatures.includes('totp')) {
+      templates.push(
+        // the API redirects to these two addresses
+        { templateKey: 'auth/templates/pages/login-verify', outputPath: () => `${src}/app/login/verify/page.tsx`, overwriteStrategy: 'ask' },
+        { templateKey: 'auth/templates/pages/two-factor', outputPath: () => `${src}/app/two-factor/page.tsx`, overwriteStrategy: 'ask' },
+      )
     }
     if (selectedFeatures.includes('email-password')) {
       templates.push({
@@ -507,6 +524,12 @@ export function createAuthPlanConfig(
   if (features.includes('magic-link') || features.includes('email-password')) {
     dependencies.push('nodemailer')
     devDependencies.push('@types/nodemailer')
+  }
+
+  // the 2FA setup form draws the QR code in the browser, so the secret is never sent to a QR service
+  if (templates.some(t => t.templateKey === 'auth/ui/TotpSetupForm')) {
+    dependencies.push('qrcode')
+    devDependencies.push('@types/qrcode')
   }
 
   // ── env vars — filtered by selected features ──────────────
