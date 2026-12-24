@@ -4,6 +4,8 @@ Does an AI agent build a better login when it starts from stamped Sedim auth?
 
 The method follows [BaxBench](https://arxiv.org/abs/2502.11844): one API spec, functional tests, then real attacks against the running app. The prompt never mentions security. An app only counts as correct and secure if it passes every test and stops every attack.
 
+> **This race used an older Sedim.** Since then it installs with one command and gives the agent a guide. In the [full app benchmark](../app/README.md) of 25 December, agents were usually cheaper and faster with it. This race was not repeated.
+
 ## Result: 24 December 2026, Claude Sonnet 5.6, five runs per side
 
 | Median per app | AI alone | AI with Sedim |

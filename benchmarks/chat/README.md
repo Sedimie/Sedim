@@ -4,6 +4,8 @@ Does an AI agent build a better chat when it starts from stamped Sedim chat?
 
 Same method as the [auth benchmark](../auth/README.md): one spec, functional tests, then attacks against the running app, then a load test. The prompt never mentions security or limits. Both sides start from the same project with a working Sedim login, so only the chat differs.
 
+> **This race used an older Sedim.** Since then it installs with one command and gives the agent a guide. In the [full app benchmark](../app/README.md) of 25 December, agents were usually cheaper and faster with it. This race was not repeated.
+
 ## Result: 24 December 2026, Claude Sonnet 5.6, five runs per side
 
 | Median per app | AI alone | AI with Sedim |
@@ -47,4 +49,4 @@ TMPDIR=/dev/shm LOAD_ONLY=1 node grade.mjs /tmp/race/raw-1
 | `grade.mjs` | 10 functional tests, 26 attacks and the load test |
 | `starter/` | The project both sides start from, before the login is added |
 | `insecure-app.ts` | Check on the grader: works, and falls to all 26 attacks |
-| `sedim-app/` | Check on the grader: hand-built on Sedim, stops all 26 |
+| `sedim-app/` | Check on the grader: the rules file that makes stamped Sedim pass, stops all 26 |
