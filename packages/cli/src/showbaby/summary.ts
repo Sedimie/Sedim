@@ -1,7 +1,9 @@
+import { readFileSync } from 'node:fs'
 import * as clack from '@clack/prompts'
 import chalk from 'chalk'
 import { diffLines } from 'diff'
 import type { ConflictAction, DetectedContext, InstallPlan } from '../planning/types'
+import { isUnattended } from './prompts'
 
 // ============================================================
 // showDetectionSummary — Claude CLI style with colored sections
@@ -21,6 +23,12 @@ function detectionRow(label: string, value: string, confidence: string): string 
 }
 
 export function showDetectionSummary(ctx: DetectedContext): void {
+  if (isUnattended()) {
+    const found = [ctx.framework, ctx.orm, ctx.db, ctx.language].map(d => d.value)
+    console.log(`Detected: ${found.join(', ')}`)
+    for (const signal of ctx.conflicts.signals) console.log(`Existing auth: ${signal}`)
+    return
+  }
   console.log()
   console.log(`  ${chalk.bgBlue.black(' 🔍  Detected Stack ')}`)
   console.log()
@@ -78,7 +86,7 @@ export function showDetectionSummary(ctx: DetectedContext): void {
 
 export async function showNoFrontendPrompt(ctx: DetectedContext): Promise<boolean> {
   // Only relevant for non-Next.js backends (Next.js has its own UI)
-  if (ctx.framework.value === 'nextjs') return false
+  if (ctx.framework.value === 'nextjs' || isUnattended()) return false
 
   console.log()
   console.log(`  ${chalk.bgYellow.black(' ⚠  No Frontend Detected ')}`)
@@ -109,6 +117,10 @@ export async function showNoFrontendPrompt(ctx: DetectedContext): Promise<boolea
 // ============================================================
 
 export function showPlanSummary(plan: InstallPlan): void {
+  if (isUnattended()) {
+    for (const c of plan.conflictActions) console.log(`Already there: ${c.file} (${c.resolution})`)
+    return
+  }
   // ── header ─────────────────────────────────────────────────
   console.log()
   console.log(`  ${chalk.bgCyan.black(` Plan — ${plan.moduleName} `)}`)
@@ -180,6 +192,18 @@ export function showPlanSummary(plan: InstallPlan): void {
 // ============================================================
 
 export function showEndReport(plan: InstallPlan, elapsedMs: number): void {
+  const guide = plan.filesToCreate.find(f => f.path.endsWith('/AGENTS.md'))?.path
+  if (isUnattended()) {
+    const folder = guide ? ` in ${guide.slice(0, guide.lastIndexOf('/'))}` : ''
+    console.log(
+      `Done: ${plan.moduleName} is installed${folder}, with its packages, routes and .env entries.`,
+    )
+    if (guide) {
+      // printed here so an agent does not need another step to read it
+      console.log(`Its guide, ${guide}:\n\n${readFileSync(guide, 'utf8')}`)
+    }
+    return
+  }
   const elapsed = (elapsedMs / 1000).toFixed(1)
 
   console.log()
@@ -211,6 +235,14 @@ export function showEndReport(plan: InstallPlan, elapsedMs: number): void {
       const example = e.example ? ` = ${chalk.cyan(e.example)}` : ''
       console.log(`    ${chalk.magenta('●')} ${chalk.bold.magenta(e.key)}${example}`)
     }
+  }
+
+  if (guide) {
+    console.log()
+    console.log(
+      `  Next: ${chalk.bold(guide)} has the last steps, the API and where to change what.`,
+    )
+    console.log(`  It replaces reading the code, for you and for AI agents.`)
   }
 
   console.log()

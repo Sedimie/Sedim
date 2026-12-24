@@ -8,7 +8,12 @@ import { ensureProjectRoot } from '../shared/ensure-project'
 import * as ui from '../showbaby/index'
 import { writeAuditEntry } from '../telemetry/audit-log'
 import { logger } from '../telemetry/logger'
-import { buildPlan, promptModuleFeatures } from '../thinker/index'
+import {
+  buildPlan,
+  getAllManifestFeatures,
+  promptModuleFeatures,
+  resolveRequestedFeatures,
+} from '../thinker/index'
 import { loadModuleManifest } from '../thinker/load-module-manifest'
 import { loadPlanConfig } from '../thinker/load-plan-config'
 import {
@@ -18,10 +23,34 @@ import {
   recordFeatures,
 } from '../writer/stamped'
 import { runContinue } from './continue'
+import { runInit } from './init'
+
+/** `sedim add auth chat --with totp,headless`: every module takes the features it knows. */
+export async function runAddAll(
+  modules: string[],
+  options: { dryRun?: boolean; force?: boolean; with?: string } = {},
+): Promise<void> {
+  if (modules.length === 1 && modules[0]) return runAdd(modules[0], options)
+  const wanted = options.with
+    ?.split(',')
+    .map(f => f.trim())
+    .filter(Boolean)
+  const known = await Promise.all(
+    modules.map(async m => getAllManifestFeatures(await loadModuleManifest(m))),
+  )
+  const unknown = wanted?.filter(f => !known.some(k => k.includes(f))) ?? []
+  if (unknown.length > 0) {
+    throw new Error(`No feature "${unknown.join('", "')}" in ${modules.join(' or ')}.`)
+  }
+  for (const [i, module] of modules.entries()) {
+    const own = wanted?.filter(f => known[i]?.includes(f)).join(',')
+    await runAdd(module, { ...options, with: own || undefined })
+  }
+}
 
 export async function runAdd(
   moduleName: string,
-  options: { dryRun?: boolean; force?: boolean } = {},
+  options: { dryRun?: boolean; force?: boolean; with?: string } = {},
 ): Promise<void> {
   ui.showBanner(`add ${moduleName}`)
   const start = Date.now()
@@ -30,6 +59,7 @@ export async function runAdd(
   await logger.info(projectRoot, `add ${moduleName} started`, options)
 
   // ── must be initialised ──────────────────────────────────
+  if (ui.isUnattended() && !(await isSedimInitialised(projectRoot))) await runInit()
   if (!(await isSedimInitialised(projectRoot))) {
     ui.showError(new Error('Project not initialised. Run `sedim init` first.'))
     process.exit(1)
@@ -47,10 +77,10 @@ export async function runAdd(
   // ── check for existing session ───────────────────────────
   const existingSession = await readSession(projectRoot)
   if (existingSession?.moduleName === moduleName && existingSession.status === 'active') {
-    const resume = await ui.confirm(
-      `Found an interrupted session for "${moduleName}". Resume it?`,
-      true,
-    )
+    // features on the command line are a new order, not the old one
+    const resume =
+      !options.with &&
+      (await ui.confirm(`Found an interrupted session for "${moduleName}". Resume it?`, true))
     if (resume) {
       ui.logInfo('Resuming session automatically...')
       return runContinue(moduleName)
@@ -109,10 +139,18 @@ export async function runAdd(
   // ── feature selection ────────────────────────────────────
   ui.logSection('Configuration')
 
+  const defaultUI = sedimConfig.preferences.ui
+  const installed = await installedFeatures(projectRoot, moduleName)
+  const requested = options.with
+    ?.split(',')
+    .map(f => f.trim())
+    .filter(Boolean)
   const selectedFeatures = mergeFeatures(
     manifest,
-    await installedFeatures(projectRoot, moduleName),
-    await promptModuleFeatures(manifest, ctx, { defaultUI: sedimConfig.preferences.ui }),
+    installed,
+    requested || ui.isUnattended()
+      ? resolveRequestedFeatures(manifest, requested ?? [], installed, defaultUI)
+      : await promptModuleFeatures(manifest, ctx, { defaultUI }),
   )
 
   // ── build plan ───────────────────────────────────────────
@@ -149,6 +187,7 @@ export async function runAdd(
 
   const isDryRun = options.dryRun ?? sedimConfig.preferences.dryRunByDefault
   if (isDryRun) {
+    if (ui.isUnattended()) for (const f of plan.filesToCreate) console.log(f.path)
     ui.logNote('Dry run — no files written.', 'Dry Run')
     ui.showOutro('Dry run complete.')
     return
@@ -176,6 +215,7 @@ export async function runAdd(
           { value: 'skip', label: 'Skip', hint: 'leave the existing file untouched' },
           { value: 'overwrite', label: 'Overwrite', hint: 'replace with the new version' },
         ],
+        'skip',
       )
       conflict.resolution = resolution
     }
@@ -217,7 +257,9 @@ export async function runAdd(
       default: envVarMeta.get(v.key)?.default,
     }))
     const { missingEnvVars } = await import('../writer/update-env.js')
-    collectedEnvValues = await ui.collectEnvValues(await missingEnvVars(projectRoot, envVarsWithMeta))
+    collectedEnvValues = await ui.collectEnvValues(
+      await missingEnvVars(projectRoot, envVarsWithMeta),
+    )
   }
 
   // ── save session before writing ──────────────────────────
@@ -237,6 +279,7 @@ export async function runAdd(
   ui.logSection('Writing')
   const edited: string[] = []
 
+  const notes: string[] = []
   try {
     await ui.runTasks([
       {
@@ -266,6 +309,12 @@ export async function runAdd(
             else if (result !== 'skipped') written++
           }
           await recordFeatures(projectRoot, moduleName, selectedFeatures)
+          const schema = plan.filesToCreate.find(f => f.path.endsWith('/schema.ts'))
+          if (ctx.orm.value === 'drizzle' && schema) {
+            const { addToDrizzleConfig } = await import('../writer/drizzle-config.js')
+            const note = await addToDrizzleConfig(ctx, schema.path)
+            if (note) notes.push(note)
+          }
           return `${written} files written, ${plan.filesToCreate.length - written} left as they were`
         },
       },
@@ -316,7 +365,8 @@ export async function runAdd(
   const { clearSession } = await import('../session/index.js')
   await clearSession(projectRoot)
 
+  for (const note of notes) ui.logInfo(note)
   if (edited.length > 0) ui.logWarn(editedFilesNote(edited))
   ui.showEndReport(plan, Date.now() - start)
-  ui.showOutro(`${moduleName} installed.`)
+  if (!ui.isUnattended()) ui.showOutro(`${moduleName} installed.`)
 }

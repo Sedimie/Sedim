@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto'
 import * as clack from '@clack/prompts'
 import chalk from 'chalk'
 import { showCancel } from './intro'
@@ -16,7 +17,21 @@ export function handleCancel(value: unknown): void {
 // callers never have to think about the cancel pattern
 // ============================================================
 
+let unattended = false
+/** Without a terminal nobody can answer, such as when an AI agent or a script runs Sedim. */
+export function setUnattended(value: boolean): void {
+  unattended = value
+}
+export const isUnattended = () => unattended
+
+function noAnswer(question: string): Error {
+  return new Error(
+    `Sedim needs an answer to "${question}". Run it in a terminal, or set it in sedim.config.ts.`,
+  )
+}
+
 export async function confirm(message: string, initialValue = false): Promise<boolean> {
+  if (unattended) return initialValue
   const result = await clack.confirm({ message, initialValue })
   handleCancel(result)
   return result as boolean
@@ -27,6 +42,10 @@ export async function select<T extends string>(
   options: Array<{ value: T; label: string; hint?: string }>,
   initialValue?: T,
 ): Promise<T> {
+  if (unattended) {
+    if (initialValue === undefined) throw noAnswer(message)
+    return initialValue
+  }
   const result = await clack.select({
     message,
     options: options as Parameters<typeof clack.select>[0]['options'],
@@ -41,6 +60,7 @@ export async function multiselect<T extends string>(
   options: Array<{ value: T; label: string; hint?: string }>,
   required = true,
 ): Promise<T[]> {
+  if (unattended) throw noAnswer(message)
   const result = await clack.multiselect({
     message,
     options: options as Parameters<typeof clack.multiselect>[0]['options'],
@@ -118,6 +138,14 @@ export async function collectEnvValues(
 ): Promise<Map<string, string>> {
   const collected = new Map<string, string>()
   if (envVars.length === 0) return collected
+  if (unattended) {
+    for (const { key, default: value } of envVars) if (value) collected.set(key, value)
+    // only this app uses it, so nobody has to choose it
+    if (envVars.some(v => v.key === 'AUTH_SECRET')) {
+      collected.set('AUTH_SECRET', randomBytes(32).toString('hex'))
+    }
+    return collected
+  }
 
   clack.log.step('Setting up environment variables')
 

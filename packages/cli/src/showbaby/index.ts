@@ -1,7 +1,16 @@
 export type { DoctorCheck } from './errors'
 export { showDoctorReport, showError } from './errors'
 export { showBanner, showCancel, showIntro, showOutro } from './intro'
-export { collectEnvValues, confirm, handleCancel, multiselect, select, text } from './prompts'
+export {
+  collectEnvValues,
+  confirm,
+  handleCancel,
+  isUnattended,
+  multiselect,
+  select,
+  setUnattended,
+  text,
+} from './prompts'
 export {
   createSpinner,
   logError,

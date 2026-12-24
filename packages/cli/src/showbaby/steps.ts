@@ -1,5 +1,6 @@
 import * as clack from '@clack/prompts'
 import chalk from 'chalk'
+import { isUnattended } from './prompts'
 
 // ============================================================
 // Spinner — wraps clack's spinner for async operations
@@ -7,8 +8,23 @@ import chalk from 'chalk'
 // call .stop(), .fail(), .message() as needed
 // ============================================================
 
+function quietSpinner(): clack.SpinnerResult {
+  const nothing = () => {}
+  const say = (message?: string) => void (message && console.log(message))
+  return {
+    start: nothing,
+    message: nothing,
+    clear: nothing,
+    stop: nothing,
+    cancel: say,
+    error: say,
+    isCancelled: false,
+  }
+}
+
 export function createSpinner(message: string): clack.SpinnerResult {
-  const s = clack.spinner()
+  // an animation fills the output with frames when there is no terminal
+  const s = isUnattended() ? quietSpinner() : clack.spinner()
   s.start(message)
   return s
 }
@@ -27,7 +43,8 @@ export function logStep(message: string): void {
 }
 
 export function logInfo(message: string): void {
-  clack.log.info(message)
+  if (isUnattended()) console.log(message)
+  else clack.log.info(message)
 }
 
 export function logSuccess(message: string): void {
@@ -55,7 +72,12 @@ export function logError(message: string): void {
 // ============================================================
 
 export async function runTasks(tasks: clack.Task[]): Promise<void> {
-  await clack.tasks(tasks)
+  if (!isUnattended()) return clack.tasks(tasks)
+  for (const { task, enabled } of tasks) {
+    if (enabled === false) continue
+    const done = await task(() => {})
+    if (done) console.log(done)
+  }
 }
 
 // ============================================================
@@ -64,6 +86,7 @@ export async function runTasks(tasks: clack.Task[]): Promise<void> {
 // ============================================================
 
 export function logSection(title: string): void {
+  if (isUnattended()) return
   console.log()
   const color = chalk.cyan
   const line = color('─'.repeat(Math.max(0, 52 - title.length - 4)))
