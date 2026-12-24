@@ -33,6 +33,11 @@ export const y = 2
     expect(stripFeatureBlocks(template, ['totp', 'magic-link'])).not.toContain('#')
   })
 
+  it('works on a Windows checkout', () => {
+    const windows = template.replace(/\n/g, '\r\n')
+    expect(stripFeatureBlocks(windows, ['totp'])).toBe(stripFeatureBlocks(template, ['totp']))
+  })
+
   it('leaves files without blocks alone', () => {
     const plain = `import { unused } from './x'\n\n\n\nexport {}\n`
     expect(stripFeatureBlocks(plain, [])).toBe(plain)
