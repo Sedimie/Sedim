@@ -1,0 +1,13 @@
+// src/sedim/auth/index.ts
+// ── Auth barrel ───────────────────────────────────────────────
+// Import from here, not from individual files:
+//   import { authRouter, sessionMiddleware, requireAuth } from './sedim/auth'
+
+export { authConfig } from './config.js'
+export { authRouter } from './router.js'
+export { sessionMiddleware, requireAuth } from './middleware.js'
+export type { User, OtpToken, OAuthAccount, TotpCredential, BackupCode } from './adapters/types.js'
+export type { Session, SessionValidationResult } from './core/session.js'
+export { hashPassword, verifyPassword, needsRehash } from './core/hash-password.js'
+export { generateSessionToken, hashSessionToken } from './core/generate-token.js'
+export { buildSession, validateSession } from './core/session.js'

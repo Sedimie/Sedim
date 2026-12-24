@@ -3,6 +3,8 @@ import { generateSessionToken, hashSessionToken, generateOtpToken, hashBackupCod
 import { buildSession, validateSession } from '../../core/session.js'
 import { generatePkcePair, buildAuthorizationUrl } from '../../core/pkce.js'
 import { verifyTotpCode, buildTotpUri } from '../../core/totp.js'
+import { decryptTotpSecret, encryptTotpSecret } from '../../core/totp-crypto.js'
+import { validateIdToken, extractEmailFromClaims, hasOIDC } from '../../core/oidc.js'
 import { createAccessToken, hashRefreshToken, ACCESS_TOKEN_TTL_MS } from '../../core/jwt.js'
 import { requireRole, hasPermission, hasMinimumRole, type Action, type Resource } from '../../core/rbac.js'
 import { evaluateAbac, type AbacResult, type AbacPolicy, type AbacContext, type SubjectAttributes, type ResourceAttributes } from '../../core/abac.js'
@@ -103,6 +105,17 @@ function loginKey(ip: string, email: string) { return `login:${ip}:${email.toLow
 function emailKey(email: string) { return `email:${email.toLowerCase()}` }
 function totpKey(userId: string) { return `totp:${userId}` }
 
+/** True if every value is a non-empty string. Request bodies are untrusted, so check before use. */
+export function isText(...values: unknown[]): boolean {
+  return values.every(v => typeof v === 'string' && v !== '')
+}
+
+// one address must be one account, however it is typed
+const normalizeEmail = (email: string) => email.trim().toLowerCase()
+
+// verified when there is no account, so that the reply takes as long as a wrong password
+let decoyHash: Promise<string> | undefined
+
 // ── Lockout constants ──────────────────────────────────────────
 const MAX_FAILED_ATTEMPTS = 10
 const LOCKOUT_DURATION_MS = 15 * 60 * 1000 // 15 minutes
@@ -111,10 +124,11 @@ const LOCKOUT_DURATION_MS = 15 * 60 * 1000 // 15 minutes
 
 export async function signupWithPassword(
   db: DatabaseAdapter,
-  email: string,
   ip: string,
+  email: string,
   password: string,
 ): Promise<AuthResult<{ user: User; token: string; session: Session }>> {
+  email = normalizeEmail(email)
   const limited = signupLimiter.check(loginKey(ip, email))
   if (!limited.allowed) {
     return { ok: false, error: 'rate-limited' }
@@ -145,6 +159,7 @@ export async function loginWithPassword(
   email: string,
   password: string,
 ): Promise<AuthResult<{ user: User; token: string; session: Session; needsTotp: boolean }>> {
+  email = normalizeEmail(email)
   const limited = loginLimiter.check(loginKey(ip, email))
   if (!limited.allowed) {
     return { ok: false, error: 'rate-limited' }
@@ -153,6 +168,8 @@ export async function loginWithPassword(
   const user = await db.findUserByEmail(email)
   if (!user || !user.passwordHash) {
     loginLimiter.hit(loginKey(ip, email))
+    decoyHash ??= hashPassword(generateOtpToken())
+    await verifyPassword(await decoyHash, password)
     return { ok: false, error: 'invalid-credentials' }
   }
 
@@ -241,6 +258,7 @@ export async function createMagicLink(
   email: string,
   ip?: string,
 ): Promise<AuthResult<{ token: string; userId: string }>> {
+  email = normalizeEmail(email)
   if (ip) {
     const limited = emailLimiter.check(emailKey(email))
     if (!limited.allowed) return { ok: false, error: 'rate-limited' }
@@ -266,7 +284,6 @@ export async function createMagicLink(
     expiresAt: new Date(Date.now() + 1000 * 60 * 15), // 15 minutes
   })
 
-  if (ip) emailLimiter.clear(emailKey(email))
   return { ok: true, data: { token, userId: user.id } }
 }
 
@@ -360,7 +377,6 @@ export async function handleOAuthCallback(
 
   // ── OIDC path: validate id_token, extract claims ───────────────
   if (isOIDC && idToken && provider.discoveryUrl) {
-    const { validateIdToken, extractEmailFromClaims, hasOIDC } = await import('../../core/oidc.js')
     const clientId = provider.oidcClientId ?? provider.clientId
 
     let claims: Awaited<ReturnType<typeof validateIdToken>>
@@ -462,7 +478,6 @@ export async function setupTotp(
   if (existing) return { ok: false, error: 'totp-already-enabled' } as any
 
   // encrypt before storing — never store plaintext secrets
-  const { encryptTotpSecret } = await import('../../core/totp-crypto.js')
   const encryptedSecret = encryptTotpSecret(secret, authSecret)
 
   await db.createTotpCredential({
@@ -489,7 +504,6 @@ export async function getTotpUri(
   if (!credential) return null
 
   // decrypt to get the plaintext secret for URI construction
-  const { decryptTotpSecret } = await import('../../core/totp-crypto.js')
   const secret = decryptTotpSecret(credential.secret, authSecret)
   if (!secret) return null
 
@@ -510,15 +524,14 @@ export async function completeTotpLogin(
   }
 
   const credential = await db.findTotpCredential(userId)
-  if (!credential) { if (ip) totpLimiter.clear(totpKey(userId)); return { ok: false, error: 'totp-not-enabled' } }
+  if (!credential) return { ok: false, error: 'totp-not-enabled' }
 
   // Decrypt the stored secret before verifying
-  const { decryptTotpSecret } = await import('../../core/totp-crypto.js')
   const secret = decryptTotpSecret(credential.secret, authSecret)
-  if (!secret) { if (ip) totpLimiter.clear(totpKey(userId)); return { ok: false, error: 'totp-invalid' } }
+  if (!secret) return { ok: false, error: 'totp-invalid' }
 
   const { valid, usedCounter } = verifyTotpCode(secret, code)
-  if (!valid) { if (ip) totpLimiter.clear(totpKey(userId)); return { ok: false, error: 'totp-invalid' } }
+  if (!valid) return { ok: false, error: 'totp-invalid' }
 
   // reject replay within drift window
   if (usedCounter !== null && credential.lastUsedCounter !== null && usedCounter <= credential.lastUsedCounter) {
@@ -573,11 +586,14 @@ export interface SessionInfo {
   createdAt: Date
 }
 
+/** Ends one of the user's own sessions. Any other id is ignored. */
 export async function revokeSession(
   db: DatabaseAdapter,
+  userId: string,
   sessionId: string,
 ): Promise<void> {
-  await db.deleteSessionById(sessionId)
+  const own = await db.findAllUserSessions(userId)
+  if (own.some(s => s.id === sessionId)) await db.deleteSessionById(sessionId)
 }
 
 export async function revokeAllSessions(
@@ -610,9 +626,15 @@ export async function createPasswordResetToken(
   db: DatabaseAdapter,
   email: string,
 ): Promise<AuthResult<{ token: string; userId: string }>> {
+  email = normalizeEmail(email)
+  // always return ok — don't leak whether email exists, or that the inbox hit its limit
+  const nothingToSend = { ok: true, data: { token: '', userId: '' } } as const
+  const key = `reset:${email}`
+  if (!emailLimiter.check(key).allowed) return nothingToSend
+  emailLimiter.hit(key)
+
   const user = await db.findUserByEmail(email)
-  // always return ok — don't leak whether email exists
-  if (!user) return { ok: true, data: { token: '', userId: '' } }
+  if (!user) return nothingToSend
 
   await db.deleteExpiredOtpTokens(user.id)
 

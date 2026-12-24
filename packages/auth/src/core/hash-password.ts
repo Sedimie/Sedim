@@ -1,12 +1,12 @@
 import argon2 from 'argon2'
 
 // argon2id — OWASP recommended parameters (2023)
-const ARGON2_OPTIONS: argon2.Options = {
+const ARGON2_OPTIONS = {
   type: argon2.argon2id,
   memoryCost: 65536, // 64 MB
   timeCost: 3,
   parallelism: 4,
-}
+} as const
 
 /** Hashes a plaintext password. The output includes salt and params — store it directly. */
 export async function hashPassword(password: string): Promise<string> {

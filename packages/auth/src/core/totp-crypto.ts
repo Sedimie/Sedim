@@ -12,7 +12,7 @@
 // consider using a key management service (AWS KMS, GCP Secret Manager) to
 // store the master encryption key rather than deriving it from AUTH_SECRET.
 
-import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto'
+import { createCipheriv, createDecipheriv, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 
 // ── Key derivation ──────────────────────────────────────────────
 
@@ -26,8 +26,7 @@ function deriveTotpKey(authSecret: string): Buffer {
   return Buffer.from(
     // SHA-256 of the secret + info string, hex-encoded, then first 32 bytes
     // We use HMAC-SHA256 since @oslojs/crypto is already a dependency
-    require('crypto')
-      .createHmac('sha256', Buffer.from(authSecret, 'utf8'))
+    createHmac('sha256', Buffer.from(authSecret, 'utf8'))
       .update(TOTP_KEY_INFO)
       .digest()
       .slice(0, 32)
@@ -110,4 +109,30 @@ function base64urlDecode(str: string): Buffer {
   // base64url uses - instead of + and _ instead of /
   const base64 = str.replace(/-/g, '+').replace(/_/g, '/')
   return Buffer.from(base64, 'base64')
+}
+
+// ── Pending login cookie ─────────────────────────────────────────
+// Between the password step and the code step, a cookie says who is logging in.
+// It is signed, because an unsigned user id would let anyone skip the password.
+
+const PENDING_MFA_TTL_MS = 5 * 60 * 1000
+
+function pendingMfaSignature(payload: string, authSecret: string): Buffer {
+  return createHmac('sha256', authSecret).update(`sedim-pending-mfa-v1:${payload}`).digest()
+}
+
+/** Cookie value proving that this user has just passed the password step. */
+export function signPendingMfa(userId: string, authSecret: string): string {
+  const payload = `${Date.now() + PENDING_MFA_TTL_MS}.${userId}`
+  return `${pendingMfaSignature(payload, authSecret).toString('base64url')}.${payload}`
+}
+
+/** Returns the user id, or null if the cookie is missing, forged or expired. */
+export function readPendingMfa(cookie: string | undefined, authSecret: string): string | null {
+  const [, signature, payload, expiresAt, userId] = cookie?.match(/^([^.]+)\.((\d+)\.(.+))$/) ?? []
+  if (!signature || !payload || !userId) return null
+  const given = Buffer.from(signature, 'base64url')
+  const expected = pendingMfaSignature(payload, authSecret)
+  if (given.length !== expected.length || !timingSafeEqual(given, expected)) return null
+  return Date.now() < Number(expiresAt) ? userId : null
 }
