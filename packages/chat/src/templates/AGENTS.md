@@ -74,11 +74,16 @@ JSON in and out. The user comes from the session cookie. Errors are `{ "error": 
 
 ## How far it scales
 
-| People online | What you need |
-|---|---|
-| Up to about 5,000 | One server. Measured: 5,000 open streams, 100 messages a second into groups of 50, half of the deliveries within 14 ms |
-| Up to about 10,000 | `--with redis`, several servers behind any load balancer (no sticky sessions) and Postgres. Measured on 3 servers: 10,000 streams, 400 messages a second, half within 19 ms, none lost |
-| More | More servers alone did not keep up: 30,000 streams on one machine took 3 seconds. Measure your own setup, and expect to add database replicas and to split conversations over several databases |
+Count deliveries: messages a second, times the people who get each one. One server process carries about 4,000 a second. Open streams cost little.
+
+| People online | What you need | Measured, in groups of 50 |
+|---|---|---|
+| Up to about 5,000 | One server | 100 messages a second, half delivered within 14 ms |
+| 10,000 | `--with redis`, 3 servers behind any load balancer (no sticky sessions), Postgres | 400 messages a second, half within 19 ms |
+| 30,000 | The same with 6 servers | 300 messages a second, half within 0.2 seconds. At 800 the servers were full and it took 2 to 3 seconds |
+| 100,000 and more | Not measured. Add servers by the rule above, and watch the database | |
+
+No message was lost in any of these. Servers, database and test shared one 16-core computer, so your numbers will differ.
 
 Groups have 256 people at most. `limits.members` raises that: an announcement to 5,000 people took 185 ms, but `members` in every answer grows with it. Streams stay open, so on serverless hosts they end at the time limit, and the browser connects again.
 

@@ -21,6 +21,14 @@ export interface ChatConfig extends ChatServiceConfig {
 
 export type ChatHandler = (request: Request) => Promise<Response>
 
+/** An event as text, made once for all its listeners. */
+const lines = new WeakMap<ChatEvent, string>()
+function lineOf(event: ChatEvent): string {
+  const line = lines.get(event) ?? `data: ${JSON.stringify(event)}\n\n`
+  lines.set(event, line)
+  return line
+}
+
 export function createChatHandler(config: ChatConfig): ChatHandler {
   const chat = createChatService(config)
   const streams = new Map<string, number>()
@@ -81,7 +89,7 @@ export function createChatHandler(config: ChatConfig): ChatHandler {
     )
     request.signal.addEventListener('abort', close)
     try {
-      const stop = await config.bus.subscribe(userId, (event: ChatEvent) => deliver(`data: ${JSON.stringify(event)}\n\n`))
+      const stop = await config.bus.subscribe(userId, event => deliver(lineOf(event)))
       if (closed) stop()
       else unsubscribe = stop
     } catch (err) {

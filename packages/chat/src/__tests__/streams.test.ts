@@ -65,7 +65,6 @@ describe('RedisBus', () => {
         channels,
         publish: async (channel, message) => wire.emit('message', channel, message),
         subscribe: async channel => channels.add(channel),
-        unsubscribe: async channel => channels.delete(channel),
         on: (_, listener) => wire.on('message', (channel, message) => channels.has(channel) && listener(channel, message)),
       }
     }
@@ -82,16 +81,25 @@ describe('RedisBus', () => {
     expect(ben.events).toMatchObject([{ type: 'message', message: { body: 'across' } }])
   })
 
-  it('leaves the channel with the last tab', async () => {
+  it('sends one Redis message for a whole group, and tries again after a failed start', async () => {
     const connect = makeRedis()
     const subscriber = connect()
-    const bus = new RedisBus(connect(), subscriber)
-    const [first, second] = await Promise.all([bus.subscribe('ann', () => {}), bus.subscribe('ann', () => {})])
-    first()
-    first()
-    expect(subscriber.channels.size).toBe(1)
-    second()
-    expect(subscriber.channels.size).toBe(0)
+    const publisher = connect()
+    let sent = 0
+    let down = true
+    const bus = new RedisBus(
+      { ...publisher, publish: (...args) => (sent++, publisher.publish(...args)) },
+      { ...subscriber, subscribe: async channel => (down ? Promise.reject(new Error('down')) : subscriber.subscribe(channel)) },
+    )
+    await expect(bus.subscribe('ann', () => {})).rejects.toThrow('down')
+    down = false
+    const got: string[] = []
+    const stops = await Promise.all(['ann', 'ben', 'cat'].map(id => bus.subscribe(id, () => got.push(id))))
+    await bus.publish(['ann', 'ben', 'dan'], { type: 'conversation', conversationId: 'c' })
+    expect([sent, got]).toEqual([1, ['ann', 'ben']])
+    stops[0]!()
+    await bus.publish(['ann', 'ben'], { type: 'conversation', conversationId: 'c' })
+    expect(got).toEqual(['ann', 'ben', 'ben'])
   })
 
   it('still sends while Redis is down', async () => {

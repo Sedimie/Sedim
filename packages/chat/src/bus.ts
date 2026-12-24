@@ -35,31 +35,35 @@ export class MemoryBus implements Bus {
 export interface RedisLike {
   publish(channel: string, message: string): Promise<unknown>
   subscribe(channel: string): Promise<unknown>
-  unsubscribe(channel: string): Promise<unknown>
   on(event: 'message', listener: (channel: string, message: string) => void): unknown
 }
 
-const PREFIX = 'sedim:chat:'
+const CHANNEL = 'sedim:chat'
 
-/** For several servers. Needs two connections, because one that subscribes cannot publish. */
+/**
+ * For several servers. Needs two connections, because one that subscribes cannot publish.
+ * Every server gets each event once and passes it to its own people. One message to a group of 50
+ * would otherwise be 50 messages through Redis.
+ * shortcut: all servers read all events, split into channels by conversation at many thousand a second
+ */
 export class RedisBus implements Bus {
   private local = new MemoryBus()
-  private channels = new Map<string, { listeners: number; ready: Promise<unknown> }>()
+  private ready: Promise<unknown> | undefined
 
   constructor(
     private publisher: RedisLike,
     private subscriber: RedisLike,
   ) {
     subscriber.on('message', (channel, text) => {
-      if (!channel.startsWith(PREFIX)) return
-      void this.local.publish([channel.slice(PREFIX.length)], reviveDates(JSON.parse(text) as ChatEvent))
+      if (channel !== CHANNEL) return
+      const { userIds, event } = JSON.parse(text) as { userIds: string[]; event: ChatEvent }
+      void this.local.publish(userIds, reviveDates(event))
     })
   }
 
   async publish(userIds: string[], event: ChatEvent): Promise<void> {
-    const text = JSON.stringify(event)
     try {
-      await Promise.all(userIds.map(id => this.publisher.publish(PREFIX + id, text)))
+      await this.publisher.publish(CHANNEL, JSON.stringify({ userIds, event }))
     } catch (err) {
       // the message is stored already, so sending must not fail because of this
       console.error('[sedim/chat] Redis publish failed, delivering on this server only:', err)
@@ -68,26 +72,13 @@ export class RedisBus implements Bus {
   }
 
   async subscribe(userId: string, listener: Listener): Promise<() => void> {
-    const stop = await this.local.subscribe(userId, listener)
-    const channel = this.channels.get(userId) ?? { listeners: 0, ready: this.subscriber.subscribe(PREFIX + userId) }
-    this.channels.set(userId, channel)
-    channel.listeners++
-    let stopped = false
-    const unsubscribe = () => {
-      if (stopped) return
-      stopped = true
-      stop()
-      if (--channel.listeners > 0) return
-      this.channels.delete(userId)
-      this.subscriber.unsubscribe(PREFIX + userId).catch(() => {})
-    }
-    try {
-      await channel.ready
-    } catch (err) {
-      unsubscribe()
+    // the client subscribes again by itself after a lost connection. Only a first failure is tried again here
+    this.ready ??= this.subscriber.subscribe(CHANNEL).catch(err => {
+      this.ready = undefined
       throw err
-    }
-    return unsubscribe
+    })
+    await this.ready
+    return this.local.subscribe(userId, listener)
   }
 }
 
