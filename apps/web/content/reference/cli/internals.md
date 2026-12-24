@@ -92,10 +92,10 @@ The Thinker turns the `DetectedContext` and the selected features into an `Insta
 
 ### Key Stages
 
-1. **Manifest Loading** (`load-module-manifest.ts`): Reads `registry/<module>/latest.json` from a local checkout, or from GitHub `main`.
+1. **Manifest Loading** (`load-module-manifest.ts`): Reads `registry/<module>/latest.json`. The npm package carries the modules, so one CLI version always installs the same code. (CLI 1.0.3 and older download them from GitHub `main`.)
 2. **Feature Resolution**: In interactive mode, presents feature multiselect prompts grouped by manifest categories.
 3. **PlanConfig Execution** (`load-plan-config.ts`): Invokes `create<Module>PlanConfig(ctx, features)`.
-4. **Template Resolution** (`resolve-template.ts`): Fetches or loads template files and performs variable substitution (`{{API_BASE_PATH}}`, `{{FRAMEWORK}}`, `{{COOKIE_NAME}}`).
+4. **Template Resolution** (`resolve-template.ts`): Loads template files and performs variable substitution (`{{API_BASE_PATH}}`, `{{FRAMEWORK}}`, `{{COOKIE_NAME}}`).
 5. **Conflict Classification** (`classify-conflicts.ts`): Cross-references planned files against the filesystem, flagging collisions as `pending-user-choice`, `skip`, or `overwrite`.
 6. **Session Snapshot** (`session/`): Persists `.sedim/session.json` so interrupted operations can resume with `sedim continue`.
 
@@ -110,7 +110,7 @@ Dependencies  -->  File Creation  -->  Import Injections  -->  Code Injections  
 ```
 
 1. **Dependencies** (`package-manager.ts`): Runs package manager install (`pnpm`, `npm`, `yarn`, `bun`).
-2. **File Creation** (`write-file.ts`): Writes files respecting `overwriteStrategy`. `.sedim/stamped.json` holds a hash of every file Sedim wrote. When you run `add` again, a `skip` file you never changed gets the new version. A file you changed is always kept, also with `--force`, and the new version goes to `.sedim/new/` so you can compare them. (CLI versions after 1.0.3. Older ones keep every existing `skip` file.)
+2. **File Creation** (`write-file.ts`): Writes files respecting `overwriteStrategy`. `.sedim/stamped.json` holds a hash of every file Sedim wrote. When you run `add` again, a `skip` file you never changed gets the new version. A file you changed is always kept, also with `--force`, and the new version goes to `.sedim/new/` so you can compare them. (From CLI 1.1. Older versions keep every existing `skip` file.)
 3. **Import Injections** (`inject-imports.ts`): Prepends or inserts import statements after the last detected import.
 4. **Code Injections** (`inject-code.ts`): Injects routing code, middleware registration, or layout wrappers at the exact AST anchor.
 5. **Environment Variables** (`update-env.ts`): Appends required variables to `.env` with descriptions and default examples without overwriting existing secrets.

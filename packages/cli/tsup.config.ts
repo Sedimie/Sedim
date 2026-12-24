@@ -1,4 +1,4 @@
-import { copyFileSync, mkdirSync } from 'node:fs'
+import { copyFileSync, cpSync, mkdirSync, readdirSync } from 'node:fs'
 import path from 'node:path'
 import { defineConfig } from 'tsup'
 
@@ -17,5 +17,16 @@ export default defineConfig({
     const fontSrc = path.resolve('node_modules/figlet/fonts/Block.flf')
     copyFileSync(fontSrc, 'dist/fonts/Block.flf')
     copyFileSync(fontSrc, 'fonts/Block.flf')
+
+    // the modules this version installs
+    cpSync('../../registry', 'dist/modules/registry', { recursive: true })
+    for (const name of readdirSync('../../registry')) {
+      for (const part of ['src', 'planConfig']) {
+        cpSync(`../${name}/${part}`, `dist/modules/packages/${name}/${part}`, {
+          recursive: true,
+          filter: from => !from.includes('__tests__'),
+        })
+      }
+    }
   },
 })

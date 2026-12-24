@@ -150,6 +150,18 @@ describe('createAuthPlanConfig template and feature mapping', () => {
     expect(trimmed).toContain('auth/core/hash-password')
   })
 
+  it('has an up to date compiled copy, which is what the CLI runs', async () => {
+    // @ts-expect-error compiled by tsup, without types
+    const compiled = await import('../../planConfig/plan-config.js')
+    for (const features of [['email-password', 'headless'], ['magic-link', 'oauth-github', 'totp', 'jwt', 'themed', 'modern']]) {
+      for (const supports of [undefined, ['feature-blocks' as const]]) {
+        const ctx = { ...createMockContext(), supports }
+        const show = (plan: unknown) => JSON.stringify(plan, (_, v) => (typeof v === 'function' ? String(v(ctx)) : v))
+        expect(show(compiled.createAuthPlanConfig(ctx, features)), 'run: pnpm --filter @sedim/auth build:plan').toBe(show(createAuthPlanConfig(ctx, features)))
+      }
+    }
+  })
+
   it('generates required email dependencies when email features are selected', () => {
     const ctx = createMockContext()
     const plan = createAuthPlanConfig(ctx, ['email-password'])

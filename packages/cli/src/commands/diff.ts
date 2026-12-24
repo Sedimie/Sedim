@@ -43,7 +43,7 @@ export async function runDiff(moduleName: string): Promise<void> {
   const features = await installedFeatures(projectRoot, moduleName)
   let plan: InstallPlan
   try {
-    const planConfig = await loadPlanConfig(moduleName, manifest, ctx, features)
+    const planConfig = await loadPlanConfig(moduleName, ctx, features)
     plan = await buildPlan(ctx, planConfig, features)
   } catch (err) {
     ui.showError(err)
