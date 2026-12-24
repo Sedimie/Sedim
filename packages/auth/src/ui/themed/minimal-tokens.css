@@ -7,7 +7,7 @@
   --auth-page-bg: #e8edf5;
   --auth-bg: #e8edf5;
   --auth-fg: #1e293b;
-  --auth-muted: #64748b;
+  --auth-muted: #556377;
   --auth-border: rgba(255, 255, 255, 0.7);
   --auth-input-bg: #e8edf5;
   --auth-input-focus-ring: #4f46e5;
@@ -26,7 +26,8 @@
   --auth-shadow-inset: inset 3px 3px 6px #c5cbd4, inset -3px -3px 6px #ffffff;
 }
 
-*, *::before, *::after {
+.sedim-auth-page *,
+.sedim-auth-card * {
   box-sizing: border-box;
 }
 
@@ -41,6 +42,7 @@
 }
 
 .sedim-auth-card {
+  color: var(--auth-fg);
   font-family: var(--auth-font-family);
   background: var(--auth-bg) !important;
   border: 1px solid var(--auth-border) !important;
@@ -74,7 +76,7 @@
 }
 
 .sedim-auth-card input::placeholder {
-  color: #94a3b8 !important;
+  color: var(--auth-muted) !important;
 }
 
 .sedim-auth-card button[type='submit'] {
@@ -130,7 +132,7 @@
 }
 
 /* Password toggle */
-.password-toggle {
+.sedim-auth-card button[type='button'].password-toggle {
   position: absolute !important;
   right: 0.75rem !important;
   background: transparent !important;
@@ -145,7 +147,9 @@
   min-width: 2.5rem;
 }
 
-.password-toggle:hover {
+.sedim-auth-card button[type='button'].password-toggle:is(:hover, :active) {
+  box-shadow: none !important;
+  transform: none;
   color: var(--auth-fg) !important;
   background: transparent !important;
 }
@@ -194,6 +198,13 @@
   }
 }
 
+@media (max-width: 900px) {
+  .sedim-auth-panel > * {
+    width: 100%;
+    max-width: 420px;
+  }
+}
+
 @media (max-width: 640px) {
   .sedim-auth-page {
     padding: 1.5rem 1rem !important;
@@ -229,6 +240,13 @@
     --auth-shadow-outer: 10px 10px 22px #0e0f13, -10px -10px 22px #1e2127;
     --auth-shadow-inset: inset 3px 3px 6px #0e0f13, inset -3px -3px 6px #1e2127;
   }
+  .sedim-auth-card input {
+    border-color: var(--auth-border) !important;
+  }
+  .sedim-auth-card button[type='submit'],
+  .sedim-auth-card button[type='submit']:hover {
+    box-shadow: 5px 5px 12px #0e0f13, -5px -5px 12px #1e2127 !important;
+  }
   .sedim-auth-card button[type='button'] {
     background: #16181d !important;
     box-shadow: 5px 5px 12px #0e0f13, -5px -5px 12px #1e2127 !important;
@@ -242,5 +260,12 @@
   }
   .sedim-auth-card input:focus {
     box-shadow: inset 4px 4px 8px #090a0d, inset -4px -4px 8px #22262d, 0 0 0 3px rgba(99, 102, 241, 0.25) !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sedim-auth-card,
+  .sedim-auth-card * {
+    transition: none !important;
   }
 }

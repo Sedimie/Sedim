@@ -84,7 +84,7 @@ export function LoginForm({ onSuccess, onTotpRequired, onError, redirectTo }: Lo
         <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
           <input id="login-password" type={showPassword ? 'text' : 'password'} value={password} onChange={e => setPassword(e.target.value)}
             required autoComplete="current-password" disabled={loading} style={{ ...s.input, paddingRight: '2.5rem' }} />
-          <button type="button" className="password-toggle" onClick={() => setShowPassword(!showPassword)}>
+          <button type="button" className="password-toggle" onClick={() => setShowPassword(!showPassword)} aria-label={showPassword ? 'Hide password' : 'Show password'}>
             {showPassword ? 'Hide' : 'Show'}
           </button>
         </div>
