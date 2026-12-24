@@ -19,6 +19,8 @@ export type AuthFeature =
   | 'totp'
   | 'password-reset'
   | 'jwt'
+  | 'rbac'
+  | 'abac'
 
 /**
  * Returns the DB table names required for a given set of selected features.

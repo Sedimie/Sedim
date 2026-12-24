@@ -39,80 +39,34 @@ export function createAuthPlanConfig(
   // ── templates — all land under src/sedim/auth/ ────────────
   const templates: PlanConfig['templates'] = []
 
-  // core logic files — always stamped
-  templates.push({
-    templateKey: 'auth/core/hash-password',
-    outputPath: () => `${authDir}/core/hash-password.ts`,
-    overwriteStrategy: 'skip', // never overwrite — user may have customised
-  })
-  templates.push({
-    templateKey: 'auth/core/generate-token',
-    outputPath: () => `${authDir}/core/generate-token.ts`,
-    overwriteStrategy: 'skip',
-  })
-  templates.push({
-    templateKey: 'auth/core/session',
-    outputPath: () => `${authDir}/core/session.ts`,
-    overwriteStrategy: 'skip',
-  })
-  // pkce, totp, jwt, rbac, abac are always stamped — operations.ts (always stamped)
-  // imports all five unconditionally. Stamping any of them conditionally leaves dangling
-  // imports: a plain email-password install would miss jwt/rbac/abac and fail to compile.
-  // Making operations.ts import only what the user selected is tracked as a follow-up.
-  templates.push({
-    templateKey: 'auth/core/pkce',
-    outputPath: () => `${authDir}/core/pkce.ts`,
-    overwriteStrategy: 'skip',
-  })
-  templates.push({
-    templateKey: 'auth/core/totp',
-    outputPath: () => `${authDir}/core/totp.ts`,
-    overwriteStrategy: 'skip',
-  })
-  templates.push({
-    templateKey: 'auth/core/jwt',
-    outputPath: () => `${authDir}/core/jwt.ts`,
-    overwriteStrategy: 'skip',
-  })
-  templates.push({
-    templateKey: 'auth/core/rbac',
-    outputPath: () => `${authDir}/core/rbac.ts`,
-    overwriteStrategy: 'skip',
-  })
-  templates.push({
-    templateKey: 'auth/core/abac',
-    outputPath: () => `${authDir}/core/abac.ts`,
-    overwriteStrategy: 'skip',
-  })
-  // oidc, totp-crypto, email-transport, rate-limit and its store are also imported by the
-  // always-stamped framework adapter (operations.ts / framework-config.ts / the route
-  // factory), so they must always be stamped too — otherwise their imports dangle.
-  templates.push({
-    templateKey: 'auth/core/oidc',
-    outputPath: () => `${authDir}/core/oidc.ts`,
-    overwriteStrategy: 'skip',
-  })
-  templates.push({
-    templateKey: 'auth/core/totp-crypto',
-    outputPath: () => `${authDir}/core/totp-crypto.ts`,
-    overwriteStrategy: 'skip',
-  })
-  templates.push({
-    templateKey: 'auth/core/email-transport',
-    outputPath: () => `${authDir}/core/email-transport.ts`,
-    overwriteStrategy: 'skip',
-  })
-  templates.push({
-    templateKey: 'auth/core/rate-limit-store',
-    outputPath: () => `${authDir}/core/rate-limit-store.ts`,
-    overwriteStrategy: 'skip',
-  })
-
-  templates.push({
-    templateKey: 'auth/core/rate-limit',
-    outputPath: () => `${authDir}/core/rate-limit.ts`,
-    overwriteStrategy: 'skip',
-  })
+  // Newer CLIs remove the code of unselected features, so its files can stay out too.
+  // Older ones install every file whole, and then everything it imports has to be there.
+  const oauth = features.some(f => f.startsWith('oauth-'))
+  const needs = (...wanted: boolean[]) => !ctx.supports?.includes('feature-blocks') || wanted.some(Boolean)
+  const has = (feature: AuthFeature) => features.includes(feature)
+  const core: Record<string, boolean> = {
+    'generate-token': true,
+    session: true,
+    'rate-limit': true,
+    'rate-limit-store': true,
+    'email-transport': true,
+    'hash-password': needs(has('email-password')),
+    pkce: needs(oauth),
+    oidc: needs(oauth),
+    totp: needs(has('totp')),
+    'totp-crypto': needs(has('totp')),
+    jwt: needs(has('jwt')),
+    rbac: needs(has('rbac')),
+    abac: needs(has('abac')),
+  }
+  for (const [name, wanted] of Object.entries(core)) {
+    if (!wanted) continue
+    templates.push({
+      templateKey: `auth/core/${name}`,
+      outputPath: () => `${authDir}/core/${name}.ts`,
+      overwriteStrategy: 'skip', // never overwrite — user may have customised
+    })
+  }
 
   // adapter types — always stamped
   templates.push({
@@ -371,15 +325,6 @@ export function createAuthPlanConfig(
     }
   }
 
-  // Email templates — stamped when magic-link or email-password with SMTP is configured
-  if (selectedFeatures.includes('magic-link') || selectedFeatures.includes('email-password')) {
-    templates.push({
-      templateKey: 'auth/templates/emails/email-verification',
-      outputPath: () => `${authDir}/emails/email-verification.ts`,
-      overwriteStrategy: 'skip',
-    })
-  }
-
   // DB adapter wiring file — one level above sedim/auth
   templates.push({
     templateKey: `auth/templates/adapter/${orm}`,
@@ -554,10 +499,10 @@ export function createAuthPlanConfig(
   }
 
   // ── dependencies ──────────────────────────────────────────
-  // jose is required by core/oidc.ts, which is always stamped (operations.ts imports it).
   // argon2 0.45 crashes Node 20 (segfault on the first hash). Try newer versions on Node 20 before raising this.
-  const dependencies = ['argon2@0.44', '@oslojs/crypto', '@oslojs/encoding', 'jose']
-  if (features.some(f => f.startsWith('oauth-'))) dependencies.push('@oslojs/oauth2')
+  const dependencies = ['@oslojs/crypto', '@oslojs/encoding']
+  if (core['hash-password']) dependencies.push('argon2@0.44')
+  if (core['oidc']) dependencies.push('jose')
   // email features use nodemailer (lazy-imported) as the default SMTP transport
   const devDependencies: string[] = []
   if (features.includes('magic-link') || features.includes('email-password')) {

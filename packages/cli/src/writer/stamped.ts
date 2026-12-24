@@ -1,0 +1,85 @@
+import { createHash } from 'node:crypto'
+import path from 'node:path'
+import type { ModuleManifest } from '../planning/types'
+import { SEDIM_DIR } from '../shared/constants'
+import { exists, readJSON, writeJSON } from '../shared/fs'
+
+// .sedim/stamped.json: what Sedim wrote here, so a later run can tell its own files from edited ones.
+interface Stamped {
+  features: Record<string, string[]>
+  files: Record<string, string>
+}
+
+const file = (projectRoot: string) => path.join(projectRoot, SEDIM_DIR, 'stamped.json')
+
+async function read(projectRoot: string): Promise<Stamped> {
+  const empty: Stamped = { features: {}, files: {} }
+  if (!(await exists(file(projectRoot)))) return empty
+  // unreadable means unknown, and then every file counts as edited
+  return { ...empty, ...(await readJSON<Partial<Stamped>>(file(projectRoot)).catch(() => ({}))) }
+}
+
+const hash = (content: string) =>
+  createHash('sha256').update(content.replace(/\r\n/g, '\n')).digest('hex')
+
+export async function recordStamped(
+  projectRoot: string,
+  filePath: string,
+  content: string,
+): Promise<void> {
+  const stamped = await read(projectRoot)
+  stamped.files[filePath] = hash(content)
+  await writeJSON(file(projectRoot), stamped)
+}
+
+/** True if the file is exactly what Sedim wrote, so replacing it loses nothing. */
+export async function isUntouched(
+  projectRoot: string,
+  filePath: string,
+  content: string,
+): Promise<boolean> {
+  return (await read(projectRoot)).files[filePath] === hash(content)
+}
+
+export async function recordFeatures(
+  projectRoot: string,
+  moduleName: string,
+  features: string[],
+): Promise<void> {
+  const stamped = await read(projectRoot)
+  stamped.features[moduleName] = features
+  await writeJSON(file(projectRoot), stamped)
+}
+
+export async function installedFeatures(
+  projectRoot: string,
+  moduleName: string,
+): Promise<string[]> {
+  return (await read(projectRoot)).features[moduleName] ?? []
+}
+
+/**
+ * Adding a feature must not remove the ones already installed. Groups with several answers are
+ * joined. In groups with one answer, such as the UI style, the new answer wins.
+ */
+export function mergeFeatures(
+  manifest: ModuleManifest,
+  installed: string[],
+  selected: string[],
+): string[] {
+  const kept = Object.entries(manifest.features).flatMap(([group, options = []]) => {
+    const before = installed.filter(f => (options as string[]).includes(f))
+    const type = manifest.featureMeta?.[group]?.type
+    const answered = selected.some(f => (options as string[]).includes(f))
+    return type === 'select' && answered ? [] : before
+  })
+  return [...new Set([...kept, ...selected])]
+}
+
+export function editedFilesNote(files: string[]): string {
+  return [
+    'You changed these files, so they were kept. The new versions are in .sedim/new:',
+    ...files.map(f => `  git diff --no-index ${f} .sedim/new/${f}`),
+    'Bring the changes over, or your new features may not work.',
+  ].join('\n')
+}

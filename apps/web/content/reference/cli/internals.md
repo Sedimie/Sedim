@@ -110,7 +110,7 @@ Dependencies  -->  File Creation  -->  Import Injections  -->  Code Injections  
 ```
 
 1. **Dependencies** (`package-manager.ts`): Runs package manager install (`pnpm`, `npm`, `yarn`, `bun`).
-2. **File Creation** (`write-file.ts`): Writes files respecting `overwriteStrategy`. An existing file with the strategy `skip` is always kept, also with `--force`.
+2. **File Creation** (`write-file.ts`): Writes files respecting `overwriteStrategy`. `.sedim/stamped.json` holds a hash of every file Sedim wrote. When you run `add` again, a `skip` file you never changed gets the new version. A file you changed is always kept, also with `--force`, and the new version goes to `.sedim/new/` so you can compare them. (CLI versions after 1.0.3. Older ones keep every existing `skip` file.)
 3. **Import Injections** (`inject-imports.ts`): Prepends or inserts import statements after the last detected import.
 4. **Code Injections** (`inject-code.ts`): Injects routing code, middleware registration, or layout wrappers at the exact AST anchor.
 5. **Environment Variables** (`update-env.ts`): Appends required variables to `.env` with descriptions and default examples without overwriting existing secrets.

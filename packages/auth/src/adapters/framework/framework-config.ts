@@ -46,6 +46,7 @@ export interface GoogleOIDCOptions {
   oidcClientId?: string
 }
 
+// #if oauth-google
 export function googleProvider(
   clientId: string,
   clientSecret: string,
@@ -69,7 +70,9 @@ export function googleProvider(
     },
   }
 }
+// #endif
 
+// #if oauth-github
 export function githubProvider(clientId: string, clientSecret: string): OAuthProviderConfig {
   return {
     providerId: 'github',
@@ -89,7 +92,9 @@ export function githubProvider(clientId: string, clientSecret: string): OAuthPro
     },
   }
 }
+// #endif
 
+// #if oauth-discord
 export function discordProvider(clientId: string, clientSecret: string): OAuthProviderConfig {
   return {
     providerId: 'discord',
@@ -108,6 +113,7 @@ export function discordProvider(clientId: string, clientSecret: string): OAuthPr
     },
   }
 }
+// #endif
 
 // ── Auth config ───────────────────────────────────────────────
 

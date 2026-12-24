@@ -35,10 +35,12 @@ function clearSessionCookie(res: Response, c: RC): void {
   res.clearCookie(c.cookieName, { path: '/' })
 }
 
+// #if totp
 // After a correct first factor: the user still has to enter their 2FA code.
 function setPendingMfaCookie(res: Response, userId: string, c: RC): void {
   res.cookie('auth_pending_mfa', signPendingMfa(userId, c.secret), { httpOnly: true, secure: c.secureCookies, sameSite: 'lax', maxAge: 300000, path: '/' })
 }
+// #endif
 
 function getToken(req: Request, c: RC): string | null {
   return (req.cookies as Record<string, string> | undefined)?.[c.cookieName] ?? null
@@ -114,6 +116,7 @@ export function createExpressAuthRouter(config: AuthConfig): Router {
     res.status(200).json({ token })
   })
 
+  // #if email-password
   router.post('/signup', async (req: Request, res: Response) => {
     const { email, password } = req.body as { email: string; password: string }
     if (!isText(email, password)) { res.status(400).json({ error: 'email and password required' }); return }
@@ -130,14 +133,17 @@ export function createExpressAuthRouter(config: AuthConfig): Router {
     const ip = req.ip ?? 'unknown'
     const r = await loginWithPassword(rc.db, ip, email, password)
     if (!r.ok) { res.status(r.error === 'rate-limited' ? 429 : 401).json({ error: r.error }); return }
+    // #if totp
     if (r.data.needsTotp) {
       setPendingMfaCookie(res, r.data.user.id, rc)
       res.status(200).json({ requiresTotp: true })
       return
     }
+    // #endif
     setSessionCookie(res, r.data.token, r.data.session.expiresAt, rc)
     res.status(200).json({ user: sanitizeUser(r.data.user) })
   })
+  // #endif
 
   router.post('/logout', async (req: Request, res: Response) => {
     const token = getToken(req, rc)
@@ -176,6 +182,7 @@ export function createExpressAuthRouter(config: AuthConfig): Router {
     res.status(200).json({ ok: true })
   })
 
+  // #if magic-link
   router.post('/magic-link', async (req: Request, res: Response) => {
     const { email } = req.body as { email: string }
     if (!isText(email)) { res.status(400).json({ error: 'email required' }); return }
@@ -192,15 +199,19 @@ export function createExpressAuthRouter(config: AuthConfig): Router {
     if (!token) { res.status(400).json({ error: 'token required' }); return }
     const r = await verifyMagicLink(rc.db, token)
     if (!r.ok) { res.status(400).json({ error: r.error }); return }
+    // #if totp
     if (r.data.needsTotp) {
       setPendingMfaCookie(res, r.data.user.id, rc)
       res.redirect(`${rc.appUrl}/login/verify`)
       return
     }
+    // #endif
     setSessionCookie(res, r.data.token, r.data.session.expiresAt, rc)
     res.status(200).json({ user: sanitizeUser(r.data.user) })
   })
+  // #endif
 
+  // #if oauth-*
   router.get('/oauth/:provider', (req: Request, res: Response) => {
     const provider = (req.params as Record<string, string>)['provider']!
     const r = createOAuthRedirect(rc, provider)
@@ -221,15 +232,19 @@ export function createExpressAuthRouter(config: AuthConfig): Router {
     res.clearCookie('oauth_code_verifier', { path: '/' })
     const r = await handleOAuthCallback(rc.db, rc, provider, q['code']!, c['oauth_code_verifier']!)
     if (!r.ok) { res.status(400).json({ error: r.error }); return }
+    // #if totp
     if (r.data.needsTotp) {
       setPendingMfaCookie(res, r.data.user.id, rc)
       res.redirect(`${rc.appUrl}/login/verify`)
       return
     }
+    // #endif
     setSessionCookie(res, r.data.token, r.data.session.expiresAt, rc)
     res.redirect('/')
   })
+  // #endif
 
+  // #if totp
   router.post('/totp/verify', async (req: Request, res: Response) => {
     const userId = readPendingMfa(getCookies(req)['auth_pending_mfa'], rc.secret)
     const { code } = req.body as { code: string }
@@ -301,7 +316,9 @@ export function createExpressAuthRouter(config: AuthConfig): Router {
     if (!r.ok) { res.status(400).json({ error: r.error }); return }
     res.redirect(`${rc.appUrl}/two-factor`)
   })
+  // #endif
 
+  // #if email-password
   router.post('/password-reset/request', async (req: Request, res: Response) => {
     const { email } = req.body as { email: string }
     if (!isText(email)) { res.status(400).json({ error: 'email required' }); return }
@@ -321,7 +338,9 @@ export function createExpressAuthRouter(config: AuthConfig): Router {
     clearSessionCookie(res, rc)
     res.status(200).json({ ok: true })
   })
+  // #endif
 
+  // #if jwt
   router.post('/refresh', async (req: Request, res: Response) => {
     const refreshToken = (req.cookies as Record<string, string>)['refresh_token']
     if (!refreshToken) { res.status(401).json({ error: 'token-invalid' }); return }
@@ -336,6 +355,7 @@ export function createExpressAuthRouter(config: AuthConfig): Router {
     if (refreshToken) await revokeRefreshToken(rc.db, refreshToken)
     res.status(200).json({ ok: true })
   })
+  // #endif
 
   return router
 }

@@ -58,12 +58,14 @@ function setSessionCookie(
   })
 }
 
+// #if totp
 // After a correct first factor: the user still has to enter their 2FA code.
 function setPendingMfaCookie(c: Context, userId: string, config: ReturnType<typeof resolveConfig>): void {
   setCookie(c, 'auth_pending_mfa', signPendingMfa(userId, config.secret), {
     httpOnly: true, secure: config.secureCookies, sameSite: 'Lax', maxAge: 300, path: '/',
   })
 }
+// #endif
 
 // ── Session middleware ────────────────────────────────────────
 
@@ -135,6 +137,7 @@ export function createHonoAuthRoutes(config: AuthConfig) {
     return c.json({ token })
   })
 
+  // #if email-password
   // POST /signup
   app.post('/signup', async (c) => {
     const { email, password } = await c.req.json<{ email: string; password: string }>()
@@ -155,14 +158,17 @@ export function createHonoAuthRoutes(config: AuthConfig) {
     const result = await loginWithPassword(resolved.db, ip, email, password)
     if (!result.ok) return c.json({ error: result.error }, result.error === 'rate-limited' ? 429 : 401)
 
+    // #if totp
     if (result.data.needsTotp) {
       setPendingMfaCookie(c, result.data.user.id, resolved)
       return c.json({ requiresTotp: true })
     }
+    // #endif
 
     setSessionCookie(c, result.data.token, result.data.session.expiresAt, resolved)
     return c.json({ user: sanitizeUser(result.data.user) })
   })
+  // #endif
 
   // POST /logout
   app.post('/logout', async (c) => {
@@ -210,6 +216,7 @@ export function createHonoAuthRoutes(config: AuthConfig) {
     return c.json({ ok: true })
   })
 
+  // #if magic-link
   // POST /magic-link
   app.post('/magic-link', async (c) => {
     const { email } = await c.req.json<{ email: string }>()
@@ -228,14 +235,18 @@ export function createHonoAuthRoutes(config: AuthConfig) {
     if (!token) return c.json({ error: 'token required' }, 400)
     const result = await verifyMagicLink(resolved.db, token)
     if (!result.ok) return c.json({ error: result.error }, 400)
+    // #if totp
     if (result.data.needsTotp) {
       setPendingMfaCookie(c, result.data.user.id, resolved)
       return c.redirect(`${resolved.appUrl}/login/verify`)
     }
+    // #endif
     setSessionCookie(c, result.data.token, result.data.session.expiresAt, resolved)
     return c.redirect('/')
   })
+  // #endif
 
+  // #if oauth-*
   // GET /oauth/:provider
   app.get('/oauth/:provider', (c) => {
     const provider = c.req.param('provider')
@@ -268,15 +279,19 @@ export function createHonoAuthRoutes(config: AuthConfig) {
 
     const result = await handleOAuthCallback(resolved.db, resolved, provider, code, codeVerifier)
     if (!result.ok) return c.json({ error: result.error }, 400)
+    // #if totp
     if (result.data.needsTotp) {
       setPendingMfaCookie(c, result.data.user.id, resolved)
       return c.redirect(`${resolved.appUrl}/login/verify`)
     }
+    // #endif
 
     setSessionCookie(c, result.data.token, result.data.session.expiresAt, resolved)
     return c.redirect('/')
   })
+  // #endif
 
+  // #if totp
   // POST /totp/verify
   app.post('/totp/verify', async (c) => {
     const userId = readPendingMfa(getCookie(c, 'auth_pending_mfa'), resolved.secret)
@@ -354,7 +369,9 @@ export function createHonoAuthRoutes(config: AuthConfig) {
     if (!result.ok) return c.json({ error: result.error }, 400)
     return c.redirect(`${resolved.appUrl}/two-factor`)
   })
+  // #endif
 
+  // #if email-password
   // POST /password-reset/request
   app.post('/password-reset/request', async (c) => {
     const { email } = await c.req.json<{ email: string }>()
@@ -376,7 +393,9 @@ export function createHonoAuthRoutes(config: AuthConfig) {
     deleteCookie(c, resolved.cookieName, { path: '/' })
     return c.json({ ok: true })
   })
+  // #endif
 
+  // #if jwt
   // POST /refresh — rotate JWT access token using refresh token cookie
   app.post('/refresh', async (c) => {
     const refreshToken = getCookie(c, 'refresh_token')
@@ -396,6 +415,7 @@ export function createHonoAuthRoutes(config: AuthConfig) {
     if (refreshToken) await revokeRefreshToken(resolved.db, refreshToken)
     return c.json({ ok: true })
   })
+  // #endif
 
   return app
 }

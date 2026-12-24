@@ -102,6 +102,7 @@ export async function loadPlanConfig(
   packagesUrl = DEFAULT_PACKAGES_URL,
 ): Promise<PlanConfig> {
   const fnName = `create${capitalize(moduleName)}PlanConfig`
+  ctx = { ...ctx, supports: ['feature-blocks'] }
 
   // 1a. the same local packages folder the templates come from
   const packagesRoot = findMonorepoPackagesRoot()

@@ -136,6 +136,7 @@ export async function revokeAllSessions(): Promise<AuthResult<{ ok: true }>> {
   return post('/sessions/revoke-all', {})
 }
 
+// #if email-password
 // ── Email + Password ──────────────────────────────────────────
 
 export async function login(
@@ -151,17 +152,21 @@ export async function signup(
 ): Promise<AuthResult<{ user: AuthUser }>> {
   return post('/signup', { email, password })
 }
+// #endif
 
 export async function logout(): Promise<void> {
   await post('/logout', {})
 }
 
+// #if magic-link
 // ── Magic link ────────────────────────────────────────────────
 
 export async function requestMagicLink(email: string): Promise<AuthResult<{ ok: true }>> {
   return post('/magic-link', { email })
 }
+// #endif
 
+// #if email-password
 // ── Password reset ────────────────────────────────────────────
 
 export async function requestPasswordReset(email: string): Promise<AuthResult<{ ok: true }>> {
@@ -174,7 +179,9 @@ export async function confirmPasswordReset(
 ): Promise<AuthResult<{ ok: true }>> {
   return post('/password-reset/confirm', { token, password })
 }
+// #endif
 
+// #if totp
 // ── TOTP ──────────────────────────────────────────────────────
 
 export async function verifyTotp(code: string): Promise<AuthResult<{ user: AuthUser }>> {
@@ -204,14 +211,18 @@ export async function disableTotp(code: string): Promise<AuthResult<{ ok: true }
 export async function requestEmailVerification(): Promise<AuthResult<{ ok: true }>> {
   return post('/verify-email/request', {})
 }
+// #endif
 
 // ── OAuth ─────────────────────────────────────────────────────
 // Redirects the browser — no fetch needed.
 
+// #if oauth-*
 export function redirectToOAuth(provider: 'google' | 'github' | 'discord' | string): void {
   window.location.href = `${BASE_PATH}/oauth/${provider}`
 }
+// #endif
 
+// #if jwt
 // ── JWT refresh ────────────────────────────────────────────────
 
 /**
@@ -228,6 +239,7 @@ export async function refreshAccessToken(): Promise<AuthResult<{ ok: true }>> {
 export async function revokeRefreshToken(): Promise<AuthResult<{ ok: true }>> {
   return post('/refresh/revoke', {})
 }
+// #endif
 
 // ── Server Components (Next.js App Router) ─────────────────────
 

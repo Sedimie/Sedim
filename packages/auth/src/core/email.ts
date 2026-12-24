@@ -12,7 +12,7 @@
 
 export type {
   EmailOptions,
-  EmailTransport,
+  EmailTransportType,
   EmailTransportConfig,
   PostmarkConfig,
   ResendConfig,

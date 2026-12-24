@@ -9,6 +9,7 @@ import { buildPlan } from '../thinker/index'
 import { loadModuleManifest } from '../thinker/load-module-manifest'
 import { loadPlanConfig } from '../thinker/load-plan-config'
 import { applyInjection } from '../writer/inject-code'
+import { installedFeatures } from '../writer/stamped'
 
 export async function runDiff(moduleName: string): Promise<void> {
   ui.showIntro(`diff ${moduleName}`)
@@ -39,10 +40,11 @@ export async function runDiff(moduleName: string): Promise<void> {
     process.exit(1)
   }
 
+  const features = await installedFeatures(projectRoot, moduleName)
   let plan: InstallPlan
   try {
-    const planConfig = await loadPlanConfig(moduleName, manifest, ctx, [])
-    plan = await buildPlan(ctx, planConfig, [])
+    const planConfig = await loadPlanConfig(moduleName, manifest, ctx, features)
+    plan = await buildPlan(ctx, planConfig, features)
   } catch (err) {
     ui.showError(err)
     process.exit(1)
@@ -74,7 +76,10 @@ export async function runDiff(moduleName: string): Promise<void> {
 
   for (const file of plan.filesToCreate) {
     if (file.content) {
-      diffTargets.push({ path: file.path, before: '', after: file.content })
+      const filePath = path.join(projectRoot, file.path)
+      const before = (await exists(filePath)) ? await readText(filePath) : ''
+      if (before !== file.content)
+        diffTargets.push({ path: file.path, before, after: file.content })
     } else {
       ui.logInfo(`+ ${file.path} (new file — content generated at write time)`)
     }

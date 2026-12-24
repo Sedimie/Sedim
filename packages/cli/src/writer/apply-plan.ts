@@ -3,6 +3,7 @@ import { WriteError } from '../shared/errors'
 import { installDependencies } from '../shared/package-manager'
 import { injectCode } from './inject-code'
 import { injectImport } from './inject-imports'
+import { recordFeatures } from './stamped'
 import { updateEnv } from './update-env'
 import { writeFile } from './write-file'
 
@@ -13,7 +14,9 @@ import { writeFile } from './write-file'
 //   3. inject imports — before injecting code that uses those imports
 //   4. inject code — routes, middleware, provider wraps
 //   5. env vars last — additive only, never destructive
-export async function applyPlan(projectRoot: string, plan: InstallPlan): Promise<void> {
+// returns the files it kept because the user changed them
+export async function applyPlan(projectRoot: string, plan: InstallPlan): Promise<string[]> {
+  const edited: string[] = []
   // ── 1. install dependencies ──────────────────────────────
   if (plan.dependenciesToInstall.length > 0) {
     try {
@@ -39,8 +42,9 @@ export async function applyPlan(projectRoot: string, plan: InstallPlan): Promise
     const conflictAction = plan.conflictActions.find(c => c.file === file.path)
     const strategy = conflictAction?.resolution === 'skip' ? 'skip' : 'overwrite'
 
-    await writeFile(projectRoot, file, strategy)
+    if ((await writeFile(projectRoot, file, strategy)) === 'kept-edited') edited.push(file.path)
   }
+  await recordFeatures(projectRoot, plan.moduleName, plan.selectedFeatures)
 
   // ── 3. inject imports ────────────────────────────────────
   // import injections are separated from other injections
@@ -59,4 +63,5 @@ export async function applyPlan(projectRoot: string, plan: InstallPlan): Promise
 
   // ── 5. update env ────────────────────────────────────────
   await updateEnv(projectRoot, plan.envVarsToAdd)
+  return edited
 }

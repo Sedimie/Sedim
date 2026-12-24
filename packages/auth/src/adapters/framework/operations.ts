@@ -45,6 +45,7 @@ export function isText(...values: unknown[]): boolean {
 // one address must be one account, however it is typed
 const normalizeEmail = (email: string) => email.trim().toLowerCase()
 
+// #if email-password
 // verified when there is no account, so that the reply takes as long as a wrong password
 let decoyHash: Promise<string> | undefined
 
@@ -129,6 +130,7 @@ export async function loginWithPassword(
 
   return { ok: true, data: await signIn(db, user) }
 }
+// #endif
 
 export interface SignIn {
   user: User
@@ -140,9 +142,11 @@ export interface SignIn {
 
 /** Last step of every first factor (password, magic link, OAuth), so none of them can skip 2FA. */
 async function signIn(db: DatabaseAdapter, user: User): Promise<SignIn> {
+  // #if totp
   if (await db.findTotpCredential(user.id)) {
     return { user, token: '', session: {} as Session, needsTotp: true }
   }
+  // #endif
   return { ...(await startSession(db, user)), needsTotp: false }
 }
 
@@ -188,6 +192,7 @@ export async function validateRequest(
   return { user, session: result.session }
 }
 
+// #if magic-link | oauth-*
 /**
  * Call when a sign-in proves the user owns the email address. If the account never proved
  * that before, someone else may have created it, so its password, 2FA and sessions are removed.
@@ -200,7 +205,9 @@ async function confirmEmail(db: DatabaseAdapter, user: User): Promise<User> {
   await db.deleteAllBackupCodes(user.id)
   return db.updateUser(user.id, { emailVerified: true, passwordHash: null })
 }
+// #endif
 
+// #if totp
 /**
  * Confirms the address of a signed-in user without replacing their password.
  * The link only works in that user's own session: otherwise the owner of the address could
@@ -232,7 +239,9 @@ export async function verifyEmail(
   if (otp.expiresAt < new Date()) return { ok: false, error: 'token-expired' }
   return { ok: true, data: { user: await db.updateUser(userId, { emailVerified: true }) } }
 }
+// #endif
 
+// #if magic-link
 // ── Magic link ────────────────────────────────────────────────
 
 export async function createMagicLink(
@@ -288,7 +297,9 @@ export async function verifyMagicLink(
 
   return { ok: true, data: await signIn(db, user) }
 }
+// #endif
 
+// #if oauth-*
 // ── OAuth ─────────────────────────────────────────────────────
 
 export function createOAuthRedirect(
@@ -390,7 +401,9 @@ export async function handleOAuthCallback(
 
   return { ok: true, data: await signIn(db, user) }
 }
+// #endif
 
+// #if totp
 // ── TOTP ──────────────────────────────────────────────────────
 
 const TOTP_SETUP_TTL_MS = 1000 * 60 * 10
@@ -526,6 +539,7 @@ export async function verifyBackupCode(
 
   return { ok: true, data: await startSession(db, user) }
 }
+// #endif
 
 // ── Session revocation ─────────────────────────────────────────
 
@@ -570,6 +584,7 @@ export async function listUserSessions(
   }))
 }
 
+// #if email-password
 // ── Password reset ────────────────────────────────────────────
 
 export async function createPasswordResetToken(
@@ -624,7 +639,9 @@ export async function confirmPasswordReset(
 
   return { ok: true, data: { user } }
 }
+// #endif
 
+// #if jwt
 // ── JWT refresh ─────────────────────────────────────────────────
 
 export async function refreshAccessToken(
@@ -657,7 +674,9 @@ export async function revokeRefreshToken(
 ): Promise<void> {
   await db.deleteRefreshToken(hashRefreshToken(rawRefreshToken))
 }
+// #endif
 
+// #if rbac
 // ── RBAC middleware factory ─────────────────────────────────────
 
 /**
@@ -681,7 +700,9 @@ export function requirePermission(
   }
   return { allowed: true }
 }
+// #endif
 
+// #if abac
 // ── ABAC middleware factory ───────────────────────────────────────
 
 /**
@@ -702,3 +723,4 @@ export function requireAbac(
   if (!user) return { allowed: false, reason: 'no-user' }
   return evaluateAbac(policies, { ...subjectAttrs, role: (user as any)['role'] ?? 'user' }, resourceAttrs, action, context)
 }
+// #endif

@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url'
 import type { DetectedContext } from '../planning/types'
 import { DEFAULT_PACKAGES_URL } from '../shared/constants'
 import { RegistryError } from '../shared/errors.js'
+import { stripFeatureBlocks } from './feature-blocks'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
@@ -139,7 +140,7 @@ export async function resolveTemplate(
   }
 
   // Apply substitutions and strip .js extensions
-  content = applySubstitutions(content, ctx, selectedFeatures)
+  content = stripFeatureBlocks(applySubstitutions(content, ctx, selectedFeatures), selectedFeatures)
   if (!relPath.endsWith('.css') && !relPath.endsWith('.prisma')) {
     content = stripRelativeJsExtensions(content)
   }

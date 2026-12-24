@@ -15,6 +15,17 @@ const run = promisify(execFile)
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..')
 const features = ['email-password', 'magic-link', 'oauth-google', 'oauth-github', 'totp', 'headless', 'rbac', 'session-cookie']
 
+// Each of these must compile without the code and files of the other features.
+const combinations = [
+  ['email-password'],
+  ['magic-link'],
+  ['oauth-google'],
+  ['email-password', 'totp', 'themed', 'modern'],
+  ['magic-link', 'oauth-github', 'jwt', 'tailwind'],
+  ['oauth-discord', 'totp', 'rbac'],
+  ['email-password', 'abac', 'jwt'],
+]
+
 // NixOS has no prebuilt Prisma engines, so the prisma check only runs elsewhere, such as in CI.
 const prismaProject: Record<string, string> = {
   'package.json': JSON.stringify({
@@ -75,6 +86,24 @@ async function setUpPrisma(dir: string): Promise<void> {
   await run('npx', ['prisma', 'db', 'push'], { cwd: dir, env: prismaEnv })
 }
 
+async function checkCombinations(dir: string, ctx: Awaited<ReturnType<typeof detect>>): Promise<void> {
+  for (const selected of combinations) {
+    const withUi = selected.includes('themed') || selected.includes('tailwind') ? selected : [...selected, 'headless']
+    const config = createAuthPlanConfig({ ...ctx, supports: ['feature-blocks'] }, withUi as never)
+    const plan = await buildPlan(ctx, config, withUi)
+    for (const folder of ['src/sedim', 'src/app/login', 'src/app/signup', 'src/app/two-factor', 'src/app/forgot-password', 'src/app/reset-password'])
+      await rm(path.join(dir, folder), { recursive: true, force: true })
+    for (const file of plan.filesToCreate) await writeFile(dir, file)
+    await run('npx', ['tsc', '--noEmit'], { cwd: dir }).catch(err => {
+      throw new Error(`only ${selected.join(', ')}\n${err.stdout}`)
+    })
+    if (selected.length === 1 && selected[0] === 'email-password') {
+      const extra = plan.filesToCreate.map(x => x.path).filter(p => /core\/(jwt|rbac|abac|oidc|totp|pkce)/.test(p))
+      if (extra.length > 0 || plan.dependenciesToInstall.includes('jose')) throw new Error(`email-password also installs ${extra}`)
+    }
+  }
+}
+
 async function check(stack: string): Promise<string> {
   const dir = await mkdtemp(path.join(tmpdir(), `sedim-${stack}-`))
   try {
@@ -98,6 +127,7 @@ async function check(stack: string): Promise<string> {
     if (stack === 'prisma') await setUpPrisma(dir)
     await run('npx', ['tsc', '--noEmit'], { cwd: dir })
     if (stack === 'prisma') await run('npx', ['tsx', 'src/flow.ts'], { cwd: dir, env: prismaEnv })
+    if (stack !== 'prisma') await checkCombinations(dir, ctx)
     return `${stack}: ${plan.filesToCreate.length} files, compiles${stack === 'prisma' ? ', all login flows work' : ''}`
   } catch (err) {
     process.exitCode = 1

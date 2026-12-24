@@ -7,6 +7,7 @@ import * as ui from '../showbaby/index'
 import { writeAuditEntry } from '../telemetry/audit-log'
 import { logger } from '../telemetry/logger'
 import { applyPlan } from '../writer/index'
+import { editedFilesNote } from '../writer/stamped'
 
 export async function runContinue(moduleName?: string): Promise<void> {
   ui.showIntro('continue')
@@ -69,7 +70,8 @@ export async function runContinue(moduleName?: string): Promise<void> {
   if (!proceed) ui.showCancel('Continue cancelled.')
 
   try {
-    await applyPlan(projectRoot, plan)
+    const edited = await applyPlan(projectRoot, plan)
+    if (edited.length > 0) ui.logWarn(editedFilesNote(edited))
     await clearSession(projectRoot)
   } catch (err) {
     ui.showError(err)
