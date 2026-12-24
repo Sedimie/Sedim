@@ -98,8 +98,8 @@ async function check(stack: string): Promise<string> {
     return `${stack}: ${plan.filesToCreate.length} files, compiles${stack === 'prisma' ? ', all login flows work' : ''}`
   } catch (err) {
     process.exitCode = 1
-    const { stdout, stderr, message } = err as { stdout?: string; stderr?: string; message: string }
-    return `${stack}: FAILED\n${[stdout, stderr].filter(Boolean).join('\n') || message}`
+    const { stdout, stderr, message, code, signal } = err as { stdout?: string; stderr?: string; message: string; code?: unknown; signal?: unknown }
+    return `${stack}: FAILED\n${[stdout, stderr].filter(Boolean).join('\n') || `${message}(exit ${code ?? signal})`}`
   } finally {
     await rm(dir, { recursive: true, force: true })
   }

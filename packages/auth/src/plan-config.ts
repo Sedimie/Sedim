@@ -499,7 +499,8 @@ export function createAuthPlanConfig(
 
   // ── dependencies ──────────────────────────────────────────
   // jose is required by core/oidc.ts, which is always stamped (operations.ts imports it).
-  const dependencies = ['argon2', '@oslojs/crypto', '@oslojs/encoding', 'jose']
+  // argon2 0.45 crashes Node 20 (segfault on the first hash). Try newer versions on Node 20 before raising this.
+  const dependencies = ['argon2@0.44', '@oslojs/crypto', '@oslojs/encoding', 'jose']
   if (features.some(f => f.startsWith('oauth-'))) dependencies.push('@oslojs/oauth2')
   // email features use nodemailer (lazy-imported) as the default SMTP transport
   const devDependencies: string[] = []

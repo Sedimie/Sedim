@@ -4945,7 +4945,7 @@ function createAuthPlanConfig(ctx, selectedFeatures) {
       }
     });
   }
-  const dependencies = ["argon2", "@oslojs/crypto", "@oslojs/encoding", "jose"];
+  const dependencies = ["argon2@0.44", "@oslojs/crypto", "@oslojs/encoding", "jose"];
   if (features.some((f) => f.startsWith("oauth-"))) dependencies.push("@oslojs/oauth2");
   const devDependencies = [];
   if (features.includes("magic-link") || features.includes("email-password")) {
