@@ -92,4 +92,60 @@ describe('validateSedimConfig', () => {
       /overrides must be an object/,
     )
   })
+
+  it('validates overrides', () => {
+    expect(() =>
+      validateSedimConfig({
+        ...validConfig,
+        overrides: 'not-an-object',
+      }),
+    ).toThrow(DetectionError)
+
+    expect(() =>
+      validateSedimConfig({
+        ...validConfig,
+        overrides: { framework: 'django' },
+      }),
+    ).toThrow(DetectionError)
+
+    expect(() =>
+      validateSedimConfig({
+        ...validConfig,
+        overrides: { orm: 'typeorm' },
+      }),
+    ).toThrow(DetectionError)
+
+    expect(() =>
+      validateSedimConfig({
+        ...validConfig,
+        overrides: { db: 'cassandra' },
+      }),
+    ).toThrow(DetectionError)
+
+    expect(() =>
+      validateSedimConfig({
+        ...validConfig,
+        overrides: { structure: 'invalid' },
+      }),
+    ).toThrow(DetectionError)
+
+    expect(() =>
+      validateSedimConfig({
+        ...validConfig,
+        overrides: { codeArchitecture: 'invalid' },
+      }),
+    ).toThrow(DetectionError)
+
+    expect(() =>
+      validateSedimConfig({
+        ...validConfig,
+        overrides: {
+          framework: 'hono',
+          orm: 'prisma',
+          db: 'mysql',
+          structure: { srcDir: 'custom' },
+        },
+      }),
+    ).not.toThrow()
+  })
 })
