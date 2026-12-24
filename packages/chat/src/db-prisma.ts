@@ -78,6 +78,9 @@ export function createChatDb(client: object): ChatDb {
       return (updated as Conversation).lastSeq
     },
     insertMessage: message => insert(chatMessage, message),
+    async findMessages(ids) {
+      return (await chatMessage.findMany({ where: { id: { in: ids } } })) as Message[]
+    },
     async findMessage(id) {
       return (await chatMessage.findUnique({ where: { id } })) as Message | null
     },
@@ -100,7 +103,7 @@ export function createChatDb(client: object): ChatDb {
       })) as Message[]
     },
     async updateMessage(id, { body, editedAt, deletedAt }) {
-      await chatMessage.updateMany({ where: { id }, data: { body, editedAt, deletedAt } })
+      await chatMessage.updateMany({ where: { id, deletedAt: null }, data: { body, editedAt, deletedAt } })
     },
 
     async block(blockerId, blockedId) {

@@ -14,6 +14,8 @@ export interface ChatMessage {
   senderId: string
   clientId: string
   body: string
+  /** The message it answers. No sender and text if you may not see that one. */
+  replyTo: { id: string; senderId: string | null; body: string } | null
   createdAt: string
   editedAt: string | null
   deletedAt: string | null
@@ -30,6 +32,8 @@ export interface ChatConversation {
   id: string
   title: string | null
   isDirect: boolean
+  /** Only the owner writes. */
+  announcement: boolean
   lastSeq: number
   updatedAt: string
   unread: number
@@ -74,13 +78,13 @@ export const chatApi = {
     call<{ me: string; conversations: ChatConversation[] }>('GET', `/conversations${before ? `?before=${encodeURIComponent(before)}` : ''}`),
   conversation: (id: string) => call<{ conversation: ChatConversation }>('GET', at(id)).then(r => r.conversation),
   /** One email without a title opens a one-to-one conversation. */
-  start: (emails: string[], title?: string) =>
-    call<{ conversation: ChatConversation }>('POST', '/conversations', { emails, title }).then(r => r.conversation),
+  start: (emails: string[], title?: string, announcement?: boolean) =>
+    call<{ conversation: ChatConversation }>('POST', '/conversations', { emails, title, announcement }).then(r => r.conversation),
   messages: (id: string, before?: number) =>
     call<{ messages: ChatMessage[] }>('GET', `${at(id)}/messages${before === undefined ? '' : `?before=${before}`}`).then(r => r.messages),
   /** Safe to repeat with the same clientId. */
-  send: (id: string, body: string, clientId: string) =>
-    call<{ message: ChatMessage }>('POST', `${at(id)}/messages`, { body, clientId }).then(r => r.message),
+  send: (id: string, body: string, clientId: string, replyTo?: string) =>
+    call<{ message: ChatMessage }>('POST', `${at(id)}/messages`, { body, clientId, replyTo }).then(r => r.message),
   edit: (messageId: string, body: string) =>
     call<{ message: ChatMessage }>('PATCH', `/messages/${encodeURIComponent(messageId)}`, { body }).then(r => r.message),
   remove: (messageId: string) =>

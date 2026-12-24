@@ -6,6 +6,7 @@ import { drizzle as pglite } from 'drizzle-orm/pglite'
 import { vi } from 'vitest'
 import { type Bus, MemoryBus } from '../bus'
 import { createChatHandler } from '../handler'
+import type { ChatRules } from '../service'
 import * as pgSchema from '../schema-pg'
 import * as sqliteSchema from '../schema'
 import type { ChatDb } from '../types'
@@ -33,14 +34,15 @@ export async function makeDb(dialect: Dialect): Promise<ChatDb> {
 
 export const PEOPLE = ['ann', 'ben', 'cat', 'dan']
 
-export function makeApp(db: ChatDb, options: { bus?: Bus; heartbeatMs?: number } = {}) {
+export function makeApp(db: ChatDb, options: { bus?: Bus; heartbeatMs?: number; rules?: ChatRules } = {}) {
   const signedOut = new Set<string>()
   const counts = new Map<string, number>()
-  const person = (id: string) => (PEOPLE.includes(id) ? { id, name: id } : null)
+  const person = (id: string) => (PEOPLE.includes(id) ? { id, name: id, email: `${id}@x.io` } : null)
   const handler = createChatHandler({
     db,
     bus: options.bus ?? new MemoryBus(),
     basePath: '/chat',
+    ...(options.rules && { rules: options.rules }),
     heartbeatMs: options.heartbeatMs ?? 25_000,
     findUserById: async id => person(id),
     findUserByEmail: async email => person(email.split('@')[0]!),

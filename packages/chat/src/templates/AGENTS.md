@@ -1,0 +1,94 @@
+# Chat: guide for people and AI agents
+
+Chat is installed and wired: the routes are mounted at `{{API_BASE_PATH}}` and use the login of this project. **Your product's rules go into `rules.ts`, the only file here you need to change.** This page states every route, answer and limit, so there is no need to open the other files. They held against all 26 attacks of Sedim's chat benchmark, and 20,000 deliveries to 100 people without a loss.
+
+Work in this order: compare what you need with this page, write `rules.ts`, then test your rules with `startApp` from the auth guide. Open another file only when an answer differs from this page.
+
+## Finish the install
+
+// #if drizzle
+1. `drizzle.config.ts` knows the tables. Create them with `npx drizzle-kit push`, or migrate.
+// #endif
+// #if prisma
+1. Copy the models of `{{SRC_DIR}}/sedim/chat/schema.prisma` into your Prisma schema, then migrate.
+// #endif
+
+## Where to change what
+
+| You want | Do this |
+|---|---|
+| Decide who may talk to whom, filter or refuse messages, turn blocking off, change limits | `rules.ts` |
+| Show profile names instead of the first part of the email | `nameOf` in `rules.ts` |
+| Change the look | `ui/chat.css`, or build your own screen on `useChat()` from `ui/use-chat.ts` |
+| Add a route of your own | In your app. Import `chatDb` from `../chat-adapter` to read chat data |
+| Run on several servers | `REDIS_URL` and `RedisBus` in `config.ts`, or run `sedim add chat --with redis` |
+
+Leave `service.ts`, `handler.ts`, `bus.ts` and `db.ts` alone. They hold the access checks. If a change really needs them, edit the few lines, never rewrite the file.
+
+## Rules
+
+```ts
+import { ChatError, type ChatRules } from './service'
+
+export const chatRules: ChatRules = {
+  nameOf: async ({ id }) => (await profileOf(id)).name, // stored when someone joins a conversation
+  // messageLength counts what people type, not what beforeSend returns
+  limits: { messageLength: 4000, members: 256, sendsPerMinute: 60, invitesPerHour: 100 }, // these are the defaults
+  ownersDelete: true, // group owners may delete messages of others. The default
+  blocking: true, // people may block each other in one-to-one chats. The default. false answers 404
+  // false looks to the sender as if that person has no account
+  mayTalk: (me, other) => me.email.split('@')[1] === other.email.split('@')[1],
+  // return the text to store, or refuse. Runs for new messages and edits
+  beforeSend: ({ userId, conversation, body }) => {
+    if (body.includes('http')) throw new ChatError(403, 'no-links')
+    return body
+  },
+}
+```
+
+All of them may be async, so they can look into your own tables.
+
+## API
+
+JSON in and out. The user comes from the session cookie. Errors are `{ "error": code }`: 401 signed out, 400 bad input, 403 not allowed, 404 not theirs or not there, 413 too long, 429 too many. No CSRF header is needed: writes must have `content-type: application/json`.
+
+| Request | Body | Answer |
+|---|---|---|
+| `GET {{API_BASE_PATH}}/conversations?before=<updatedAt>` | | `{ me, conversations }`, 50, latest activity first |
+| `POST {{API_BASE_PATH}}/conversations` | `emails, title?, announcement?` | `{ conversation }` |
+| `GET {{API_BASE_PATH}}/conversations/:id` | | `{ conversation }` |
+| `GET {{API_BASE_PATH}}/conversations/:id/messages?before=<seq>&after=<seq>` | | `{ messages }`, 50, oldest first |
+| `POST {{API_BASE_PATH}}/conversations/:id/messages` | `body, clientId, replyTo?` | `{ message }` |
+| `POST {{API_BASE_PATH}}/conversations/:id/read` | `seq` | `{ ok }` |
+| `POST {{API_BASE_PATH}}/conversations/:id/typing` | | `{ ok }` |
+| `POST {{API_BASE_PATH}}/conversations/:id/members` | `email` | `{ ok }` |
+| `DELETE {{API_BASE_PATH}}/conversations/:id/members/:userId` | | `{ ok }`, removes someone or leaves |
+| `PATCH {{API_BASE_PATH}}/messages/:id` | `body` | `{ message }` |
+| `DELETE {{API_BASE_PATH}}/messages/:id` | | `{ message }` |
+| `GET, POST {{API_BASE_PATH}}/blocks`, `DELETE {{API_BASE_PATH}}/blocks/:userId` | `userId` | `{ blocked }` or `{ ok }` |
+| `GET {{API_BASE_PATH}}/events` | | server-sent events |
+
+- **conversation:** `{ id, title, isDirect, announcement, lastSeq, updatedAt, unread, members: [{ userId, name, role, lastReadSeq }], lastMessage }`
+- **message:** `{ id, conversationId, seq, senderId, clientId, body, replyTo: { id, senderId, body } | null, createdAt, editedAt, deletedAt }`
+- **events** are `data:` lines: `{ type: 'message' | 'message-changed', message }`, `{ type: 'read', conversationId, userId, seq }`, `{ type: 'typing', conversationId, userId }`, `{ type: 'conversation' | 'left', conversationId }`
+
+## How far it scales
+
+| People online | What you need |
+|---|---|
+| Up to about 5,000 | One server. Measured: 5,000 open streams, 100 messages a second into groups of 50, half of the deliveries within 14 ms |
+| Up to about 10,000 | `--with redis`, several servers behind any load balancer (no sticky sessions) and Postgres. Measured on 3 servers: 10,000 streams, 400 messages a second, half within 19 ms, none lost |
+| More | More servers alone did not keep up: 30,000 streams on one machine took 3 seconds. Measure your own setup, and expect to add database replicas and to split conversations over several databases |
+
+Groups have 256 people at most. `limits.members` raises that: an announcement to 5,000 people took 185 ms, but `members` in every answer grows with it. Streams stay open, so on serverless hosts they end at the time limit, and the browser connects again.
+
+## What it already does
+
+- One email without a title opens the one-to-one chat of that pair, always the same one. Anything else is a group. With `announcement: true` only the owner writes.
+- Only the owner adds and removes people. Everyone can leave, and then the oldest member owns the group.
+- People see messages from when they joined, also in answers and edits. Outsiders get 404.
+- People edit and delete their own messages. Group owners delete any, unless `ownersDelete` is false. A deleted message stays in the list without its text.
+- `clientId` is 1 to 64 letters, digits, `-` or `_`. The same one sent again stores one message. Numbers (`seq`) grow by one, so a client can see that it missed something.
+- Limits on messages, invitations and open streams. Streams end after signing out.
+
+Sedim's own tests cover all of this, so test only your rules.

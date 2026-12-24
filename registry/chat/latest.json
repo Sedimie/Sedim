@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "layers": {
     "protocol": ["http", "server-sent-events"],
-    "logic": ["direct-messages", "groups", "read-marks", "typing", "blocking"],
+    "logic": ["direct-messages", "groups", "read-marks", "typing", "blocking", "replies", "announcements", "rules"],
     "persistence": {
       "tables": ["chat_conversations", "chat_members", "chat_messages", "chat_blocks"],
       "requires": ["users", "sessions"]
@@ -15,6 +15,7 @@
   },
   "features": {
     "delivery": ["single-server", "redis"],
+    "people": ["everyone", "separate-companies"],
     "ui": ["styled", "headless"]
   },
   "featureMeta": {
@@ -24,6 +25,14 @@
       "options": {
         "single-server": { "label": "One", "hint": "nothing else to run" },
         "redis": { "label": "Several, or serverless", "hint": "messages travel between them through Redis" }
+      }
+    },
+    "people": {
+      "prompt": "Who may talk to whom?",
+      "type": "select",
+      "options": {
+        "everyone": { "label": "Everyone", "hint": "one community" },
+        "separate-companies": { "label": "People of the same company", "hint": "multi-tenant: customers never see each other" }
       }
     },
     "ui": {

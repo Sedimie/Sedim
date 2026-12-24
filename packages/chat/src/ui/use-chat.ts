@@ -16,6 +16,7 @@ export interface OutgoingMessage {
   clientId: string
   conversationId: string
   body: string
+  replyTo?: string | undefined
   /** Why it was not sent. Undefined while sending. */
   error?: string
 }
@@ -171,10 +172,10 @@ export function useChat() {
   )
 
   const deliver = useCallback(
-    async ({ clientId, conversationId, body }: OutgoingMessage) => {
-      setOutgoing(list => [...list.filter(o => o.clientId !== clientId), { clientId, conversationId, body }])
+    async ({ clientId, conversationId, body, replyTo }: OutgoingMessage) => {
+      setOutgoing(list => [...list.filter(o => o.clientId !== clientId), { clientId, conversationId, body, replyTo }])
       try {
-        add(conversationId, [await chatApi.send(conversationId, body, clientId)])
+        add(conversationId, [await chatApi.send(conversationId, body, clientId, replyTo)])
       } catch (err) {
         const error = err instanceof ChatRequestError ? err.code : 'server-error'
         setOutgoing(list => list.map(o => (o.clientId === clientId ? { ...o, error } : o)))
@@ -212,14 +213,15 @@ export function useChat() {
       return older.length === PAGE_SIZE
     },
 
-    async start(emails: string[], title?: string) {
-      const conversation = await chatApi.start(emails, title)
+    async start(emails: string[], title?: string, announcement?: boolean) {
+      const conversation = await chatApi.start(emails, title, announcement)
       put(conversation)
       await open(conversation.id)
     },
 
-    send(body: string) {
-      if (activeId && body.trim()) void deliver({ clientId: newClientId(), conversationId: activeId, body: body.trim() })
+    /** `replyTo` is the id of the message it answers. */
+    send(body: string, replyTo?: string) {
+      if (activeId && body.trim()) void deliver({ clientId: newClientId(), conversationId: activeId, body: body.trim(), replyTo })
     },
     /** Sends a failed message again. It cannot arrive twice. */
     resend: deliver,

@@ -36,6 +36,8 @@ export function createChatPlanConfig(ctx: DetectedContext, features: string[]): 
     orm === 'prisma' ? file('schema.prisma', `${dir}/schema.prisma`) : file(ctx.db.value === 'sqlite' ? 'schema' : 'schema-pg', `${dir}/schema.ts`),
     file(`templates/adapter/${orm}`, `${src}/sedim/chat-adapter.ts`, 'ask'),
     file('templates/config', `${dir}/config.ts`, 'ask'),
+    file('templates/rules', `${dir}/rules.ts`, 'ask'),
+    file('templates/AGENTS.md', `${dir}/AGENTS.md`),
   ]
   if (framework === 'express' || framework === 'fastify') templates.push(file('node', `${dir}/node.ts`))
   if (framework === 'nextjs') {

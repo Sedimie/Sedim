@@ -5,6 +5,8 @@ export interface Conversation {
   title: string | null
   /** Both user ids of a one-to-one conversation, so a pair can only have one. Null for groups. */
   directKey: string | null
+  /** Only the owner writes, everyone else reads. */
+  announcement: boolean
   /** Number of the newest message. Messages count up from 1 in each conversation. */
   lastSeq: number
   createdAt: Date
@@ -29,9 +31,17 @@ export interface Message {
   /** Chosen by the sender's browser. Sending the same one twice stores one message. */
   clientId: string
   body: string
+  /** The message it answers. */
+  replyToId: string | null
   createdAt: Date
   editedAt: Date | null
   deletedAt: Date | null
+}
+
+/** A message as one reader may see it. */
+export interface MessageView extends Omit<Message, 'replyToId'> {
+  /** The text is empty if it was deleted, or is from before the reader joined. */
+  replyTo: { id: string; senderId: string | null; body: string } | null
 }
 
 export interface MessageRange {
@@ -60,11 +70,13 @@ export interface ChatDb {
   /** Returns false if this sender already used this clientId here. */
   insertMessage(message: Message): Promise<boolean>
   findMessage(id: string): Promise<Message | null>
+  findMessages(ids: string[]): Promise<Message[]>
   findSent(conversationId: string, senderId: string, clientId: string): Promise<Message | null>
   /** Oldest first. With `after` the ones right after it, else the newest ones. */
   listMessages(conversationId: string, range: MessageRange): Promise<Message[]>
   /** The newest message of each conversation. */
   listLastMessages(conversations: Conversation[]): Promise<Message[]>
+  /** Leaves a deleted message as it is, so an edit cannot bring it back. */
   updateMessage(id: string, change: Pick<Message, 'body' | 'editedAt' | 'deletedAt'>): Promise<void>
   block(blockerId: string, blockedId: string): Promise<void>
   unblock(blockerId: string, blockedId: string): Promise<void>
@@ -74,8 +86,8 @@ export interface ChatDb {
 }
 
 export type ChatEvent =
-  | { type: 'message'; message: Message }
-  | { type: 'message-changed'; message: Message }
+  | { type: 'message'; message: MessageView }
+  | { type: 'message-changed'; message: MessageView }
   | { type: 'read'; conversationId: string; userId: string; seq: number }
   | { type: 'typing'; conversationId: string; userId: string }
   /** Members or title changed, or it is new. Load it again. */

@@ -1,5 +1,5 @@
 // src/sedim/chat/config.ts
-// Connects chat to your auth and delivery. This is the file to edit.
+// Connects chat to your auth and delivery. What people may do is in rules.ts.
 
 // #if redis
 import { Redis } from 'ioredis'
@@ -11,6 +11,7 @@ import { createRateLimiter } from '../auth/core/rate-limit.js'
 import { chatDb } from '../chat-adapter.js'
 import { type Bus, MemoryBus, RedisBus } from './bus.js'
 import { createChatHandler } from './handler.js'
+import { chatRules } from './rules.js'
 
 const auth = resolveConfig(authConfig)
 
@@ -27,8 +28,9 @@ shared.sedimChatBus ??= new MemoryBus()
 shared.sedimChatBus ??= new RedisBus(new Redis(REDIS_URL), new Redis(REDIS_URL))
 // #endif
 
-/** What other people see. The full email address stays private. Use your own profile names here. */
-const toPerson = (user: { id: string; email: string } | null) => user && { id: user.id, name: user.email.split('@')[0] ?? 'User' }
+/** Other people only see the name, never the email address. Use nameOf in rules.ts for your own names. */
+const toPerson = (user: { id: string; email: string } | null) =>
+  user && { id: user.id, name: user.email.split('@')[0] ?? 'User', email: user.email }
 
 function readCookie(request: Request, name: string): string | null {
   const pair = request.headers
@@ -40,6 +42,7 @@ function readCookie(request: Request, name: string): string | null {
 
 export const chatHandler = createChatHandler({
   db: chatDb,
+  rules: chatRules,
   bus: shared.sedimChatBus,
   // Must be the path where the routes are mounted.
   basePath: '{{API_BASE_PATH}}',

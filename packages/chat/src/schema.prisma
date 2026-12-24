@@ -6,6 +6,7 @@ model ChatConversation {
   title     String?
   /// Both user ids of a one-to-one conversation. Null for groups.
   directKey String?  @unique
+  announcement Boolean @default(false)
   lastSeq   Int      @default(0)
   createdAt DateTime
   updatedAt DateTime
@@ -35,6 +36,7 @@ model ChatMessage {
   senderId       String
   clientId       String
   body           String    /// On MySQL add @db.Text
+  replyToId      String?
   createdAt      DateTime
   editedAt       DateTime?
   deletedAt      DateTime?

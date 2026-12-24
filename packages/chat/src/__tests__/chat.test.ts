@@ -151,7 +151,7 @@ describe.each<Dialect>(['sqlite', 'postgres'])('chat on %s', dialect => {
   it('pages through long conversations in both directions', async () => {
     const group = await app.start('ann', ['ben'], 'Long')
     for (let i = 1; i <= 60; i++) {
-      await db.insertMessage({ id: `${dialect}-${i}`, conversationId: group.id, seq: await db.nextSeq(group.id), senderId: 'ann', clientId: `c${i}`, body: `${i}`, createdAt: new Date(), editedAt: null, deletedAt: null })
+      await db.insertMessage({ id: `${dialect}-${i}`, conversationId: group.id, seq: await db.nextSeq(group.id), senderId: 'ann', clientId: `c${i}`, body: `${i}`, replyToId: null, createdAt: new Date(), editedAt: null, deletedAt: null })
     }
     const page = async (query: string) => texts(await app.call('ann', 'GET', `/conversations/${group.id}/messages${query}`))
     expect([(await page('')).at(0), (await page('')).at(-1)]).toEqual(['11', '60'])

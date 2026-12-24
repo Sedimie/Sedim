@@ -108,6 +108,8 @@ export function createChatHandler(config: ChatConfig): ChatHandler {
     const at = `${request.method} ${[area, id && ':id', action, target && ':target'].filter(Boolean).join('/')}`
     const input = request.method === 'GET' ? {} : await readJson(request)
 
+    if (area === 'blocks' && config.rules?.blocking === false) throw new ChatError(404, 'not-found')
+
     switch (at) {
       case 'GET conversations': {
         const before = url.searchParams.get('before')
