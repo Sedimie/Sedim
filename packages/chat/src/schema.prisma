@@ -1,0 +1,53 @@
+// ── Chat models ───────────────────────────────────────────────
+// Copy these into prisma/schema.prisma, then run: npx prisma migrate dev
+
+model ChatConversation {
+  id        String   @id
+  title     String?
+  /// Both user ids of a one-to-one conversation. Null for groups.
+  directKey String?  @unique
+  lastSeq   Int      @default(0)
+  createdAt DateTime
+  updatedAt DateTime
+
+  members  ChatMember[]
+  messages ChatMessage[]
+}
+
+model ChatMember {
+  conversationId String
+  userId         String
+  name           String
+  role           String
+  joinedSeq      Int
+  lastReadSeq    Int
+
+  conversation ChatConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@id([conversationId, userId])
+  @@index([userId])
+}
+
+model ChatMessage {
+  id             String    @id
+  conversationId String
+  seq            Int
+  senderId       String
+  clientId       String
+  body           String    /// On MySQL add @db.Text
+  createdAt      DateTime
+  editedAt       DateTime?
+  deletedAt      DateTime?
+
+  conversation ChatConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@unique([conversationId, seq])
+  @@unique([conversationId, senderId, clientId])
+}
+
+model ChatBlock {
+  blockerId String
+  blockedId String
+
+  @@id([blockerId, blockedId])
+}

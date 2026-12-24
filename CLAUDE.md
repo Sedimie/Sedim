@@ -23,6 +23,7 @@ sedim add auth   # → stamps auth into your project
 Sedim/
 ├── packages/
 │   ├── auth/          @sedim/auth   — the auth module (v0.2.0)
+│   ├── chat/          @sedim/chat   — the chat module, built on auth's users and sessions
 │   ├── cli/           @sedim/cli    — the Sedim CLI engine (v1.0.0)
 │   └── core/          @sedim/core   — shared types used by both
 ├── apps/
@@ -32,6 +33,7 @@ Sedim/
 │       ├── hono-no-orm-js/           Hono + plain JS, no ORM
 │       └── nextjs-existing-auth/     Next.js with existing next-auth
 ├── registry/
+│   ├── chat/latest.json
 │   └── auth/latest.json             Module manifest (loaded by CLI thinker)
 └── packages/cli/src/
     ├── commands/       6 commands: init, add, continue, doctor, plan, diff
@@ -103,6 +105,18 @@ Sedim/
 | oauth-* | `oauth_accounts` |
 | totp | `totp_credentials`, `backup_codes` |
 | jwt | `refresh_tokens` |
+
+---
+
+## Chat Module Architecture
+
+- **Server-sent events plus POST, not WebSockets**, so one `Request -> Response` handler (`handler.ts`) serves every framework. `node.ts` bridges Express and Fastify.
+- **The database is the source of truth.** Messages have a counter, `seq`, per conversation. The stream may lose events: the browser sees the gap and loads the rest.
+- **`service.ts` holds every rule** (membership, limits, blocks) and knows no framework. `bus.ts` carries events: in memory, or Redis for several servers.
+- **Tests** run on real SQLite and Postgres. `tests/stamping/chat-flow.ts` in the CLI package plays three people over HTTP against a running app.
+- After changing `plan-config.ts`, run `pnpm --filter @sedim/chat build:plan`.
+
+Routes, limits and known gaps: `apps/web/content/reference/chat/api.md`.
 
 ---
 

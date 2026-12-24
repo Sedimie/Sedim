@@ -1,12 +1,14 @@
 // Stamps auth from this checkout into fresh projects, installs its packages and type checks them.
 // Usage: pnpm test:stamp-check [nextjs|express|hono|fastify|prisma ...]   (needs network for npm install)
-import { execFile } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
+import { once } from 'node:events'
 import { appendFile, cp, mkdir, mkdtemp, readFile, rm, writeFile as write } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { createAuthPlanConfig } from '../../../auth/src/plan-config'
+import { createChatPlanConfig } from '../../../chat/src/plan-config'
 import { detect } from '../../src/detector/index'
 import { buildPlan } from '../../src/thinker/index'
 import { writeFile } from '../../src/writer/write-file'
@@ -104,6 +106,53 @@ async function checkCombinations(dir: string, ctx: Awaited<ReturnType<typeof det
   }
 }
 
+// Chat goes on top of an installed auth, with each delivery and screen.
+async function checkChat(dir: string): Promise<void> {
+  const ctx = { ...(await detect(dir)), supports: ['feature-blocks' as const] }
+  for (const selected of [['redis', 'styled'], ['single-server', 'headless']]) {
+    await rm(path.join(dir, 'src/sedim/chat'), { recursive: true, force: true })
+    const config = createChatPlanConfig(ctx, selected)
+    if (config._unsupportedReasons) throw new Error(config._unsupportedReasons.join('\n'))
+    const plan = await buildPlan(ctx, config, selected)
+    for (const file of plan.filesToCreate) await put(dir, file.path, file.content!)
+    if (plan.dependenciesToInstall.length > 0) await run('npm', ['install', '--ignore-scripts', '--legacy-peer-deps', '--no-audit', '--no-fund', '--prefer-offline', ...plan.dependenciesToInstall], { cwd: dir })
+    await run('npx', ['tsc', '--noEmit'], { cwd: dir }).catch(err => {
+      throw new Error(`chat with ${selected.join(', ')}\n${err.stdout}`)
+    })
+  }
+}
+
+const server = `import express from 'express'
+import { authRouter } from './sedim/auth'
+import { chatRouter } from './sedim/chat'
+
+const app = express()
+app.use(express.json())
+app.use('/auth', authRouter)
+app.use('/chat', chatRouter)
+app.listen(4399, () => console.log('ready'))
+`
+
+/** Runs the app with Prisma and lets two people chat over HTTP. */
+async function runChat(dir: string): Promise<void> {
+  await appendFile(path.join(dir, 'prisma/schema.prisma'), await readFile(path.join(dir, 'src/sedim/chat/schema.prisma'), 'utf8'))
+  await run('npx', ['prisma', 'db', 'push'], { cwd: dir, env: prismaEnv })
+  await put(dir, 'src/server.ts', server)
+  const app = spawn(process.execPath, ['--import', 'tsx', 'src/server.ts'], { cwd: dir, env: { ...prismaEnv, AUTH_SECRET: 'x'.repeat(32) }, stdio: ['ignore', 'pipe', 'inherit'] })
+  try {
+    await once(app.stdout, 'data')
+    const flow = path.join(path.dirname(fileURLToPath(import.meta.url)), 'chat-flow.ts')
+    await run('npx', ['tsx', flow, 'http://127.0.0.1:4399/auth', 'http://127.0.0.1:4399/chat'])
+  } finally {
+    app.kill()
+  }
+}
+
+async function put(dir: string, name: string, content: string): Promise<void> {
+  await mkdir(path.dirname(path.join(dir, name)), { recursive: true })
+  await write(path.join(dir, name), content)
+}
+
 async function check(stack: string): Promise<string> {
   const dir = await mkdtemp(path.join(tmpdir(), `sedim-${stack}-`))
   try {
@@ -128,7 +177,9 @@ async function check(stack: string): Promise<string> {
     await run('npx', ['tsc', '--noEmit'], { cwd: dir })
     if (stack === 'prisma') await run('npx', ['tsx', 'src/flow.ts'], { cwd: dir, env: prismaEnv })
     if (stack !== 'prisma') await checkCombinations(dir, ctx)
-    return `${stack}: ${plan.filesToCreate.length} files, compiles${stack === 'prisma' ? ', all login flows work' : ''}`
+    await checkChat(dir)
+    if (stack === 'prisma') await runChat(dir)
+    return `${stack}: ${plan.filesToCreate.length} files, compiles${stack === 'prisma' ? ', all login and chat flows work' : ''}`
   } catch (err) {
     process.exitCode = 1
     const { stdout, stderr, message, code, signal } = err as { stdout?: string; stderr?: string; message: string; code?: unknown; signal?: unknown }

@@ -260,7 +260,7 @@ Module manifests live in the [`registry/`](https://github.com/Sedimie/Sedim/tree
 |---|---|
 | `auth` | Available |
 | `notifications` | On the roadmap |
-| `chat` | On the roadmap |
+| `chat` | Available, needs `auth` ([reference](./apps/web/content/reference/chat/api.md)) |
 | `WebRTC` | On the roadmap |
 | `WalletAdapters` | On the roadmap |
 | `ai-rag` | On the roadmap |
