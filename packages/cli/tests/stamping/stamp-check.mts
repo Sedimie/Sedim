@@ -13,7 +13,7 @@ import { writeFile } from '../../src/writer/write-file'
 
 const run = promisify(execFile)
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..')
-const features = ['email-password', 'magic-link', 'oauth-google', 'oauth-github', 'totp', 'headless', 'rbac', 'session-cookie']
+const features = ['email-password', 'magic-link', 'oauth-google', 'oauth-github', 'oauth-discord', 'totp', 'headless', 'rbac', 'session-cookie']
 
 // Each of these must compile without the code and files of the other features.
 const combinations = [
