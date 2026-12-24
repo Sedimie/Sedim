@@ -79,6 +79,24 @@ npm run dev
 
 ---
 
+## Use it with an AI agent
+
+Sedim installs the finished feature, so your agent only writes what is special about your product. Paste this into Claude Code, Cursor, Codex or any other agent:
+
+```
+Run `npx @sedim/cli add auth chat --with email-password,totp,headless` and work from the guides it prints.
+Leave Sedim's own files closed unless a test fails.
+```
+
+- Without a terminal the CLI asks nothing: it detects your stack, installs, wires the routes and prints a short guide.
+- The guide stays in your project as `src/sedim/<module>/AGENTS.md`: every route, limit and rule on one page, for people too.
+- Your product's rules go into `src/sedim/<module>/rules.ts`: who may sign up, who may talk to whom, what a message may contain.
+- `src/sedim/testing.ts` starts your real app and signs people up, so tests of your own rules are a few lines.
+
+The second sentence of the prompt matters. In our trials agents without it read the whole module first and cost about half as much again.
+
+---
+
 ## What Gets Stamped
 
 Running `sedim add auth` generates this structure in your project. You own every file.
