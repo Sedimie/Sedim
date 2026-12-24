@@ -146,7 +146,7 @@ If you found a bug, open an issue with the label `bug`. If you want to fix it yo
 
 ### Add a framework adapter
 
-The auth module currently supports Next.js, Express, and Hono. Adding a new framework adapter (e.g., Fastify, SvelteKit) is a great way to expand Sedim's reach.
+The auth module currently supports Next.js, Express, Hono, and Fastify. Adding a new framework adapter (e.g., SvelteKit) is a great way to expand Sedim's reach.
 
 Steps:
 

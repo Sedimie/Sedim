@@ -5,7 +5,8 @@
 // If you change basePath in config.ts, update BASE_PATH here too.
 
 // If you change basePath in config.ts, update BASE_PATH here too.
-// API_BASE_PATH is substituted at stamp time: /api/auth for Next.js, /auth for Express/Hono.
+// API_BASE_PATH is substituted at stamp time: /api/auth for Next.js, /auth for the others.
+// If the API is on another origin, it must allow this one with CORS and credentials.
 const BASE_PATH = (() => {
   if (typeof process !== 'undefined' && process.env?.['NEXT_PUBLIC_API_URL']) {
     return `${process.env['NEXT_PUBLIC_API_URL']}/api/auth`
@@ -94,7 +95,7 @@ async function send<T>(path: string, body: unknown): Promise<AuthResult<T>> {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...csrfHeader() },
       body: JSON.stringify(body),
-      credentials: 'same-origin',
+      credentials: 'include',
     })
     const json = await res.json() as Record<string, unknown>
     if (!res.ok) return { ok: false, error: (json['error'] as AuthError) ?? 'network-error' }
@@ -106,7 +107,7 @@ async function send<T>(path: string, body: unknown): Promise<AuthResult<T>> {
 
 async function get<T>(path: string): Promise<AuthResult<T>> {
   try {
-    const res = await fetch(`${BASE_PATH}${path}`, { credentials: 'same-origin' })
+    const res = await fetch(`${BASE_PATH}${path}`, { credentials: 'include' })
     const json = await res.json() as Record<string, unknown>
     if (!res.ok) return { ok: false, error: (json['error'] as AuthError) ?? 'network-error' }
     return { ok: true, data: json as T }
