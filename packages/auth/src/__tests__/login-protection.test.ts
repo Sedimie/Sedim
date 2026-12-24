@@ -119,3 +119,10 @@ describe('login protection', () => {
     vi.useRealTimers()
   })
 })
+
+describe('two signups at the same moment', () => {
+  it('makes one account, and tells the other that the email is taken', async () => {
+    const results = await Promise.all([1, 2].map(i => signupWithPassword(db, `10.0.0.${i}`, 'twins@example.com', PASSWORD)))
+    expect(results.map(r => (r.ok ? 'ok' : r.error)).sort()).toEqual(['email-taken', 'ok'])
+  })
+})

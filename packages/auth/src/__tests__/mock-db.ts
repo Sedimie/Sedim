@@ -21,6 +21,7 @@ export function createMockDb() {
     refreshTokens,
 
     async createUser(data: { email: string; passwordHash: string | null }) {
+      if ([...users.values()].some(u => u.email === data.email)) throw new Error('UNIQUE constraint failed: users.email')
       const user: import('../../adapters/types.js').User = {
         id: `user-${++userCounter}`,
         email: data.email,

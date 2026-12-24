@@ -45,6 +45,22 @@ export function isText(...values: unknown[]): boolean {
 // one address must be one account, however it is typed
 const normalizeEmail = (email: string) => email.trim().toLowerCase()
 
+// #if email-password | magic-link | oauth-*
+/** Two requests can both see that an email is free. The slower one then gets the first one's account. */
+async function createUserOnce(
+  db: DatabaseAdapter,
+  data: { email: string; passwordHash: string | null },
+): Promise<{ user: User; isNew: boolean }> {
+  try {
+    return { user: await db.createUser(data), isNew: true }
+  } catch (err) {
+    const user = await db.findUserByEmail(data.email)
+    if (user) return { user, isNew: false }
+    throw err
+  }
+}
+// #endif
+
 // #if email-password
 // verified when there is no account, so that the reply takes as long as a wrong password
 let decoyHash: Promise<string> | undefined
@@ -71,7 +87,8 @@ export async function signupWithPassword(
   }
 
   const passwordHash = await hashPassword(password)
-  const user = await db.createUser({ email, passwordHash })
+  const { user, isNew } = await createUserOnce(db, { email, passwordHash })
+  if (!isNew) return { ok: false, error: 'email-taken' }
 
   const token = generateSessionToken()
   const session = buildSession(hashSessionToken(token), user.id)
@@ -258,7 +275,7 @@ export async function createMagicLink(
 
   // create account if it doesn't exist — magic link is also signup
   if (!user) {
-    user = await db.createUser({ email, passwordHash: null })
+    user = (await createUserOnce(db, { email, passwordHash: null })).user
   }
 
   await db.deleteExpiredOtpTokens(user.id)
@@ -394,7 +411,7 @@ export async function handleOAuthCallback(
     // An unverified address may belong to someone else, so it must never open or create an account.
     if (!profile.emailVerified || !profile.email) return { ok: false, error: 'oauth-email-unverified' }
     const email = normalizeEmail(profile.email)
-    const owner = (await db.findUserByEmail(email)) ?? (await db.createUser({ email, passwordHash: null }))
+    const owner = (await db.findUserByEmail(email)) ?? (await createUserOnce(db, { email, passwordHash: null })).user
     user = await confirmEmail(db, owner)
     await db.createOAuthAccount({ providerId, providerUserId: profile.providerUserId, userId: user.id })
   }
