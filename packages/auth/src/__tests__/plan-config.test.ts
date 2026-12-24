@@ -130,12 +130,24 @@ describe('createAuthPlanConfig template and feature mapping', () => {
   it('maps OAuth and OIDC dependencies and env vars when oauth is selected', () => {
     const ctx = createMockContext()
     const plan = createAuthPlanConfig(ctx, ['email-password', 'oauth-google', 'oauth-github'])
-    expect(plan.dependencies).toContain('@oslojs/oauth2')
+    expect(plan.dependencies).toContain('jose')
     const envKeys = plan.envVars.map(e => e.key)
     expect(envKeys).toContain('GOOGLE_CLIENT_ID')
     expect(envKeys).toContain('GOOGLE_CLIENT_SECRET')
     expect(envKeys).toContain('GITHUB_CLIENT_ID')
     expect(envKeys).toContain('GITHUB_CLIENT_SECRET')
+  })
+
+  it('leaves out files and packages of unselected features only when the CLI can cut their code', () => {
+    const keys = (ctx: DetectedContext) => {
+      const plan = createAuthPlanConfig(ctx, ['email-password', 'headless'])
+      return [...plan.templates.map(t => t.templateKey), ...plan.dependencies]
+    }
+    const unused = ['auth/core/jwt', 'auth/core/oidc', 'auth/core/totp', 'auth/core/rbac', 'jose']
+    expect(keys(createMockContext())).toEqual(expect.arrayContaining(unused))
+    const trimmed = keys({ ...createMockContext(), supports: ['feature-blocks'] })
+    expect(trimmed.filter(k => unused.includes(k))).toEqual([])
+    expect(trimmed).toContain('auth/core/hash-password')
   })
 
   it('generates required email dependencies when email features are selected', () => {

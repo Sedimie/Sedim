@@ -69,7 +69,7 @@ describe('writeFile', () => {
     }
 
     const result = await sedimWriteFile(tmpDir, file, 'overwrite')
-    expect(result).toBe('created')
+    expect(result).toBe('updated')
 
     const content = await readFile(path.join(tmpDir, 'existing.ts'), 'utf-8')
     expect(content).toBe('new content')
@@ -95,7 +95,7 @@ describe('writeFile', () => {
     await sedimWriteFile(tmpDir, file)
     await writeFile(path.join(tmpDir, file.path), 'my edit')
 
-    expect(await sedimWriteFile(tmpDir, file, 'overwrite')).toBe('skipped')
+    expect(await sedimWriteFile(tmpDir, file, 'overwrite')).toBe('kept-edited')
     expect(await readFile(path.join(tmpDir, file.path), 'utf-8')).toBe('my edit')
   })
 })

@@ -75,10 +75,12 @@ function clearCookie(reply: FastifyReply, name: string, c: RC): void {
   setCookie(reply, name, '', { secure: c.secureCookies, maxAge: 0 })
 }
 
+// #if totp
 // After a correct first factor: the user still has to enter their 2FA code.
 function setPendingMfaCookie(reply: FastifyReply, userId: string, c: RC): void {
   setCookie(reply, 'auth_pending_mfa', signPendingMfa(userId, c.secret), { secure: c.secureCookies, maxAge: 300 })
 }
+// #endif
 
 function setSessionCookie(reply: FastifyReply, token: string, expiresAt: Date, c: RC): void {
   setCookie(reply, c.cookieName, token, {
@@ -159,6 +161,7 @@ export function createFastifyAuthPlugin(config: AuthConfig): FastifyPluginAsync 
       return { token }
     })
 
+    // #if email-password
     fastify.post('/signup', async (req: FastifyRequest, reply: FastifyReply) => {
       const { email, password } = (req.body ?? {}) as { email: string; password: string }
       if (!isText(email, password)) {
@@ -187,13 +190,16 @@ export function createFastifyAuthPlugin(config: AuthConfig): FastifyPluginAsync 
         reply.status(r.error === 'rate-limited' ? 429 : 401).send({ error: r.error })
         return
       }
+      // #if totp
       if (r.data.needsTotp) {
         setPendingMfaCookie(reply, r.data.user.id, rc)
         return { requiresTotp: true }
       }
+      // #endif
       setSessionCookie(reply, r.data.token, r.data.session.expiresAt, rc)
       return { user: sanitizeUser(r.data.user) }
     })
+    // #endif
 
     fastify.post('/logout', async (req: FastifyRequest, reply: FastifyReply) => {
       const token = getToken(req, rc)
@@ -247,6 +253,7 @@ export function createFastifyAuthPlugin(config: AuthConfig): FastifyPluginAsync 
       return { ok: true }
     })
 
+    // #if magic-link
     fastify.post('/magic-link', async (req: FastifyRequest, reply: FastifyReply) => {
       const { email } = (req.body ?? {}) as { email: string }
       if (!isText(email)) {
@@ -275,14 +282,18 @@ export function createFastifyAuthPlugin(config: AuthConfig): FastifyPluginAsync 
         reply.status(400).send({ error: r.error })
         return
       }
+      // #if totp
       if (r.data.needsTotp) {
         setPendingMfaCookie(reply, r.data.user.id, rc)
         return reply.redirect(`${rc.appUrl}/login/verify`)
       }
+      // #endif
       setSessionCookie(reply, r.data.token, r.data.session.expiresAt, rc)
       return { user: sanitizeUser(r.data.user) }
     })
+    // #endif
 
+    // #if oauth-*
     fastify.get('/oauth/:provider', async (req: FastifyRequest, reply: FastifyReply) => {
       const provider = (req.params as Record<string, string>)?.['provider']
       if (!provider) {
@@ -319,14 +330,18 @@ export function createFastifyAuthPlugin(config: AuthConfig): FastifyPluginAsync 
         reply.status(400).send({ error: r.error })
         return
       }
+      // #if totp
       if (r.data.needsTotp) {
         setPendingMfaCookie(reply, r.data.user.id, rc)
         return reply.redirect(`${rc.appUrl}/login/verify`)
       }
+      // #endif
       setSessionCookie(reply, r.data.token, r.data.session.expiresAt, rc)
       return reply.redirect('/')
     })
+    // #endif
 
+    // #if totp
     fastify.post('/totp/verify', async (req: FastifyRequest, reply: FastifyReply) => {
       const userId = readPendingMfa(getCookie(req, 'auth_pending_mfa') ?? undefined, rc.secret)
       const { code } = (req.body ?? {}) as { code: string }
@@ -407,7 +422,9 @@ export function createFastifyAuthPlugin(config: AuthConfig): FastifyPluginAsync 
       if (!r.ok) return reply.status(400).send({ error: r.error })
       return reply.redirect(`${rc.appUrl}/two-factor`)
     })
+    // #endif
 
+    // #if email-password
     fastify.post('/password-reset/request', async (req: FastifyRequest, reply: FastifyReply) => {
       const { email } = (req.body ?? {}) as { email: string }
       if (!isText(email)) {
@@ -436,7 +453,9 @@ export function createFastifyAuthPlugin(config: AuthConfig): FastifyPluginAsync 
       clearSessionCookie(reply, rc)
       return { ok: true }
     })
+    // #endif
 
+    // #if jwt
     fastify.post('/refresh', async (req: FastifyRequest, reply: FastifyReply) => {
       const refreshToken = getCookie(req, 'refresh_token')
       if (!refreshToken) {
@@ -457,5 +476,6 @@ export function createFastifyAuthPlugin(config: AuthConfig): FastifyPluginAsync 
       if (refreshToken) await revokeRefreshToken(rc.db, refreshToken)
       return { ok: true }
     })
+    // #endif
   }
 }

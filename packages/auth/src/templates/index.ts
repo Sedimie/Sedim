@@ -16,12 +16,20 @@ export { authConfig } from './config.js'
 export { getSession } from './adapters/framework/nextjs.js'
 export type { User, OtpToken, OAuthAccount, TotpCredential, BackupCode } from './adapters/types.js'
 export type { Session, SessionValidationResult } from './core/session.js'
+// #if email-password
 export { hashPassword, verifyPassword, needsRehash } from './core/hash-password.js'
+// #endif
 export { generateSessionToken, hashSessionToken } from './core/generate-token.js'
 export { buildSession, validateSession } from './core/session.js'
 
 // ── Client exports ────────────────────────────────────────────
 export { useAuth } from './ui/use-auth.js'
 export type { AuthUser, AuthError } from './ui/auth-client.js'
-export { getSession as getClientSession, login, signup, logout, redirectToOAuth } from './ui/auth-client.js'
+export { getSession as getClientSession, logout } from './ui/auth-client.js'
+// #if email-password
+export { login, signup } from './ui/auth-client.js'
+// #endif
+// #if oauth-*
+export { redirectToOAuth } from './ui/auth-client.js'
+// #endif
 {{UI_EXPORTS}}

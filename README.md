@@ -126,8 +126,6 @@ src/sedim/auth/
 │       ├── modern-tokens.css   - glassmorphism theme
 │       ├── minimal-tokens.css  - neumorphism theme
 │       └── colorful-tokens.css - neubrutalism theme
-├── emails/
-│   └── email-verification.ts   - email template for verification
 ├── schema.ts                   - Drizzle schema (users, sessions, oauth_accounts, etc.)
 └── index.ts                    - module barrel export
 ```

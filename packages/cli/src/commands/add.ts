@@ -11,7 +11,12 @@ import { logger } from '../telemetry/logger'
 import { buildPlan, promptModuleFeatures } from '../thinker/index'
 import { loadModuleManifest } from '../thinker/load-module-manifest'
 import { loadPlanConfig } from '../thinker/load-plan-config'
-import { applyPlan } from '../writer/index'
+import {
+  editedFilesNote,
+  installedFeatures,
+  mergeFeatures,
+  recordFeatures,
+} from '../writer/stamped'
 import { runContinue } from './continue'
 
 export async function runAdd(
@@ -104,9 +109,11 @@ export async function runAdd(
   // ── feature selection ────────────────────────────────────
   ui.logSection('Configuration')
 
-  const selectedFeatures = await promptModuleFeatures(manifest, ctx, {
-    defaultUI: sedimConfig.preferences.ui,
-  })
+  const selectedFeatures = mergeFeatures(
+    manifest,
+    await installedFeatures(projectRoot, moduleName),
+    await promptModuleFeatures(manifest, ctx, { defaultUI: sedimConfig.preferences.ui }),
+  )
 
   // ── build plan ───────────────────────────────────────────
   ui.logSection('Planning')
@@ -229,6 +236,7 @@ export async function runAdd(
 
   // ── apply plan ───────────────────────────────────────────
   ui.logSection('Writing')
+  const edited: string[] = []
 
   try {
     await ui.runTasks([
@@ -250,13 +258,16 @@ export async function runAdd(
         title: `Stamping ${plan.filesToCreate.length} file${plan.filesToCreate.length !== 1 ? 's' : ''}`,
         task: async () => {
           const { writeFile } = await import('../writer/write-file.js')
-          let kept = 0
+          let written = 0
           for (const file of plan.filesToCreate) {
             const conflictAction = plan.conflictActions.find(c => c.file === file.path)
             const strategy = conflictAction?.resolution === 'skip' ? 'skip' : 'overwrite'
-            if ((await writeFile(projectRoot, file, strategy)) === 'skipped') kept++
+            const result = await writeFile(projectRoot, file, strategy)
+            if (result === 'kept-edited') edited.push(file.path)
+            else if (result !== 'skipped') written++
           }
-          return `${plan.filesToCreate.length - kept} files written${kept ? `, ${kept} of yours kept (delete a file and run again for a fresh copy)` : ''}`
+          await recordFeatures(projectRoot, moduleName, selectedFeatures)
+          return `${written} files written, ${plan.filesToCreate.length - written} left as they were`
         },
       },
       {
@@ -306,6 +317,7 @@ export async function runAdd(
   const { clearSession } = await import('../session/index.js')
   await clearSession(projectRoot)
 
+  if (edited.length > 0) ui.logWarn(editedFilesNote(edited))
   ui.showEndReport(plan, Date.now() - start)
   ui.showOutro(`${moduleName} installed.`)
 }

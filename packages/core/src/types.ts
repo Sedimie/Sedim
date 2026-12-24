@@ -98,6 +98,11 @@ export interface DetectedContext {
   conflicts: ConflictSignals
   /** Detected React/Vite frontend app in the same workspace — for full-stack setups */
   frontend?: DetectedFrontend
+  /**
+   * What this CLI can do beyond version 1.0. A plan must check it before relying on it, because
+   * older CLIs load the same plans. 'feature-blocks': removes unselected `// #if` blocks.
+   */
+  supports?: 'feature-blocks'[]
 }
 
 // ── InstallPlan ───────────────────────────────────────────────

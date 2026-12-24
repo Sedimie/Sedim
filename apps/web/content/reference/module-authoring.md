@@ -65,7 +65,7 @@ The function must not read or write files. It only returns a `PlanConfig`:
 
 `overwriteStrategy` applies when the file exists:
 
-- `skip`: keep the user's file, also with `--force`. Use it for all logic.
+- `skip`: keep the file once the user has changed it, also with `--force`. Use it for all logic.
 - `ask`: ask first. Use it for pages and config.
 - `overwrite`: replace it. Rarely right, because the file belongs to the user.
 
@@ -74,6 +74,20 @@ The function must not read or write files. It only returns a `PlanConfig`:
 The CLI fills these in inside templates: `{{API_BASE_PATH}}`, `{{COOKIE_NAME}}` and `{{FRAMEWORK}}`. The full list is in `packages/cli/src/thinker/resolve-template.ts`. A new placeholder only works for people who have updated their CLI.
 
 Write relative imports with `.js`. The CLI removes the extension so every bundler can resolve them.
+
+### Code for one feature
+
+Mark code that only some features need. The CLI removes the blocks of features the user did not pick, and the imports nothing uses after that:
+
+```ts
+// #if totp
+export async function enableTotp() {}
+// #endif
+```
+
+`// #if magic-link | oauth-*` keeps the block when any of them is picked.
+
+CLI 1.0.3 and older leave the whole file in. So leave a file out of the plan only when `ctx.supports?.includes('feature-blocks')` is true. Otherwise the remaining imports would not resolve.
 
 ### Injections
 

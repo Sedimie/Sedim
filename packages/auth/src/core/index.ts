@@ -90,7 +90,7 @@ export {
 
 export type {
   EmailOptions,
-  EmailTransport,
+  EmailTransportType,
   EmailTransportConfig,
   SmtpConfig,
   ResendConfig,
