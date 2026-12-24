@@ -3,6 +3,8 @@ import { generateSessionToken, hashSessionToken, generateOtpToken, hashBackupCod
 import { buildSession, validateSession } from '../../core/session.js'
 import { generatePkcePair, buildAuthorizationUrl } from '../../core/pkce.js'
 import { verifyTotpCode, buildTotpUri } from '../../core/totp.js'
+import { decryptTotpSecret, encryptTotpSecret } from '../../core/totp-crypto.js'
+import { validateIdToken, extractEmailFromClaims, hasOIDC } from '../../core/oidc.js'
 import { createAccessToken, hashRefreshToken, ACCESS_TOKEN_TTL_MS } from '../../core/jwt.js'
 import { requireRole, hasPermission, hasMinimumRole, type Action, type Resource } from '../../core/rbac.js'
 import { evaluateAbac, type AbacResult, type AbacPolicy, type AbacContext, type SubjectAttributes, type ResourceAttributes } from '../../core/abac.js'
@@ -375,7 +377,6 @@ export async function handleOAuthCallback(
 
   // ── OIDC path: validate id_token, extract claims ───────────────
   if (isOIDC && idToken && provider.discoveryUrl) {
-    const { validateIdToken, extractEmailFromClaims, hasOIDC } = await import('../../core/oidc.js')
     const clientId = provider.oidcClientId ?? provider.clientId
 
     let claims: Awaited<ReturnType<typeof validateIdToken>>
@@ -477,7 +478,6 @@ export async function setupTotp(
   if (existing) return { ok: false, error: 'totp-already-enabled' } as any
 
   // encrypt before storing — never store plaintext secrets
-  const { encryptTotpSecret } = await import('../../core/totp-crypto.js')
   const encryptedSecret = encryptTotpSecret(secret, authSecret)
 
   await db.createTotpCredential({
@@ -504,7 +504,6 @@ export async function getTotpUri(
   if (!credential) return null
 
   // decrypt to get the plaintext secret for URI construction
-  const { decryptTotpSecret } = await import('../../core/totp-crypto.js')
   const secret = decryptTotpSecret(credential.secret, authSecret)
   if (!secret) return null
 
@@ -528,7 +527,6 @@ export async function completeTotpLogin(
   if (!credential) return { ok: false, error: 'totp-not-enabled' }
 
   // Decrypt the stored secret before verifying
-  const { decryptTotpSecret } = await import('../../core/totp-crypto.js')
   const secret = decryptTotpSecret(credential.secret, authSecret)
   if (!secret) return { ok: false, error: 'totp-invalid' }
 
