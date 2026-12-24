@@ -111,8 +111,8 @@ const LOCKOUT_DURATION_MS = 15 * 60 * 1000 // 15 minutes
 
 export async function signupWithPassword(
   db: DatabaseAdapter,
-  email: string,
   ip: string,
+  email: string,
   password: string,
 ): Promise<AuthResult<{ user: User; token: string; session: Session }>> {
   const limited = signupLimiter.check(loginKey(ip, email))

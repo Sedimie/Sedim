@@ -32,7 +32,7 @@ const login = async (email: string, ip: string, password: string) => {
 describe('login protection', () => {
   it('locks the account after 10 failures, even from 10 different addresses', async () => {
     const email = 'lock@example.com'
-    await signupWithPassword(db, email, '10.0.0.1', PASSWORD)
+    await signupWithPassword(db, '10.0.0.1', email, PASSWORD)
     for (let i = 0; i < 10; i++) {
       expect(await login(email, `10.0.1.${i}`, 'wrong')).toBe('invalid-credentials')
     }
@@ -41,13 +41,13 @@ describe('login protection', () => {
 
   it('limits one address after 5 failures', async () => {
     const email = 'limit@example.com'
-    await signupWithPassword(db, email, '10.0.0.1', PASSWORD)
+    await signupWithPassword(db, '10.0.0.1', email, PASSWORD)
     for (let i = 0; i < 5; i++) await login(email, '10.0.3.1', 'wrong')
     expect(await login(email, '10.0.3.1', PASSWORD)).toBe('rate-limited')
   })
 
   it('stores only a hash of the session token', async () => {
-    const r = await signupWithPassword(db, 'hash@example.com', '10.0.0.1', PASSWORD)
+    const r = await signupWithPassword(db, '10.0.0.1', 'hash@example.com', PASSWORD)
     if (!r.ok) throw new Error(r.error)
     expect(r.data.session.id).not.toBe(r.data.token)
     expect(await validateRequest(db, r.data.token)).not.toBeNull()
@@ -56,7 +56,7 @@ describe('login protection', () => {
 
   it('ends every session when the password is reset, and does not reveal unknown emails', async () => {
     const email = 'reset@example.com'
-    const s = await signupWithPassword(db, email, '10.0.0.1', PASSWORD)
+    const s = await signupWithPassword(db, '10.0.0.1', email, PASSWORD)
     const reset = await createPasswordResetToken(db, email)
     if (!s.ok || !reset.ok) throw new Error('setup failed')
     expect((await confirmPasswordReset(db, reset.data.token, 'a new password 1')).ok).toBe(true)
@@ -71,7 +71,7 @@ describe('login protection', () => {
   })
 
   it('limits wrong two-factor codes', async () => {
-    const s = await signupWithPassword(db, 'totp@example.com', '10.0.0.1', PASSWORD)
+    const s = await signupWithPassword(db, '10.0.0.1', 'totp@example.com', PASSWORD)
     if (!s.ok) throw new Error(s.error)
     const id = s.data.user.id
     // the mock has no two-factor table, so keep the one row here

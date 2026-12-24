@@ -1,4 +1,4 @@
-// Express types are type-only imports — express lives in the user's project.
+import express from 'express'
 import type { Request, Response, NextFunction, Router, RequestHandler } from 'express'
 import { hashSessionToken } from '../../core/generate-token.js'
 import { createRefreshToken } from '../../core/jwt.js'
@@ -83,9 +83,7 @@ export function requireAuth(_req: Request, res: Response, next: NextFunction): v
  *   app.use('/auth', createExpressAuthRouter({ db, secret, providers: [...] }))
  */
 export function createExpressAuthRouter(config: AuthConfig): Router {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const { Router } = require('express') as typeof import('express')
-  const router: Router = Router()
+  const router: Router = express.Router()
   const rc = resolveConfig(config)
 
   // CSRF guard — validates on all mutating requests
