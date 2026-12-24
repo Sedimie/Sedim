@@ -103,6 +103,17 @@ function loginKey(ip: string, email: string) { return `login:${ip}:${email.toLow
 function emailKey(email: string) { return `email:${email.toLowerCase()}` }
 function totpKey(userId: string) { return `totp:${userId}` }
 
+/** True if every value is a non-empty string. Request bodies are untrusted, so check before use. */
+export function isText(...values: unknown[]): boolean {
+  return values.every(v => typeof v === 'string' && v !== '')
+}
+
+// one address must be one account, however it is typed
+const normalizeEmail = (email: string) => email.trim().toLowerCase()
+
+// verified when there is no account, so that the reply takes as long as a wrong password
+let decoyHash: Promise<string> | undefined
+
 // ── Lockout constants ──────────────────────────────────────────
 const MAX_FAILED_ATTEMPTS = 10
 const LOCKOUT_DURATION_MS = 15 * 60 * 1000 // 15 minutes
@@ -115,6 +126,7 @@ export async function signupWithPassword(
   email: string,
   password: string,
 ): Promise<AuthResult<{ user: User; token: string; session: Session }>> {
+  email = normalizeEmail(email)
   const limited = signupLimiter.check(loginKey(ip, email))
   if (!limited.allowed) {
     return { ok: false, error: 'rate-limited' }
@@ -145,6 +157,7 @@ export async function loginWithPassword(
   email: string,
   password: string,
 ): Promise<AuthResult<{ user: User; token: string; session: Session; needsTotp: boolean }>> {
+  email = normalizeEmail(email)
   const limited = loginLimiter.check(loginKey(ip, email))
   if (!limited.allowed) {
     return { ok: false, error: 'rate-limited' }
@@ -153,6 +166,8 @@ export async function loginWithPassword(
   const user = await db.findUserByEmail(email)
   if (!user || !user.passwordHash) {
     loginLimiter.hit(loginKey(ip, email))
+    decoyHash ??= hashPassword(generateOtpToken())
+    await verifyPassword(await decoyHash, password)
     return { ok: false, error: 'invalid-credentials' }
   }
 
@@ -241,6 +256,7 @@ export async function createMagicLink(
   email: string,
   ip?: string,
 ): Promise<AuthResult<{ token: string; userId: string }>> {
+  email = normalizeEmail(email)
   if (ip) {
     const limited = emailLimiter.check(emailKey(email))
     if (!limited.allowed) return { ok: false, error: 'rate-limited' }
@@ -572,11 +588,14 @@ export interface SessionInfo {
   createdAt: Date
 }
 
+/** Ends one of the user's own sessions. Any other id is ignored. */
 export async function revokeSession(
   db: DatabaseAdapter,
+  userId: string,
   sessionId: string,
 ): Promise<void> {
-  await db.deleteSessionById(sessionId)
+  const own = await db.findAllUserSessions(userId)
+  if (own.some(s => s.id === sessionId)) await db.deleteSessionById(sessionId)
 }
 
 export async function revokeAllSessions(
@@ -609,9 +628,15 @@ export async function createPasswordResetToken(
   db: DatabaseAdapter,
   email: string,
 ): Promise<AuthResult<{ token: string; userId: string }>> {
+  email = normalizeEmail(email)
+  // always return ok — don't leak whether email exists, or that the inbox hit its limit
+  const nothingToSend = { ok: true, data: { token: '', userId: '' } } as const
+  const key = `reset:${email}`
+  if (!emailLimiter.check(key).allowed) return nothingToSend
+  emailLimiter.hit(key)
+
   const user = await db.findUserByEmail(email)
-  // always return ok — don't leak whether email exists
-  if (!user) return { ok: true, data: { token: '', userId: '' } }
+  if (!user) return nothingToSend
 
   await db.deleteExpiredOtpTokens(user.id)
 

@@ -13,6 +13,7 @@ import type { Session } from '../../core/session.js'
 import type { AuthConfig } from './framework-config.js'
 import { resolveConfig } from './framework-config.js'
 import {
+  isText,
   signupWithPassword,
   loginWithPassword,
   logout,
@@ -222,8 +223,8 @@ export function createNextjsAuthHandlers(config: AuthConfig): {
 
     // POST /api/auth/signup
     if (path === 'signup') {
-      const { email, password } = body as { email?: string; password?: string }
-      if (!email || !password) {
+      const { email, password } = body as { email: string; password: string }
+      if (!isText(email, password)) {
         return NextResponse.json({ error: 'email and password required' }, { status: 400 })
       }
       const ip = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? 'unknown'
@@ -239,8 +240,8 @@ export function createNextjsAuthHandlers(config: AuthConfig): {
 
     // POST /api/auth/login
     if (path === 'login') {
-      const { email, password } = body as { email?: string; password?: string }
-      if (!email || !password) {
+      const { email, password } = body as { email: string; password: string }
+      if (!isText(email, password)) {
         return NextResponse.json({ error: 'email and password required' }, { status: 400 })
       }
       const ip = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? 'unknown'
@@ -272,8 +273,8 @@ export function createNextjsAuthHandlers(config: AuthConfig): {
 
     // POST /api/auth/magic-link
     if (path === 'magic-link') {
-      const { email } = body as { email?: string }
-      if (!email) return NextResponse.json({ error: 'email required' }, { status: 400 })
+      const { email } = body as { email: string }
+      if (!isText(email)) return NextResponse.json({ error: 'email required' }, { status: 400 })
       const ip = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? 'unknown'
       const result = await createMagicLink(resolved.db, email, ip)
       if (!result.ok) {
@@ -287,8 +288,8 @@ export function createNextjsAuthHandlers(config: AuthConfig): {
     // POST /api/auth/totp/verify
     if (path === 'totp/verify') {
       const userId = readPendingMfa(req.cookies.get('auth_pending_mfa')?.value, resolved.secret)
-      const { code } = body as { code?: string }
-      if (!userId || !code) {
+      const { code } = body as { code: string }
+      if (!userId || !isText(code)) {
         return NextResponse.json({ error: 'invalid request' }, { status: 400 })
       }
       const ip = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? 'unknown'
@@ -310,8 +311,8 @@ export function createNextjsAuthHandlers(config: AuthConfig): {
     // POST /api/auth/totp/backup
     if (path === 'totp/backup') {
       const userId = readPendingMfa(req.cookies.get('auth_pending_mfa')?.value, resolved.secret)
-      const { code } = body as { code?: string }
-      if (!userId || !code) {
+      const { code } = body as { code: string }
+      if (!userId || !isText(code)) {
         return NextResponse.json({ error: 'invalid request' }, { status: 400 })
       }
       const result = await verifyBackupCode(resolved.db, userId, code)
@@ -328,8 +329,8 @@ export function createNextjsAuthHandlers(config: AuthConfig): {
 
     // POST /api/auth/password-reset/request
     if (path === 'password-reset/request') {
-      const { email } = body as { email?: string }
-      if (!email) return NextResponse.json({ error: 'email required' }, { status: 400 })
+      const { email } = body as { email: string }
+      if (!isText(email)) return NextResponse.json({ error: 'email required' }, { status: 400 })
       const result = await createPasswordResetToken(resolved.db, email)
       if (result.ok && result.data.token) {
         const resetUrl = `${resolved.basePath}/password-reset/confirm?token=${result.data.token}`
@@ -340,8 +341,8 @@ export function createNextjsAuthHandlers(config: AuthConfig): {
 
     // POST /api/auth/password-reset/confirm
     if (path === 'password-reset/confirm') {
-      const { token, password } = body as { token?: string; password?: string }
-      if (!token || !password) {
+      const { token, password } = body as { token: string; password: string }
+      if (!isText(token, password)) {
         return NextResponse.json({ error: 'token and password required' }, { status: 400 })
       }
       const result = await confirmPasswordReset(resolved.db, token, password)
@@ -356,10 +357,10 @@ export function createNextjsAuthHandlers(config: AuthConfig): {
       const sessionResult = await validateRequest(resolved.db, token)
       if (!sessionResult) return NextResponse.json({ error: 'unauthorized' }, { status: 401 })
 
-      const { sessionId } = body as { sessionId?: string }
-      if (!sessionId) return NextResponse.json({ error: 'sessionId required' }, { status: 400 })
+      const { sessionId } = body as { sessionId: string }
+      if (!isText(sessionId)) return NextResponse.json({ error: 'sessionId required' }, { status: 400 })
 
-      await revokeSession(resolved.db, sessionId)
+      await revokeSession(resolved.db, sessionResult.user.id, sessionId)
       return NextResponse.json({ ok: true })
     }
 

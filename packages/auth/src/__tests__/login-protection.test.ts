@@ -5,6 +5,7 @@ import {
   createMagicLink,
   createPasswordResetToken,
   loginWithPassword,
+  revokeSession,
   setupTotp,
   signupWithPassword,
   validateRequest,
@@ -62,6 +63,30 @@ describe('login protection', () => {
     expect((await confirmPasswordReset(db, reset.data.token, 'a new password 1')).ok).toBe(true)
     expect(await validateRequest(db, s.data.token)).toBeNull()
     expect((await createPasswordResetToken(db, 'nobody@example.com')).ok).toBe(true)
+  })
+
+  it('treats an email address as one account, however it is typed', async () => {
+    await signupWithPassword(db, '10.0.0.1', 'Case@Example.com', PASSWORD)
+    expect(await login(' case@example.COM ', '10.0.4.1', PASSWORD)).toBe('ok')
+  })
+
+  it("does not end another user's session", async () => {
+    const a = await signupWithPassword(db, '10.0.0.1', 'own@example.com', PASSWORD)
+    const b = await signupWithPassword(db, '10.0.0.1', 'other@example.com', PASSWORD)
+    if (!a.ok || !b.ok) throw new Error('setup failed')
+    await revokeSession(db, b.data.user.id, a.data.session.id)
+    expect(await validateRequest(db, a.data.token)).not.toBeNull()
+    await revokeSession(db, a.data.user.id, a.data.session.id)
+    expect(await validateRequest(db, a.data.token)).toBeNull()
+  })
+
+  it('limits reset emails without saying so', async () => {
+    await signupWithPassword(db, '10.0.0.1', 'flood@example.com', PASSWORD)
+    const send = async () => {
+      const r = await createPasswordResetToken(db, 'flood@example.com')
+      return r.ok && r.data.token !== ''
+    }
+    expect([await send(), await send(), await send(), await send()]).toEqual([true, true, true, false])
   })
 
   it('limits how many magic links one address can be sent', async () => {
