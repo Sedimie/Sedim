@@ -50,7 +50,7 @@ All of them may be async, so they can look into your own tables.
 
 ## API
 
-JSON in and out. The user comes from the session cookie. Errors are `{ "error": code }`: 401 signed out, 400 bad input, 403 not allowed, 404 not theirs or not there, 413 too long, 429 too many. No CSRF header is needed: writes must have `content-type: application/json`.
+JSON in and out. The user comes from the session cookie. Errors are `{ "error": code }`: 401 signed out, 400 bad input, 403 not allowed, 404 not theirs or not there, 413 too long, 429 too many. No CSRF header is needed: the routes check that a body is `content-type: application/json`. `DELETE` needs neither body nor type. Mount the chat routes as they are, without a check of your own in front.
 
 | Request | Body | Answer |
 |---|---|---|

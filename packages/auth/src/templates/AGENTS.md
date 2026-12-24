@@ -92,7 +92,7 @@ const user = (await getSession(authConfig))?.user // undefined when signed out
 ```
 // #endif
 
-Routes of your own that change data and use the cookie need protection against other websites: accept only `content-type: application/json`, or check the CSRF token.
+Routes of your own that change data and use the cookie need protection against other websites: accept only `content-type: application/json`, or check the CSRF token. Put that check on your own routes only, Sedim's routes have theirs.
 
 ## API
 
