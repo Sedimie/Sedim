@@ -25,7 +25,6 @@ const TOTP_KEY_INFO = 'sedim-totp-encryption-v1'
 function deriveTotpKey(authSecret: string): Buffer {
   return Buffer.from(
     // SHA-256 of the secret + info string, hex-encoded, then first 32 bytes
-    // We use HMAC-SHA256 since @oslojs/crypto is already a dependency
     createHmac('sha256', Buffer.from(authSecret, 'utf8'))
       .update(TOTP_KEY_INFO)
       .digest()

@@ -3,10 +3,9 @@ import { NextResponse } from 'next/server'
 import type { NextRequest } from 'next/server'
 import { hashSessionToken } from '../../core/generate-token.js'
 import { createRefreshToken } from '../../core/jwt.js'
-import { encodeBase32LowerCaseNoPadding } from '@oslojs/encoding'
 
 function generateCsrfToken(): string {
-  return encodeBase32LowerCaseNoPadding(crypto.getRandomValues(new Uint8Array(32)))
+  return Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url')
 }
 import type { User } from '../types.js'
 import type { Session } from '../../core/session.js'

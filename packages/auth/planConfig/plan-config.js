@@ -4951,7 +4951,7 @@ function createAuthPlanConfig(ctx, selectedFeatures) {
       }
     });
   }
-  const dependencies = ["@oslojs/crypto", "@oslojs/encoding"];
+  const dependencies = [];
   if (core["hash-password"]) dependencies.push("argon2@0.44");
   if (core["oidc"]) dependencies.push("jose");
   const devDependencies = [];

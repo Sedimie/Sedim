@@ -2,7 +2,6 @@ import { Hono } from 'hono'
 import type { Context, MiddlewareHandler } from 'hono'
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie'
 import { hashSessionToken } from '../../core/generate-token.js'
-import { encodeBase32LowerCaseNoPadding } from '@oslojs/encoding'
 import type { User } from '../types.js'
 import type { Session } from '../../core/session.js'
 import type { AuthConfig } from './framework-config.js'
@@ -98,7 +97,7 @@ export const requireAuth: MiddlewareHandler<{ Variables: AuthVariables }> = asyn
 }
 
 function generateCsrfToken(): string {
-  return encodeBase32LowerCaseNoPadding(crypto.getRandomValues(new Uint8Array(32)))
+  return Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url')
 }
 
 // ── Route factory ─────────────────────────────────────────────

@@ -1,13 +1,11 @@
-import { sha256 } from '@oslojs/crypto/sha2'
-import { encodeBase64urlNoPadding } from '@oslojs/encoding'
+import { createHash } from 'node:crypto'
 import { generateCodeVerifier } from './generate-token.js'
 
 // RFC 7636 — S256 method only. "plain" provides no security benefit.
 
 /** Derives the PKCE code_challenge from a verifier. BASE64URL(SHA256(verifier)). */
 export function deriveCodeChallenge(codeVerifier: string): string {
-  const hash = sha256(new TextEncoder().encode(codeVerifier))
-  return encodeBase64urlNoPadding(hash)
+  return createHash('sha256').update(codeVerifier).digest('base64url')
 }
 
 /**
