@@ -1,7 +1,7 @@
 // src/sedim/chat/db.ts
 // The chat queries, written with Drizzle.
 
-import { and, asc, desc, eq, gt, inArray, lt, or, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, gt, inArray, isNull, lt, or, sql } from 'drizzle-orm'
 import { chatBlocks, chatConversations, chatMembers, chatMessages, type Db } from './schema.js'
 import type { ChatDb } from './types.js'
 
@@ -64,6 +64,9 @@ export function createChatDb(db: Db): ChatDb {
     async insertMessage(message) {
       return (await db.insert(chatMessages).values(message).onConflictDoNothing().returning({ id: chatMessages.id })).length > 0
     },
+    async findMessages(ids) {
+      return db.select().from(chatMessages).where(inArray(chatMessages.id, ids))
+    },
     async findMessage(id) {
       return (await db.select().from(chatMessages).where(eq(chatMessages.id, id)))[0] ?? null
     },
@@ -96,7 +99,7 @@ export function createChatDb(db: Db): ChatDb {
       return db.select().from(chatMessages).where(or(...newest))
     },
     async updateMessage(id, { body, editedAt, deletedAt }) {
-      await db.update(chatMessages).set({ body, editedAt, deletedAt }).where(eq(chatMessages.id, id))
+      await db.update(chatMessages).set({ body, editedAt, deletedAt }).where(and(eq(chatMessages.id, id), isNull(chatMessages.deletedAt)))
     },
 
     async block(blockerId, blockedId) {

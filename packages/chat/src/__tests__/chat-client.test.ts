@@ -8,6 +8,7 @@ const message = (seq: number, change: Partial<ChatMessage> = {}): ChatMessage =>
   senderId: 'ann',
   clientId: `client-${seq}`,
   body: `${seq}`,
+  replyTo: null,
   createdAt: new Date(seq * 1000).toISOString(),
   editedAt: null,
   deletedAt: null,
@@ -16,7 +17,7 @@ const message = (seq: number, change: Partial<ChatMessage> = {}): ChatMessage =>
 const seqs = (list: ChatMessage[]) => list.map(m => m.seq)
 const member = (userId: string, lastReadSeq: number) => ({ userId, name: userId, role: 'member' as const, lastReadSeq })
 const talk: ChatConversation = {
-  id: 'c', title: null, isDirect: true, lastSeq: 3, updatedAt: message(3).createdAt, unread: 0,
+  id: 'c', title: null, isDirect: true, announcement: false, lastSeq: 3, updatedAt: message(3).createdAt, unread: 0,
   members: [member('ann', 3), member('ben', 1)], lastMessage: message(3),
 }
 const readBy = (c: ChatConversation, id: string) => c.members.find(m => m.userId === id)?.lastReadSeq

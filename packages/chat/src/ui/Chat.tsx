@@ -14,6 +14,8 @@ const ERRORS: Record<string, string> = {
   'title-required': 'Give the group a name.',
   'too-long': 'That is too long. Messages can have 4,000 characters.',
   'group-full': 'This group is full.',
+  'not-allowed': 'You may not do that here.',
+  'reply-not-found': 'The message you answered is gone.',
   blocked: 'You cannot write to each other because one of you blocked the other.',
 }
 
@@ -85,8 +87,8 @@ export function Chat() {
       {starting ? (
         <StartForm
           onClose={() => setStarting(false)}
-          onStart={async (emails, title) => {
-            await chat.start(emails, title)
+          onStart={async (emails, title, announcement) => {
+            await chat.start(emails, title, announcement)
             setStarting(false)
           }}
         />
@@ -106,18 +108,20 @@ function preview({ lastMessage, isDirect, ...rest }: ChatConversation, me: strin
   return isDirect ? text : `${nameIn({ lastMessage, isDirect, ...rest }, lastMessage.senderId)}: ${text}`
 }
 
-function StartForm({ onStart, onClose }: { onStart: (emails: string[], title?: string) => Promise<void>; onClose: () => void }) {
+function StartForm({ onStart, onClose }: { onStart: (emails: string[], title?: string, announcement?: boolean) => Promise<void>; onClose: () => void }) {
   const [emails, setEmails] = useState('')
   const [title, setTitle] = useState('')
+  const [announcement, setAnnouncement] = useState(false)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const list = emails.split(/[\s,;]+/).filter(Boolean)
+  const isGroup = list.length > 1 || title.trim() !== ''
 
   async function submit(event: FormEvent) {
     event.preventDefault()
     setBusy(true)
     setError('')
-    await onStart(list, list.length > 1 || title.trim() ? title : undefined).catch(err => {
+    await onStart(list, isGroup ? title : undefined, isGroup && announcement).catch(err => {
       setError(explain(err))
       setBusy(false)
     })
@@ -134,6 +138,12 @@ function StartForm({ onStart, onClose }: { onStart: (emails: string[], title?: s
         Group name{list.length > 1 ? '' : ' (only for a group)'}
         <input value={title} onChange={e => setTitle(e.target.value)} maxLength={100} required={list.length > 1} />
       </label>
+      {isGroup && (
+        <label className="chat-check">
+          <input type="checkbox" checked={announcement} onChange={e => setAnnouncement(e.target.checked)} />
+          Only I can write
+        </label>
+      )}
       {error && <p role="alert">{error}</p>}
       <div>
         <button type="submit" disabled={busy}>
@@ -152,12 +162,15 @@ function Thread({ chat, conversation }: { chat: UseChat; conversation: ChatConve
   const [hasOlder, setHasOlder] = useState(true)
   const [error, setError] = useState('')
   const [showDetails, setShowDetails] = useState(false)
+  const [replyTo, setReplyTo] = useState<ChatMessage | null>(null)
   // where the reader was when they opened it
   const [readUntil] = useState(conversation.lastSeq - conversation.unread)
   const attempt = (work: Promise<unknown>) => work.then(() => setError(''), err => setError(explain(err)))
 
   const first = messages[0]
   const others = conversation.members.filter(m => m.userId !== me)
+  const isOwner = conversation.members.some(m => m.userId === me && m.role === 'owner')
+  const mayWrite = !conversation.announcement || isOwner
   const lastOwn = messages.findLast(m => m.senderId === me && !m.deletedAt)
   const seenBy = lastOwn ? others.filter(m => m.lastReadSeq >= lastOwn.seq) : []
 
@@ -195,7 +208,9 @@ function Thread({ chat, conversation }: { chat: UseChat; conversation: ChatConve
                   message={message}
                   sender={nameIn(conversation, message.senderId)}
                   isOwn={message.senderId === me}
-                  canDelete={message.senderId === me || conversation.members.some(m => m.userId === me && m.role === 'owner')}
+                  canDelete={message.senderId === me || isOwner}
+                  answered={message.replyTo && quote(message.replyTo.senderId && nameIn(conversation, message.replyTo.senderId), message.replyTo.body)}
+                  onReply={mayWrite ? () => setReplyTo(message) : undefined}
                   startsGroup={newDay || firstUnread || previous?.senderId !== message.senderId}
                   endsGroup={next?.senderId !== message.senderId || Date.parse(next.createdAt) - Date.parse(message.createdAt) > 300_000}
                   onEdit={body => chat.edit(message.id, body)}
@@ -234,10 +249,32 @@ function Thread({ chat, conversation }: { chat: UseChat; conversation: ChatConve
           {error}
         </p>
       )}
-      <Composer label={`Message ${titleOf(conversation, me)}`} onSend={chat.send} onType={chat.noteTyping} />
+      {replyTo && (
+        <p className="chat-replying">
+          <span>Answering {quote(nameIn(conversation, replyTo.senderId), replyTo.body)}</span>
+          <button type="button" onClick={() => setReplyTo(null)}>
+            Cancel
+          </button>
+        </p>
+      )}
+      {mayWrite ? (
+        <Composer
+          label={`Message ${titleOf(conversation, me)}`}
+          isReply={replyTo !== null}
+          onSend={body => {
+            chat.send(body, replyTo?.id)
+            setReplyTo(null)
+          }}
+          onType={chat.noteTyping}
+        />
+      ) : (
+        <p className="chat-notice">Only the owner writes here.</p>
+      )}
     </section>
   )
 }
+
+const quote = (name: string | null, body: string) => (name && body ? `${name}: ${body}` : 'a message you cannot see')
 
 interface MessageRowProps {
   message: ChatMessage
@@ -246,11 +283,14 @@ interface MessageRowProps {
   canDelete: boolean
   startsGroup: boolean
   endsGroup: boolean
+  /** The message it answers, as text. */
+  answered: string | null
+  onReply: (() => void) | undefined
   onEdit: (body: string) => Promise<void>
   onDelete: () => void
 }
 
-function MessageRow({ message, sender, isOwn, canDelete, startsGroup, endsGroup, onEdit, onDelete }: MessageRowProps) {
+function MessageRow({ message, sender, isOwn, canDelete, startsGroup, endsGroup, answered, onReply, onEdit, onDelete }: MessageRowProps) {
   const [draft, setDraft] = useState<string | null>(null)
   const [error, setError] = useState('')
 
@@ -266,6 +306,7 @@ function MessageRow({ message, sender, isOwn, canDelete, startsGroup, endsGroup,
   return (
     <article className="chat-message" data-own={isOwn ? '' : undefined} data-first={startsGroup ? '' : undefined} data-last={endsGroup ? '' : undefined}>
       {startsGroup && !isOwn && <strong>{sender}</strong>}
+      {answered && !message.deletedAt && <blockquote>{answered}</blockquote>}
       {message.deletedAt ? (
         <p className="chat-deleted">Message deleted</p>
       ) : draft === null ? (
@@ -283,6 +324,11 @@ function MessageRow({ message, sender, isOwn, canDelete, startsGroup, endsGroup,
       <footer>
         <time dateTime={message.createdAt}>{timeOf(message.createdAt)}</time>
         {message.editedAt && !message.deletedAt && <span>edited</span>}
+        {!message.deletedAt && draft === null && onReply && (
+          <button type="button" onClick={onReply}>
+            Reply
+          </button>
+        )}
         {!message.deletedAt && draft === null && isOwn && (
           <button type="button" onClick={() => setDraft(message.body)}>
             Edit
@@ -298,7 +344,7 @@ function MessageRow({ message, sender, isOwn, canDelete, startsGroup, endsGroup,
   )
 }
 
-function Composer({ label, onSend, onType }: { label: string; onSend: (body: string) => void; onType: () => void }) {
+function Composer({ label, isReply, onSend, onType }: { label: string; isReply: boolean; onSend: (body: string) => void; onType: () => void }) {
   const [body, setBody] = useState('')
   const field = useRef<HTMLTextAreaElement>(null)
 
@@ -310,6 +356,10 @@ function Composer({ label, onSend, onType }: { label: string; onSend: (body: str
     el.style.height = 'auto'
     el.style.height = `${el.scrollHeight}px`
   }, [body])
+
+  useEffect(() => {
+    if (isReply) field.current?.focus()
+  }, [isReply])
 
   function submit(event?: FormEvent) {
     event?.preventDefault()
@@ -350,13 +400,13 @@ function Composer({ label, onSend, onType }: { label: string; onSend: (body: str
 
 function Details({ conversation, me, attempt }: { conversation: ChatConversation; me: string; attempt: (work: Promise<unknown>) => Promise<void> }) {
   const [email, setEmail] = useState('')
-  const [blocked, setBlocked] = useState<string[]>([])
+  const [blocked, setBlocked] = useState<string[] | null>(null) // stays null when blocking is off
   const isOwner = conversation.members.some(m => m.userId === me && m.role === 'owner')
   useEffect(() => void chatApi.blocked().then(setBlocked, () => {}), [])
 
   const toggleBlock = (userId: string) =>
     attempt(
-      (blocked.includes(userId) ? chatApi.unblock(userId) : chatApi.block(userId)).then(() => chatApi.blocked()).then(setBlocked),
+      (blocked?.includes(userId) ? chatApi.unblock(userId) : chatApi.block(userId)).then(() => chatApi.blocked()).then(setBlocked),
     )
 
   return (
@@ -368,7 +418,7 @@ function Details({ conversation, me, attempt }: { conversation: ChatConversation
               {m.name}
               {m.userId === me ? ' (you)' : m.role === 'owner' ? ' (owner)' : ''}
             </span>
-            {m.userId !== me && (
+            {m.userId !== me && blocked && (
               <button type="button" onClick={() => void toggleBlock(m.userId)}>
                 {blocked.includes(m.userId) ? 'Unblock' : 'Block'}
               </button>

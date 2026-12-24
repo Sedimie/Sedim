@@ -1,7 +1,7 @@
 // src/sedim/chat/schema.ts
 // Chat tables for Drizzle on Postgres. Export them from your schema file, then run a migration.
 
-import { index, integer, pgTable, primaryKey, text, timestamp, uniqueIndex, type PgDatabase, type PgQueryResultHKT } from 'drizzle-orm/pg-core'
+import { boolean, index, integer, pgTable, primaryKey, text, timestamp, uniqueIndex, type PgDatabase, type PgQueryResultHKT } from 'drizzle-orm/pg-core'
 
 const time = (name: string) => timestamp(name, { withTimezone: true, precision: 3 })
 const conversationId = () =>
@@ -13,6 +13,7 @@ export const chatConversations = pgTable('chat_conversations', {
   id: text('id').primaryKey(),
   title: text('title'),
   directKey: text('direct_key').unique(),
+  announcement: boolean('announcement').notNull().default(false),
   lastSeq: integer('last_seq').notNull().default(0),
   createdAt: time('created_at').notNull(),
   updatedAt: time('updated_at').notNull(),
@@ -40,6 +41,7 @@ export const chatMessages = pgTable(
     senderId: text('sender_id').notNull(),
     clientId: text('client_id').notNull(),
     body: text('body').notNull(),
+    replyToId: text('reply_to_id'),
     createdAt: time('created_at').notNull(),
     editedAt: time('edited_at'),
     deletedAt: time('deleted_at'),
