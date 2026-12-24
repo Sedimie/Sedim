@@ -6,6 +6,8 @@ import type { ChatEvent } from './types.js'
 
 const MAX_BODY_BYTES = 64 * 1024
 const MAX_STREAMS_PER_USER = 20
+/** How long a stream may go on after signing out, if messages arrive. */
+const SESSION_TRUST_MS = 2000
 const MAX_WAITING_BYTES = 256 * 1024
 
 export interface ChatConfig extends ChatServiceConfig {
@@ -55,13 +57,31 @@ export function createChatHandler(config: ChatConfig): ChatHandler {
       controller.enqueue(encoder.encode(text))
     }
 
+    // Signing out or losing the session must also end streams that are already open. Checking before
+    // every event would cost one lookup per member per message, so an answer counts for a moment.
+    let checkedAt = Date.now()
+    let waiting: string[] | undefined
+    const check = async () => {
+      checkedAt = Date.now()
+      if ((await config.getUserId(request).catch(() => null)) !== userId) close()
+    }
+    const deliver = (text: string) => {
+      if (waiting) return void waiting.push(text)
+      if (Date.now() - checkedAt < SESSION_TRUST_MS) return write(text)
+      waiting = [text]
+      void check().then(() => {
+        for (const ready of waiting ?? []) write(ready)
+        waiting = undefined
+      })
+    }
+
     const body = new ReadableStream<Uint8Array>(
       { start: c => void (controller = c), cancel: close },
       new ByteLengthQueuingStrategy({ highWaterMark: MAX_WAITING_BYTES }),
     )
     request.signal.addEventListener('abort', close)
     try {
-      const stop = await config.bus.subscribe(userId, (event: ChatEvent) => write(`data: ${JSON.stringify(event)}\n\n`))
+      const stop = await config.bus.subscribe(userId, (event: ChatEvent) => deliver(`data: ${JSON.stringify(event)}\n\n`))
       if (closed) stop()
       else unsubscribe = stop
     } catch (err) {
@@ -73,8 +93,7 @@ export function createChatHandler(config: ChatConfig): ChatHandler {
     if (!closed) {
       timer = setInterval(() => {
         write(': still here\n\n')
-        // signing out or losing the session must also end streams that are already open
-        config.getUserId(request).then(id => id !== userId && close(), close)
+        void check()
       }, config.heartbeatMs ?? 25_000)
     }
     return new Response(body, {

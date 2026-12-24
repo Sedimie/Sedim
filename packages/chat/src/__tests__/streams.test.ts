@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { MemoryBus, RedisBus, type RedisLike } from '../bus'
 import { handleNodeRequest } from '../node'
 import type { ChatDb } from '../types'
@@ -19,6 +19,19 @@ describe('event streams', () => {
     app.signedOut.add('ann')
     await soon()
     expect(ann.isEnded()).toBe(true)
+  })
+
+  it('delivers nothing after signing out, once the last check is old', async () => {
+    const bus = new MemoryBus()
+    const app = makeApp(db, { bus })
+    const [ann, ben] = [await app.listen('ann'), await app.listen('ben')]
+    const later = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 2500)
+    app.signedOut.add('ann')
+    for (const seq of [1, 2, 3]) await bus.publish(['ann', 'ben'], { type: 'read', conversationId: 'c', userId: 'x', seq })
+    await soon()
+    later.mockRestore()
+    expect([ann.events, ann.isEnded()]).toEqual([[], true])
+    expect(ben.events.map(e => e.seq)).toEqual([1, 2, 3])
   })
 
   it('allows 20 streams per person and frees them when tabs close', async () => {
