@@ -21,6 +21,13 @@ export default defineConfig({
       },
       {
         test: {
+          name: 'chat',
+          include: ['packages/chat/src/__tests__/**/*.test.ts'],
+          environment: 'node',
+        },
+      },
+      {
+        test: {
           name: 'auth',
           include: ['packages/auth/tests/**/*.test.ts', 'packages/auth/src/__tests__/**/*.test.ts'],
           environment: 'node',

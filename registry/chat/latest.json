@@ -1,0 +1,48 @@
+{
+  "name": "chat",
+  "version": "0.1.0",
+  "layers": {
+    "protocol": ["http", "server-sent-events"],
+    "logic": ["direct-messages", "groups", "read-marks", "typing", "blocking"],
+    "persistence": {
+      "tables": ["chat_conversations", "chat_members", "chat_messages", "chat_blocks"],
+      "requires": ["users", "sessions"]
+    },
+    "contract": { "types": "./src/types.ts" },
+    "adapter": { "frameworks": ["nextjs", "express", "hono", "fastify"], "orms": ["drizzle", "prisma"] },
+    "delivery": { "stamps": ["schema", "config", "routes"] },
+    "ui": { "headless": true, "tailwind": false, "themes": [] }
+  },
+  "features": {
+    "delivery": ["single-server", "redis"],
+    "ui": ["styled", "headless"]
+  },
+  "featureMeta": {
+    "delivery": {
+      "prompt": "How many servers will run your app?",
+      "type": "select",
+      "options": {
+        "single-server": { "label": "One", "hint": "nothing else to run" },
+        "redis": { "label": "Several, or serverless", "hint": "messages travel between them through Redis" }
+      }
+    },
+    "ui": {
+      "prompt": "Chat screen?",
+      "type": "select",
+      "options": {
+        "styled": { "label": "Styled", "hint": "plain CSS with your colors, light and dark" },
+        "headless": { "label": "Unstyled", "hint": "same screen, you write the CSS" }
+      }
+    }
+  },
+  "requires": { "envVars": ["REDIS_URL"], "peerModules": ["auth"] },
+  "envVarMeta": {
+    "REDIS_URL": {
+      "description": "Redis that carries messages between your servers",
+      "example": "redis://localhost:6379",
+      "required": false,
+      "requiredFor": ["redis"]
+    }
+  },
+  "adapters": { "frameworks": ["nextjs", "express", "hono", "fastify"], "orms": ["drizzle", "prisma"] }
+}
