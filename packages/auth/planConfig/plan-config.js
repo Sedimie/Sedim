@@ -4567,6 +4567,9 @@ function createAuthPlanConfig(ctx, selectedFeatures) {
   if (orm !== "drizzle" && orm !== "prisma") {
     unsupportedReasons.push(`ORM "${orm}" is not supported yet. Use Drizzle or Prisma.`);
   }
+  if (orm === "drizzle" && ctx.db.value === "mysql") {
+    unsupportedReasons.push("Auth with Drizzle needs Postgres or SQLite. MySQL works with Prisma.");
+  }
   const schemaTables = getRequiredTables(features);
   const templates = [];
   const oauth = features.some((f) => f.startsWith("oauth-"));

@@ -33,6 +33,10 @@ export function createAuthPlanConfig(
     unsupportedReasons.push(`ORM "${orm}" is not supported yet. Use Drizzle or Prisma.`)
   }
 
+  if (orm === 'drizzle' && ctx.db.value === 'mysql') {
+    unsupportedReasons.push('Auth with Drizzle needs Postgres or SQLite. MySQL works with Prisma.')
+  }
+
   // ── schema tables — only what selected features need ──────
   const schemaTables = getRequiredTables(features)
 

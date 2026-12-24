@@ -184,6 +184,12 @@ Auth is the first Sedim module. It ships with everything, none of it is a black 
 | Postmark | ✓ |
 | AWS SES | ✓ |
 
+| Database | Drizzle | Prisma |
+|---|:---:|:---:|
+| PostgreSQL | ✓ | ✓ |
+| SQLite | ✓ | ✓ |
+| MySQL | not yet | ✓ |
+
 ### UI Tiers
 
 Three levels so you use your own design system or ship immediately.
@@ -218,7 +224,6 @@ RESEND_API_KEY=
 POSTMARK_API_KEY=
 AWS_ACCESS_KEY_ID=
 AWS_SECRET_ACCESS_KEY=
-AWS_SES_REGION=
 
 # Optional
 REDIS_URL=                      # if using Redis for rate limiting or sessions

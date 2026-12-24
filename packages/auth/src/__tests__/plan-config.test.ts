@@ -30,6 +30,15 @@ function createMockContext(overrides: Partial<DetectedContext> = {}): DetectedCo
 }
 
 describe('createAuthPlanConfig template and feature mapping', () => {
+  it('refuses MySQL with Drizzle, and takes it with Prisma', () => {
+    const reasons = (orm: string) => {
+      const ctx = createMockContext({ db: { value: 'mysql', confidence: 'high', evidence: [] }, orm: { value: orm, confidence: 'high', evidence: [] } } as Partial<DetectedContext>)
+      return (createAuthPlanConfig(ctx, ['email-password']) as { _unsupportedReasons?: string[] })._unsupportedReasons
+    }
+    expect(reasons('drizzle')).toEqual([expect.stringContaining('Postgres or SQLite')])
+    expect(reasons('prisma')).toBeUndefined()
+  })
+
   it('rejects unsupported javascript-only projects', () => {
     const ctx = createMockContext({
       language: { value: 'javascript', confidence: 'high', evidence: [] },
