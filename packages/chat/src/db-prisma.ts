@@ -37,6 +37,10 @@ export function createChatDb(client: object): ChatDb {
   const { chatConversation, chatMember, chatMessage, chatBlock } = client as ChatPrisma
   const conversation = (where: Where) => chatConversation.findUnique({ where }) as Promise<Conversation | null>
 
+  async function setRead(conversationId: string, userId: string, seq: number): Promise<void> {
+    await chatMember.updateMany({ where: { conversationId, userId, lastReadSeq: { lt: seq } }, data: { lastReadSeq: seq } })
+  }
+
   return {
     async createConversation(data) {
       await insert(chatConversation, data)
@@ -66,18 +70,17 @@ export function createChatDb(client: object): ChatDb {
     async listMembers(conversationIds) {
       return (await chatMember.findMany({ where: { conversationId: { in: conversationIds } } })) as Member[]
     },
-    async setRead(conversationId, userId, seq) {
-      await chatMember.updateMany({ where: { conversationId, userId, lastReadSeq: { lt: seq } }, data: { lastReadSeq: seq } })
-    },
-
-    async nextSeq(conversationId) {
+    setRead,
+    async addMessage(draft) {
       const updated = await chatConversation.update({
-        where: { id: conversationId },
+        where: { id: draft.conversationId },
         data: { lastSeq: { increment: 1 }, updatedAt: new Date() },
       })
-      return (updated as Conversation).lastSeq
+      const seq = (updated as Conversation).lastSeq
+      if (!(await insert(chatMessage, { ...draft, seq }))) return null
+      await setRead(draft.conversationId, draft.senderId, seq)
+      return seq
     },
-    insertMessage: message => insert(chatMessage, message),
     async findMessages(ids) {
       return (await chatMessage.findMany({ where: { id: { in: ids } } })) as Message[]
     },

@@ -65,10 +65,11 @@ export interface ChatDb {
   listMembers(conversationIds: string[]): Promise<Member[]>
   /** Never moves back. */
   setRead(conversationId: string, userId: string, seq: number): Promise<void>
-  /** Takes the next message number. Must be atomic: two callers never get the same one. */
-  nextSeq(conversationId: string): Promise<number>
-  /** Returns false if this sender already used this clientId here. */
-  insertMessage(message: Message): Promise<boolean>
+  /**
+   * Gives the message the next number, stores it and marks it as read by its sender. Two messages never get the
+   * same number. Returns null if this sender already used this clientId here.
+   */
+  addMessage(message: Omit<Message, 'seq'>): Promise<number | null>
   findMessage(id: string): Promise<Message | null>
   findMessages(ids: string[]): Promise<Message[]>
   findSent(conversationId: string, senderId: string, clientId: string): Promise<Message | null>
