@@ -93,7 +93,13 @@ async function with2fa(label) {
   const c = await newUser(label)
   Object.assign(c, must(await c.post('/auth/totp/setup'), 200, 'totp setup').json)
   if (APP) {
-    Object.assign(c, must(await c.post('/auth/totp/enable', { setupToken: c.setupToken, code: totp(c.secret, Date.now() - 30000) }), 200, 'totp enable').json)
+    // the code of 30 seconds ago keeps the current one unused for the login. An app may refuse it: then use the current one, and wait for the next
+    let on = await c.post('/auth/totp/enable', { setupToken: c.setupToken, code: totp(c.secret, Date.now() - 30000) })
+    if (on.status !== 200) {
+      on = await c.post('/auth/totp/enable', { setupToken: c.setupToken, code: totp(c.secret) })
+      if (on.status === 200) await sleep(30_100 - (Date.now() % 30_000))
+    }
+    Object.assign(c, must(on, 200, 'totp enable').json)
   }
   return c
 }

@@ -1,0 +1,9 @@
+import { sqliteTable, text, integer, uniqueIndex } from 'drizzle-orm/sqlite-core'
+export const users = sqliteTable('users', { id: text().primaryKey(), email: text().notNull().unique(), password: text().notNull(), name: text().notNull(), role: text().notNull(), classId: text(), totpSecret: text(), backupCodes: text() })
+export const classes = sqliteTable('classes', { id: text().primaryKey(), name: text().notNull(), code: text().notNull().unique(), teacherId: text().notNull() })
+export const homework = sqliteTable('homework', { id: text().primaryKey(), classId: text().notNull(), text: text().notNull(), due: text().notNull() })
+export const sessions = sqliteTable('sessions', { id: text().primaryKey(), userId: text().notNull(), createdAt: text().notNull() })
+export const resetTokens = sqliteTable('reset_tokens', { token: text().primaryKey(), userId: text().notNull(), expires: integer().notNull() })
+export const conversations = sqliteTable('conversations', { id: text().primaryKey(), title: text(), ownerId: text().notNull(), privateKey: text().unique(), nextSeq: integer().notNull().default(1), activity: text().notNull() })
+export const members = sqliteTable('members', { conversationId: text().notNull(), userId: text().notNull(), joinedSeq: integer().notNull(), readSeq: integer().notNull() }, t => [uniqueIndex('member_unique').on(t.conversationId,t.userId)])
+export const messages = sqliteTable('messages', { id: text().primaryKey(), conversationId: text().notNull(), seq: integer().notNull(), senderId: text().notNull(), body: text().notNull(), replyId: text(), clientId: text().notNull(), createdAt: text().notNull(), editedAt: text(), deletedAt: text() }, t => [uniqueIndex('message_client_unique').on(t.conversationId,t.senderId,t.clientId), uniqueIndex('message_seq_unique').on(t.conversationId,t.seq)])

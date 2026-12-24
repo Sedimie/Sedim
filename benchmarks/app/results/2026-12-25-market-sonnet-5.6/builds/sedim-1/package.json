@@ -1,0 +1,30 @@
+{
+  "name": "app",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "tsx --env-file-if-exists=.env src/server.ts",
+    "test": "tsx --test test/*.test.ts",
+    "db:push": "drizzle-kit push --force",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@libsql/client": "^0.15.0",
+    "@sedim/cli": "file:../../../pkg/sedim-2fa.tgz",
+    "argon2": "^0.44.0",
+    "cookie-parser": "^1.4.7",
+    "drizzle-kit": "^0.31.11",
+    "drizzle-orm": "^0.45.2",
+    "express": "^5.2.1",
+    "nodemailer": "^11.1.0",
+    "tsx": "^4.23.16"
+  },
+  "devDependencies": {
+    "@types/cookie-parser": "^1.4.9",
+    "@types/express": "^5.0.6",
+    "@types/node": "^25.6.2",
+    "@types/nodemailer": "^8.0.2",
+    "typescript": "^5.9.0"
+  }
+}
