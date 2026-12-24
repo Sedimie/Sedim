@@ -1,0 +1,101 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  completeTotpLogin,
+  confirmPasswordReset,
+  createMagicLink,
+  createPasswordResetToken,
+  loginWithPassword,
+  setupTotp,
+  signupWithPassword,
+  validateRequest,
+} from '../adapters/framework/operations.js'
+import { readPendingMfa, signPendingMfa } from '../core/totp-crypto.js'
+import { generateTotpSecret } from '../core/totp.js'
+import type { DatabaseAdapter } from '../adapters/types.js'
+import { createMockDb } from './mock-db.js'
+
+// The website and README make these promises, so they are tested through the real operations.
+// The limiters are module-level, so every test uses its own email address.
+const SECRET = 'test-secret-at-least-32-characters-long'
+const PASSWORD = 'correct horse battery'
+let db: DatabaseAdapter
+
+beforeEach(() => {
+  db = createMockDb() as unknown as DatabaseAdapter
+})
+
+const login = async (email: string, ip: string, password: string) => {
+  const r = await loginWithPassword(db, ip, email, password)
+  return r.ok ? 'ok' : r.error
+}
+
+describe('login protection', () => {
+  it('locks the account after 10 failures, even from 10 different addresses', async () => {
+    const email = 'lock@example.com'
+    await signupWithPassword(db, email, '10.0.0.1', PASSWORD)
+    for (let i = 0; i < 10; i++) {
+      expect(await login(email, `10.0.1.${i}`, 'wrong')).toBe('invalid-credentials')
+    }
+    expect(await login(email, '10.0.2.1', PASSWORD)).toBe('account-locked')
+  })
+
+  it('limits one address after 5 failures', async () => {
+    const email = 'limit@example.com'
+    await signupWithPassword(db, email, '10.0.0.1', PASSWORD)
+    for (let i = 0; i < 5; i++) await login(email, '10.0.3.1', 'wrong')
+    expect(await login(email, '10.0.3.1', PASSWORD)).toBe('rate-limited')
+  })
+
+  it('stores only a hash of the session token', async () => {
+    const r = await signupWithPassword(db, 'hash@example.com', '10.0.0.1', PASSWORD)
+    if (!r.ok) throw new Error(r.error)
+    expect(r.data.session.id).not.toBe(r.data.token)
+    expect(await validateRequest(db, r.data.token)).not.toBeNull()
+    expect(await validateRequest(db, r.data.session.id)).toBeNull()
+  })
+
+  it('ends every session when the password is reset, and does not reveal unknown emails', async () => {
+    const email = 'reset@example.com'
+    const s = await signupWithPassword(db, email, '10.0.0.1', PASSWORD)
+    const reset = await createPasswordResetToken(db, email)
+    if (!s.ok || !reset.ok) throw new Error('setup failed')
+    expect((await confirmPasswordReset(db, reset.data.token, 'a new password 1')).ok).toBe(true)
+    expect(await validateRequest(db, s.data.token)).toBeNull()
+    expect((await createPasswordResetToken(db, 'nobody@example.com')).ok).toBe(true)
+  })
+
+  it('limits how many magic links one address can be sent', async () => {
+    const send = () => createMagicLink(db, 'magic@example.com', '10.0.0.1')
+    for (let i = 0; i < 3; i++) expect((await send()).ok).toBe(true)
+    expect(await send()).toEqual({ ok: false, error: 'rate-limited' })
+  })
+
+  it('limits wrong two-factor codes', async () => {
+    const s = await signupWithPassword(db, 'totp@example.com', '10.0.0.1', PASSWORD)
+    if (!s.ok) throw new Error(s.error)
+    const id = s.data.user.id
+    // the mock has no two-factor table, so keep the one row here
+    db.createTotpCredential = async row => {
+      db.findTotpCredential = async () => ({ id: 'totp-1', createdAt: new Date(), ...row })
+    }
+    await setupTotp(db, id, generateTotpSecret(), SECRET)
+    const attempt = async () => {
+      const r = await completeTotpLogin(db, SECRET, id, 'wrong!', '10.0.0.1')
+      return r.ok ? 'ok' : r.error
+    }
+    for (let i = 0; i < 5; i++) expect(await attempt()).toBe('totp-invalid')
+    expect(await attempt()).toBe('rate-limited')
+  })
+
+  it('only accepts a two-factor cookie that the password step signed', () => {
+    const cookie = signPendingMfa('user-1', SECRET)
+    expect(readPendingMfa(cookie, SECRET)).toBe('user-1')
+    expect(readPendingMfa('pending:user-1', SECRET)).toBeNull()
+    expect(readPendingMfa(cookie.replace('user-1', 'user-2'), SECRET)).toBeNull()
+    expect(readPendingMfa(cookie, 'another secret')).toBeNull()
+    expect(readPendingMfa(undefined, SECRET)).toBeNull()
+    vi.useFakeTimers({ now: Date.now() + 6 * 60 * 1000 })
+    expect(readPendingMfa(cookie, SECRET)).toBeNull()
+    vi.useRealTimers()
+  })
+})

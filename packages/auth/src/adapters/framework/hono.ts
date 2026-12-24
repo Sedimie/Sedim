@@ -25,6 +25,7 @@ import {
   refreshAccessToken,
   revokeRefreshToken,
 } from './operations.js'
+import { readPendingMfa, signPendingMfa } from '../../core/totp-crypto.js'
 import { sendEmail, buildMagicLinkEmail, buildPasswordResetEmail } from '../../core/email-transport.js'
 
 // Hono context variable types
@@ -142,7 +143,7 @@ export function createHonoAuthRoutes(config: AuthConfig) {
     if (!result.ok) return c.json({ error: result.error }, result.error === 'rate-limited' ? 429 : 401)
 
     if (result.data.needsTotp) {
-      setCookie(c, 'auth_pending_mfa', `pending:${result.data.user.id}`, {
+      setCookie(c, 'auth_pending_mfa', signPendingMfa(result.data.user.id, resolved.secret), {
         httpOnly: true, secure: resolved.secureCookies, sameSite: 'Lax', maxAge: 300, path: '/',
       })
       return c.json({ requiresTotp: true })
@@ -259,11 +260,10 @@ export function createHonoAuthRoutes(config: AuthConfig) {
 
   // POST /totp/verify
   app.post('/totp/verify', async (c) => {
-    const pendingCookie = getCookie(c, 'auth_pending_mfa')
+    const userId = readPendingMfa(getCookie(c, 'auth_pending_mfa'), resolved.secret)
     const { code } = await c.req.json<{ code?: string }>()
-    if (!pendingCookie?.startsWith('pending:') || !code) return c.json({ error: 'invalid request' }, 400)
+    if (!userId || !code) return c.json({ error: 'invalid request' }, 400)
 
-    const userId = pendingCookie.replace('pending:', '')
     const ip = c.req.header('x-forwarded-for')?.split(',')[0]?.trim() ?? 'unknown'
     const result = await completeTotpLogin(resolved.db, resolved.secret, userId, code, ip)
     if (!result.ok) return c.json({ error: result.error }, result.error === 'rate-limited' ? 429 : 401)
@@ -275,11 +275,10 @@ export function createHonoAuthRoutes(config: AuthConfig) {
 
   // POST /totp/backup
   app.post('/totp/backup', async (c) => {
-    const pendingCookie = getCookie(c, 'auth_pending_mfa')
+    const userId = readPendingMfa(getCookie(c, 'auth_pending_mfa'), resolved.secret)
     const { code } = await c.req.json<{ code?: string }>()
-    if (!pendingCookie?.startsWith('pending:') || !code) return c.json({ error: 'invalid request' }, 400)
+    if (!userId || !code) return c.json({ error: 'invalid request' }, 400)
 
-    const userId = pendingCookie.replace('pending:', '')
     const result = await verifyBackupCode(resolved.db, userId, code)
     if (!result.ok) return c.json({ error: result.error }, 401)
 

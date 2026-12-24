@@ -266,7 +266,6 @@ export async function createMagicLink(
     expiresAt: new Date(Date.now() + 1000 * 60 * 15), // 15 minutes
   })
 
-  if (ip) emailLimiter.clear(emailKey(email))
   return { ok: true, data: { token, userId: user.id } }
 }
 
@@ -510,15 +509,15 @@ export async function completeTotpLogin(
   }
 
   const credential = await db.findTotpCredential(userId)
-  if (!credential) { if (ip) totpLimiter.clear(totpKey(userId)); return { ok: false, error: 'totp-not-enabled' } }
+  if (!credential) return { ok: false, error: 'totp-not-enabled' }
 
   // Decrypt the stored secret before verifying
   const { decryptTotpSecret } = await import('../../core/totp-crypto.js')
   const secret = decryptTotpSecret(credential.secret, authSecret)
-  if (!secret) { if (ip) totpLimiter.clear(totpKey(userId)); return { ok: false, error: 'totp-invalid' } }
+  if (!secret) return { ok: false, error: 'totp-invalid' }
 
   const { valid, usedCounter } = verifyTotpCode(secret, code)
-  if (!valid) { if (ip) totpLimiter.clear(totpKey(userId)); return { ok: false, error: 'totp-invalid' } }
+  if (!valid) return { ok: false, error: 'totp-invalid' }
 
   // reject replay within drift window
   if (usedCounter !== null && credential.lastUsedCounter !== null && usedCounter <= credential.lastUsedCounter) {

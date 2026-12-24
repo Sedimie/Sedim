@@ -13,6 +13,7 @@ import {
   listUserSessions, revokeSession, revokeAllSessions,
   refreshAccessToken, revokeRefreshToken,
 } from './operations.js'
+import { readPendingMfa, signPendingMfa } from '../../core/totp-crypto.js'
 import { sendEmail, buildMagicLinkEmail, buildPasswordResetEmail } from '../../core/email-transport.js'
 
 // Auth data is attached to res.locals so it doesn't require module augmentation.
@@ -124,7 +125,7 @@ export function createExpressAuthRouter(config: AuthConfig): Router {
     const r = await loginWithPassword(rc.db, ip, email, password)
     if (!r.ok) { res.status(r.error === 'rate-limited' ? 429 : 401).json({ error: r.error }); return }
     if (r.data.needsTotp) {
-      res.cookie('auth_pending_mfa', `pending:${r.data.user.id}`, { httpOnly: true, secure: rc.secureCookies, sameSite: 'lax', maxAge: 300000, path: '/' })
+      res.cookie('auth_pending_mfa', signPendingMfa(r.data.user.id, rc.secret), { httpOnly: true, secure: rc.secureCookies, sameSite: 'lax', maxAge: 300000, path: '/' })
       res.status(200).json({ requiresTotp: true })
       return
     }
@@ -214,10 +215,9 @@ export function createExpressAuthRouter(config: AuthConfig): Router {
   })
 
   router.post('/totp/verify', async (req: Request, res: Response) => {
-    const pending = getCookies(req)['auth_pending_mfa']
+    const userId = readPendingMfa(getCookies(req)['auth_pending_mfa'], rc.secret)
     const { code } = req.body as { code?: string }
-    if (!pending?.startsWith('pending:') || !code) { res.status(400).json({ error: 'invalid request' }); return }
-    const userId = pending.replace('pending:', '')
+    if (!userId || !code) { res.status(400).json({ error: 'invalid request' }); return }
     const ip = (req.headers['x-forwarded-for'] as string ?? 'unknown').split(',')[0]?.trim() ?? 'unknown'
     const r = await completeTotpLogin(rc.db, rc.secret, userId, code, ip)
     if (!r.ok) { res.status(r.error === 'rate-limited' ? 429 : 401).json({ error: r.error }); return }
@@ -227,10 +227,10 @@ export function createExpressAuthRouter(config: AuthConfig): Router {
   })
 
   router.post('/totp/backup', async (req: Request, res: Response) => {
-    const pending = getCookies(req)['auth_pending_mfa']
+    const userId = readPendingMfa(getCookies(req)['auth_pending_mfa'], rc.secret)
     const { code } = req.body as { code?: string }
-    if (!pending?.startsWith('pending:') || !code) { res.status(400).json({ error: 'invalid request' }); return }
-    const r = await verifyBackupCode(rc.db, pending.replace('pending:', ''), code)
+    if (!userId || !code) { res.status(400).json({ error: 'invalid request' }); return }
+    const r = await verifyBackupCode(rc.db, userId, code)
     if (!r.ok) { res.status(401).json({ error: r.error }); return }
     res.clearCookie('auth_pending_mfa', { path: '/' })
     setSessionCookie(res, r.data.token, r.data.session.expiresAt, rc)
