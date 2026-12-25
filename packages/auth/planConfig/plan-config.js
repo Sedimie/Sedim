@@ -4944,7 +4944,7 @@ function createAuthPlanConfig(ctx, selectedFeatures) {
     overwriteStrategy: "skip"
   });
   for (const feature of ["teams", "passkeys"]) {
-    if (!has(feature)) continue;
+    if (!needs(has(feature))) continue;
     templates.push({
       templateKey: `auth/adapters/framework/${feature}`,
       outputPath: () => `${authDir}/adapters/framework/${feature}.ts`,
@@ -5310,8 +5310,8 @@ function createAuthPlanConfig(ctx, selectedFeatures) {
   const dependencies = [];
   if (core["hash-password"]) dependencies.push("argon2@0.44");
   if (core["oidc"]) dependencies.push("jose");
-  if (has("passkeys")) dependencies.push("@simplewebauthn/server@13");
-  if (templates.some((t) => t.templateKey === "auth/ui/Passkeys")) dependencies.push("@simplewebauthn/browser@13");
+  if (needs(has("passkeys"))) dependencies.push("@simplewebauthn/server@13");
+  if (needs(has("passkeys")) && templates.some((t) => t.templateKey === "auth/ui/auth-client")) dependencies.push("@simplewebauthn/browser@13");
   const devDependencies = [];
   if (features.includes("magic-link") || features.includes("email-password") || features.includes("teams")) {
     dependencies.push("nodemailer");

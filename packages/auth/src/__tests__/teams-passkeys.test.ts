@@ -130,6 +130,14 @@ describe('teams', () => {
     expect((await bob.get('teams/members', teamId)).body.members).toHaveLength(1)
   })
 
+  it('keeps the teams when your beforeDelete rule fails', async () => {
+    const ann = await person('ann')
+    const teamId = await team(ann)
+    const failing = { ...rc, rules: { ...rc.rules, beforeDelete: () => Promise.reject(new Error('no')) } }
+    await expect(handleAccount(failing, 'account/delete', ann.token, { password })).rejects.toThrow('no')
+    expect(await db.findTeams([teamId])).toHaveLength(1)
+  })
+
   it('names cannot add HTML or headers to the email', async () => {
     const ann = await person('ann')
     const { id } = (await ann.post('teams/create', { name: '<b>x</b>\r\nBcc: a@b.io' })).body.team

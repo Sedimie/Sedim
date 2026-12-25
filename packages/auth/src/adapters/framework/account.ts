@@ -18,7 +18,7 @@ import { isEmail, isPasswordLength, isText, normalizeEmail, validateRequest } fr
 import { handlePasskeys, loginWithPasskey, passkeyLoginOptions } from './passkeys.js'
 // #endif
 // #if teams
-import { handleTeams, leaveTeams, listTeams, readTeam } from './teams.js'
+import { handleTeams, listTeams, ownTeams, readTeam } from './teams.js'
 // #endif
 
 export const ACCOUNT_ROUTES = [
@@ -169,10 +169,13 @@ export async function handleAccount(
   const problem = await notThem(user, session, body['password'])
   if (problem) return problem
   // #if teams
-  const stuck = await leaveTeams(rc.db, user.id)
-  if (stuck) return stuck
+  const teams = await ownTeams(rc.db, user.id)
+  if (!teams) return refuse(409, 'team-needs-owner')
   // #endif
   await rc.rules?.beforeDelete?.(user)
+  // #if teams
+  for (const id of teams) await rc.db.deleteTeam(id)
+  // #endif
   await rc.db.deleteUser(user.id)
   void notify('Your account was deleted.')
   return { ...done, signedOut: true }

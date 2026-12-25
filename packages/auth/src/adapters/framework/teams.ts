@@ -151,11 +151,9 @@ export async function handleTeams(rc: ResolvedAuthConfig, route: string, user: U
 const memberOf = async (db: DatabaseAdapter, teamId: string, userId: unknown): Promise<TeamMember | null> =>
   typeof userId === 'string' ? db.findTeamMember(teamId, userId) : null
 
-/** Before an account is deleted. Teams of only this person go with it, others need a new owner first. */
-export async function leaveTeams(db: DatabaseAdapter, userId: string): Promise<AccountReply | null> {
+/** Before an account is deleted: the teams that go with it because nobody else is in them, or null if one needs a new owner first. */
+export async function ownTeams(db: DatabaseAdapter, userId: string): Promise<string[] | null> {
   const owned = (await db.listTeamMembers({ userId })).filter(m => m.role === 'owner')
   const sizes = await Promise.all(owned.map(async m => (await db.listTeamMembers({ teamId: m.teamId })).length))
-  if (sizes.some(size => size > 1)) return refuse(409, 'team-needs-owner')
-  for (const { teamId } of owned) await db.deleteTeam(teamId)
-  return null
+  return sizes.some(size => size > 1) ? null : owned.map(m => m.teamId)
 }

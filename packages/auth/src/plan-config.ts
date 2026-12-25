@@ -136,7 +136,7 @@ export function createAuthPlanConfig(
     overwriteStrategy: 'skip',
   })
   for (const feature of ['teams', 'passkeys'] as const) {
-    if (!has(feature)) continue
+    if (!needs(has(feature))) continue
     templates.push({
       templateKey: `auth/adapters/framework/${feature}`,
       outputPath: () => `${authDir}/adapters/framework/${feature}.ts`,
@@ -579,8 +579,8 @@ export function createAuthPlanConfig(
   if (core['hash-password']) dependencies.push('argon2@0.44')
   if (core['oidc']) dependencies.push('jose')
   // 14 needs Node 22
-  if (has('passkeys')) dependencies.push('@simplewebauthn/server@13')
-  if (templates.some(t => t.templateKey === 'auth/ui/Passkeys')) dependencies.push('@simplewebauthn/browser@13')
+  if (needs(has('passkeys'))) dependencies.push('@simplewebauthn/server@13')
+  if (needs(has('passkeys')) && templates.some(t => t.templateKey === 'auth/ui/auth-client')) dependencies.push('@simplewebauthn/browser@13')
   // email features use nodemailer (lazy-imported) as the default SMTP transport
   const devDependencies: string[] = []
   if (features.includes('magic-link') || features.includes('email-password') || features.includes('teams')) {
