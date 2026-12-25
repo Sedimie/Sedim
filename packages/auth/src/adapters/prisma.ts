@@ -18,7 +18,7 @@ import type { Passkey } from './types.js'
 
 interface PrismaClient {
   // #if teams
-  $transaction<T>(work: (tx: Pick<PrismaClient, 'teamMember' | 'teamInvite'>) => Promise<T>): Promise<T>
+  $transaction(writes: Promise<unknown>[]): Promise<unknown>
   // #endif
   user: PrismaModel<User, { id: string } | { email: string }, { id: string }, Partial<User>>
   session: PrismaModel<Session, { id: string }, { id?: string; userId?: string }, { expiresAt: Date }>
@@ -44,6 +44,7 @@ interface PrismaModel<TRow, TUnique, TWhere, TUpdate> {
   findFirst(args: { where: TWhere }): Promise<unknown>
   findMany(args: { where: TWhere }): Promise<unknown>
   update(args: { where: TUnique; data: TUpdate }): Promise<unknown>
+  upsert(args: { where: TUnique; create: TRow; update: Partial<TUpdate> }): Promise<unknown>
   updateMany(args: { where: TWhere; data: TUpdate }): Promise<{ count: number }>
   deleteMany(args: { where: TWhere }): Promise<{ count: number }>
 }
@@ -236,14 +237,19 @@ export function createPrismaAdapter(prisma: PrismaClient): DatabaseAdapter {
     },
     async addTeamMember(member, inviteId) {
       const { teamId, userId } = member
-      return prisma.$transaction(async tx => {
-        // changes nothing, but holds the invitation, so a copy of the request that comes late cannot add someone who has left again
-        await tx.teamInvite.updateMany({ where: { id: inviteId }, data: { teamId } })
-        const isOpen = (await tx.teamInvite.findUnique({ where: { id: inviteId } })) !== null
-        const isMember = (await tx.teamMember.findUnique({ where: { teamId_userId: { teamId, userId } } })) !== null
-        if (isOpen && !isMember) await tx.teamMember.create({ data: member })
-        return isOpen || isMember
-      })
+      const where = { teamId_userId: { teamId, userId } }
+      try {
+        // the first one changes nothing. It fails if the invitation is gone, so a late copy cannot add someone who has left again
+        await prisma.$transaction([
+          prisma.teamInvite.update({ where: { id: inviteId }, data: { teamId } }),
+          prisma.teamMember.upsert({ where, create: member, update: {} }),
+        ])
+        return true
+      } catch (err) {
+        if ((await prisma.teamMember.findUnique({ where })) !== null) return true
+        if ((err as { code?: string }).code === 'P2025') return false
+        throw err
+      }
     },
     async setTeamRole(teamId, userId, role) {
       return (await prisma.teamMember.updateMany({ where: { teamId, userId }, data: { role } })).count > 0

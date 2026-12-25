@@ -27,6 +27,12 @@ async function flow(db: DatabaseAdapter) {
   const c = resolveConfig({ db, secret: S, providers: [discordProvider('i', 's')] })
   const o1 = ok(await handleOAuthCallback(db, c, 'discord', 'x', 'y'), 'oauth'), o2 = ok(await handleOAuthCallback(db, c, 'discord', 'x', 'y'), 'oauth again')
   is(o1.user.id === o2.user.id, 'oauth same user'); await revokeAllSessions(db, o1.user.id)
+  const [team, invite] = [{ id: 't', name: 'T', ownerId: s.user.id, createdAt: new Date() }, { id: 'i', teamId: 't', email: 'b@example.com', role: 'member' as const, tokenHash: 'h', expiresAt: new Date() }]
+  const member = { teamId: 't', userId: u.user.id, role: 'member' as const, joinedAt: new Date() }
+  await db.createTeam(team, { ...member, userId: s.user.id, role: 'admin' }); await db.createTeamInvite(invite)
+  is((await Promise.all([1, 2, 3].map(() => db.addTeamMember(member, 'i')))).every(Boolean), 'copies of joining a team'); is((await db.listTeamMembers({ teamId: 't' })).length === 2, 'team has two members')
+  is(await db.setTeamOwner('t', s.user.id, u.user.id), 'hand over'); is(!(await db.setTeamOwner('t', s.user.id, u.user.id)), 'hand over once'); is((await db.findTeams({ ownerId: u.user.id })).length === 1, 'new owner')
+  await db.deleteTeamInvite('i'); await db.removeTeamMember('t', u.user.id); is(!(await db.addTeamMember(member, 'i')), 'a used invitation')
   console.log('all flows ok')
 }
 

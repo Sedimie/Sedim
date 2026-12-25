@@ -18,7 +18,7 @@ interface Model {
 
 /** The part of your Prisma client used here. */
 export interface ChatPrisma {
-  $transaction<T>(work: (tx: Omit<ChatPrisma, '$transaction'>) => Promise<T>): Promise<T>
+  $transaction(writes: Promise<unknown>[]): Promise<unknown>
   chatConversation: Model
   chatMember: Model
   chatMessage: Model
@@ -29,9 +29,6 @@ export interface ChatPrisma {
   chatPushDevice: Model
   // #endif
 }
-
-/** Undoes the transaction. */
-class SentBefore extends Error {}
 
 /** Returns false if the row exists already. */
 async function insert(model: Model, data: object): Promise<boolean> {
@@ -54,6 +51,22 @@ export function createChatDb(client: object): ChatDb {
 
   async function setRead(conversationId: string, userId: string, seq: number): Promise<void> {
     await chatMember.updateMany({ where: { conversationId, userId, lastReadSeq: { lt: seq } }, data: { lastReadSeq: seq } })
+  }
+
+  async function findSent(conversationId: string, senderId: string, clientId: string): Promise<Message | null> {
+    return (await chatMessage.findUnique({
+      where: { conversationId_senderId_clientId: { conversationId, senderId, clientId } },
+    })) as Message | null
+  }
+
+  // Messages of one conversation go one by one, so only another server can take the same number
+  const last = new Map<string, Promise<unknown>>()
+  function inOrder<T>(key: string, work: () => Promise<T>): Promise<T> {
+    const run = (last.get(key) ?? Promise.resolve()).then(work, work)
+    last.set(key, run)
+    const forget = () => void (last.get(key) === run && last.delete(key))
+    run.then(forget, forget)
+    return run
   }
 
   return {
@@ -87,18 +100,23 @@ export function createChatDb(client: object): ChatDb {
     },
     setRead,
     async addMessage(draft) {
-      // together, so a crash or a copy never leaves a number without a message
-      const seq = await (client as ChatPrisma).$transaction(async tx => {
-        const updated = await tx.chatConversation.update({
-          where: { id: draft.conversationId },
-          data: { lastSeq: { increment: 1 }, updatedAt: new Date() },
-        })
-        const { lastSeq } = updated as Conversation
-        if (!(await insert(tx.chatMessage, { ...draft, seq: lastSeq }))) throw new SentBefore()
-        return lastSeq
-      }).catch(err => {
-        if (err instanceof SentBefore) return null
-        throw err
+      const { conversationId, senderId, clientId } = draft
+      const seq = await inOrder(conversationId, async () => {
+        for (let tries = 1; ; tries++) {
+          const seq = ((await conversation({ id: conversationId }))?.lastSeq ?? 0) + 1
+          try {
+            // together, so a crash or a copy never leaves a number without a message
+            await (client as ChatPrisma).$transaction([
+              chatConversation.update({ where: { id: conversationId }, data: { lastSeq: seq, updatedAt: new Date() } }),
+              chatMessage.create({ data: { ...draft, seq } }),
+            ])
+            return seq
+          } catch (err) {
+            if (await findSent(conversationId, senderId, clientId)) return null
+            // another server took this number (P2002) or was writing (P2034)
+            if (tries === 50 || !['P2002', 'P2034'].includes((err as { code?: string }).code ?? '')) throw err
+          }
+        }
       })
       if (seq === null) return null
       await setRead(draft.conversationId, draft.senderId, seq)
@@ -110,11 +128,7 @@ export function createChatDb(client: object): ChatDb {
     async findMessage(id) {
       return (await chatMessage.findUnique({ where: { id } })) as Message | null
     },
-    async findSent(conversationId, senderId, clientId) {
-      return (await chatMessage.findUnique({
-        where: { conversationId_senderId_clientId: { conversationId, senderId, clientId } },
-      })) as Message | null
-    },
+    findSent,
     async listMessages(conversationId, { after, before, limit }) {
       const rows = (await chatMessage.findMany({
         where: { conversationId, seq: { ...(after !== undefined && { gt: after }), ...(before !== undefined && { lt: before }) } },
