@@ -56,14 +56,6 @@ export const backupCodes = sqliteTable('backup_codes', {
   usedAt: integer('used_at', { mode: 'timestamp_ms' }),
 })
 
-export const refreshTokens = sqliteTable('refresh_tokens', {
-  id: text('id').primaryKey(),
-  userId: text('user_id').notNull(),
-  sessionId: text('session_id').notNull(),
-  expiresAt: integer('expires_at', { mode: 'timestamp_ms' }).notNull(),
-  createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
-})
-
 // #if teams
 export const teams = sqliteTable('teams', {
   id: text('id').primaryKey(),
@@ -118,7 +110,6 @@ export const authSchema = {
   oauthAccounts,
   totpCredentials,
   backupCodes,
-  refreshTokens,
   // #if teams
   teams,
   teamMembers,

@@ -5,6 +5,7 @@ import {
   confirmPasswordReset, createPasswordResetToken, enableTotp, loginWithPassword, signupWithPassword, startTotpSetup, validateRequest,
 } from '../adapters/framework/operations.js'
 import type { DatabaseAdapter } from '../adapters/types.js'
+import { verifyAccessToken } from '../core/jwt.js'
 import { generateTotpCode } from '../core/totp.js'
 import { setRateLimitStore } from '../core/rate-limit.js'
 import { InMemoryRateLimitStore } from '../core/rate-limit-store.js'
@@ -137,4 +138,16 @@ describe('a password reset and 2FA', () => {
   }
   it('lets the owner of an address back in when someone else locked it', async () => expect(await reset(false)).toBeNull())
   it('never removes the 2FA of someone who confirmed their address', async () => expect(await reset(true)).not.toBeNull())
+})
+
+describe('refresh', () => {
+  it('gives a short token while the session lives, and none after', async () => {
+    const rc = setup()
+    const u = await person()
+    const { status, body } = await handleAccount(rc, 'refresh', u.token, {})
+    expect(status).toBe(200)
+    expect(verifyAccessToken(body['accessToken'] as string, SECRET)?.sub).toBe(u.id)
+    await db.deleteAllUserSessions(u.id)
+    expect((await handleAccount(rc, 'refresh', u.token, {})).status).toBe(401)
+  })
 })

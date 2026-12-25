@@ -139,6 +139,9 @@ JSON in and out. Errors are `{ "error": code }`, missing fields 400. First `GET 
 | `POST {{API_BASE_PATH}}/sessions/revoke` | `sessionId` | `{ ok }` | 401 |
 | `POST {{API_BASE_PATH}}/sessions/revoke-all` | | `{ ok }` | 401 |
 | `POST {{API_BASE_PATH}}/logout` | | `{ ok }` | |
+// #if jwt
+| `POST {{API_BASE_PATH}}/refresh` | | `{ accessToken, expiresAt }`, a JWT for your other services, 15 minutes. Ask again while signed in | 401 |
+// #endif
 // #if passkeys
 | `POST {{API_BASE_PATH}}/passkeys/options` | `password` | `{ options }` for `startRegistration` of `@simplewebauthn/browser` | 401, 403 `password-wrong`, 409 `too-many-passkeys` |
 | `POST {{API_BASE_PATH}}/passkeys/add` | `response, name` | 201 `{ passkey: { id, name, createdAt } }` | 400 `passkey-invalid`, 409 |
@@ -163,6 +166,10 @@ People without a password (magic link, OAuth) send none: they need to have signe
 
 // #if teams
 **Data of a team:** give your own tables a `teamId`, and check the role in every route that takes one: `const role = await teamRole(authConfig.db, user.id, teamId)` from `sedim/auth` is `owner`, `admin`, `member` or null. Answer 404 when it is null. Before a team is deleted, nothing removes your rows: delete them first, or add it to `teams/delete` in `adapters/framework/teams.ts`. Someone who owns a team with other people gets 409 `team-needs-owner` on `account/delete`.
+
+// #endif
+// #if jwt
+**JWT:** send the token as `Authorization: Bearer`. The service that gets it calls `verifyAccessToken(token, AUTH_SECRET)` from `sedim/auth/core/jwt`, or any JWT library with HS256, and reads the user id from `sub`. Ending a session stops new tokens, and one that is out works for up to 15 minutes.
 
 // #endif
 // #if passkeys

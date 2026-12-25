@@ -12,7 +12,6 @@
         "oauth_accounts",
         "totp_credentials",
         "backup_codes",
-        "refresh_tokens",
         "teams",
         "team_members",
         "team_invites",
@@ -121,8 +120,8 @@
           "hint": "DB-backed sessions, full revocation"
         },
         "jwt": {
-          "label": "JWT (stateless API)",
-          "hint": "short-lived access tokens, refresh rotation"
+          "label": "Session cookies + JWT",
+          "hint": "15-minute tokens for your other services"
         }
       }
     }

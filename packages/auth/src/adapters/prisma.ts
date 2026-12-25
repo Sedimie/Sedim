@@ -1,5 +1,5 @@
 import type { Session } from '../core/session.js'
-import type { DatabaseAdapter, User, OtpToken, OAuthAccount, TotpCredential, BackupCode, RefreshToken } from './types.js'
+import type { DatabaseAdapter, User, OtpToken, OAuthAccount, TotpCredential, BackupCode } from './types.js'
 // #if teams
 import type { Team, TeamInvite, TeamMember } from './types.js'
 // #endif
@@ -23,7 +23,6 @@ interface PrismaClient {
   oAuthAccount: PrismaModel<OAuthAccount, { providerId_providerUserId: { providerId: string; providerUserId: string } }, { userId: string }, { userId: string }>
   totpCredential: PrismaModel<TotpCredential, { userId: string }, { userId: string; OR?: { lastUsedCounter: null | { lt: number } }[] }, { lastUsedCounter: number }>
   backupCode: PrismaModel<BackupCode, { id: string }, { id?: string; userId?: string; codeHash?: string; usedAt?: null }, { usedAt: Date }>
-  refreshToken: PrismaModel<RefreshToken, { id: string }, { id?: string; expiresAt?: { lt: Date } }, { expiresAt: Date }>
   // #if teams
   team: PrismaModel<Team, { id: string }, { id?: string | { in: string[] } }, { name: string }>
   teamMember: PrismaModel<TeamMember, { teamId_userId: { teamId: string; userId: string } }, { teamId?: string; userId?: string }, { role: string }>
@@ -205,21 +204,6 @@ export function createPrismaAdapter(prisma: PrismaClient): DatabaseAdapter {
 
     // ── refresh tokens ───────────────────────────────────────
 
-    async createRefreshToken(data) {
-      await prisma.refreshToken.create({ data: { ...data, createdAt: new Date() } })
-    },
-
-    async findRefreshToken(id) {
-      return (prisma.refreshToken.findUnique({ where: { id } }) as Promise<RefreshToken | null>)
-    },
-
-    async deleteRefreshToken(id) {
-      await prisma.refreshToken.deleteMany({ where: { id } })
-    },
-
-    async deleteExpiredRefreshTokens() {
-      await prisma.refreshToken.deleteMany({ where: { expiresAt: { lt: new Date() } } })
-    },
     // #if teams
 
     // ── teams ───────────────────────────────────────────────

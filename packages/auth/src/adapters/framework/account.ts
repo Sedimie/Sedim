@@ -2,6 +2,9 @@
 // What signed-in people do with their own account, the same for every framework.
 
 import { generateOtpToken, hashSessionToken } from '../../core/generate-token.js'
+// #if jwt
+import { createAccessToken } from '../../core/jwt.js'
+// #endif
 import { buildEmailChangeEmail, buildNoticeEmail, sendEmail } from '../../core/email-transport.js'
 import { confirmLimiter, emailLimiter } from '../../core/rate-limit.js'
 // #if email-password
@@ -24,6 +27,9 @@ export const ACCOUNT_ROUTES = [
   // #endif
   'email/change',
   'account/delete',
+  // #if jwt
+  'refresh',
+  // #endif
   // #if passkeys
   'passkeys/login/options',
   'passkeys/login',
@@ -99,6 +105,9 @@ export async function handleAccount(
   const current = await validateRequest(rc.db, sessionToken)
   if (!current) return refuse(401, 'unauthorized')
   const { user, session } = current
+  // #if jwt
+  if (route === 'refresh') return { status: 200, body: { ...createAccessToken(user.id, session.id, rc.secret) } }
+  // #endif
   // #if teams
   if (route.startsWith('teams/')) return handleTeams(rc, route, user, body)
   // #endif

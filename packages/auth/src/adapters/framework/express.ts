@@ -1,7 +1,6 @@
 import express from 'express'
 import type { Request, Response, NextFunction, Router, RequestHandler } from 'express'
 import { hashSessionToken } from '../../core/generate-token.js'
-import { createRefreshToken } from '../../core/jwt.js'
 import type { User } from '../types.js'
 import type { Session } from '../../core/session.js'
 import type { AuthConfig } from './framework-config.js'
@@ -17,7 +16,6 @@ import {
   AFTER_VERIFY, completeTotpLogin, verifyBackupCode, startTotpSetup, enableTotp, disableTotp,
   createEmailVerification, verifyEmail, createPasswordResetToken, confirmPasswordReset,
   listUserSessions, revokeSession, revokeAllSessions,
-  refreshAccessToken, revokeRefreshToken,
 } from './operations.js'
 import { readPendingMfa, signPendingMfa } from '../../core/totp-crypto.js'
 import { sendEmail, buildMagicLinkEmail, buildPasswordResetEmail, buildVerifyEmail } from '../../core/email-transport.js'
@@ -397,23 +395,6 @@ export function createExpressAuthRouter(config: AuthConfig): Router {
     const r = await confirmPasswordReset(rc.db, token, password, rc.rules, req.ip ?? 'unknown')
     if (!r.ok) { res.status(400).json({ error: r.error }); return }
     clearSessionCookie(res, rc)
-    res.status(200).json({ ok: true })
-  })
-  // #endif
-
-  // #if jwt
-  router.post('/refresh', async (req: Request, res: Response) => {
-    const refreshToken = getCookies(req)['refresh_token']
-    if (!refreshToken) { res.status(401).json({ error: 'token-invalid' }); return }
-    const r = await refreshAccessToken(rc.db, refreshToken, rc.secret)
-    if (!r.ok) { res.status(401).json({ error: r.error }); return }
-    res.cookie('access_token', r.data.accessToken, { httpOnly: true, secure: rc.secureCookies, sameSite: 'lax', expires: r.data.expiresAt, path: '/' })
-    res.status(200).json({ ok: true })
-  })
-
-  router.post('/refresh/revoke', async (req: Request, res: Response) => {
-    const refreshToken = getCookies(req)['refresh_token']
-    if (refreshToken) await revokeRefreshToken(rc.db, refreshToken)
     res.status(200).json({ ok: true })
   })
   // #endif

@@ -1,6 +1,6 @@
 import { inArray, isNull, or, type SQL } from 'drizzle-orm'
 import type { Session } from '../core/session.js'
-import type { DatabaseAdapter, User, OtpToken, OAuthAccount, TotpCredential, BackupCode, RefreshToken } from './types.js'
+import type { DatabaseAdapter, User, OtpToken, OAuthAccount, TotpCredential, BackupCode } from './types.js'
 // #if teams
 import type { Team, TeamInvite, TeamMember } from './types.js'
 // #endif
@@ -63,13 +63,6 @@ export interface AuthDrizzleSchema {
     userId: string
     codeHash: string
     usedAt: Date | null
-  }>
-  refreshTokens: DrizzleTable<{
-    id: string
-    userId: string
-    sessionId: string
-    expiresAt: Date
-    createdAt: Date
   }>
   // #if teams
   teams: DrizzleTable<Team>
@@ -177,9 +170,9 @@ export function createDrizzleAdapter(
     },
 
     async deleteUser(id) {
-      const { users, sessions, otpTokens, oauthAccounts, totpCredentials, backupCodes, refreshTokens } = schema
+      const { users, sessions, otpTokens, oauthAccounts, totpCredentials, backupCodes } = schema
       // the account goes last, so a failure on the way can be tried again
-      for (const table of [refreshTokens, sessions, otpTokens, oauthAccounts, totpCredentials, backupCodes]) {
+      for (const table of [sessions, otpTokens, oauthAccounts, totpCredentials, backupCodes]) {
         await db.delete(table).where(eq(table['userId'], id))
       }
       // #if teams
@@ -358,27 +351,6 @@ export function createDrizzleAdapter(
 
     // ── refresh tokens ───────────────────────────────────────
 
-    async createRefreshToken(data) {
-      await db.insert(schema.refreshTokens).values(data).returning()
-    },
-
-    async findRefreshToken(id) {
-      const rows = await db
-        .select()
-        .from(schema.refreshTokens)
-        .where(eq(schema.refreshTokens['id'], id))
-      return (rows[0] as RefreshToken) ?? null
-    },
-
-    async deleteRefreshToken(id) {
-      await db.delete(schema.refreshTokens).where(eq(schema.refreshTokens['id'], id))
-    },
-
-    async deleteExpiredRefreshTokens() {
-      await db.delete(schema.refreshTokens).where(
-        lt(schema.refreshTokens['expiresAt'], new Date())
-      )
-    },
     // #if teams
 
     // ── teams ───────────────────────────────────────────────

@@ -2,7 +2,6 @@ import { cookies } from 'next/headers'
 import { NextResponse } from 'next/server'
 import type { NextRequest } from 'next/server'
 import { hashSessionToken } from '../../core/generate-token.js'
-import { createRefreshToken } from '../../core/jwt.js'
 
 function generateCsrfToken(): string {
   return Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url')
@@ -38,8 +37,6 @@ import {
   listUserSessions,
   revokeSession,
   revokeAllSessions,
-  refreshAccessToken,
-  revokeRefreshToken,
 } from './operations.js'
 import { readPendingMfa, signPendingMfa } from '../../core/totp-crypto.js'
 import { sendEmail, buildMagicLinkEmail, buildPasswordResetEmail, buildVerifyEmail } from '../../core/email-transport.js'
@@ -504,29 +501,6 @@ export function createNextjsAuthHandlers(config: AuthConfig): {
       await clearSessionCookie(resolved)
       return NextResponse.json({ ok: true })
     }
-
-    // #if jwt
-    // POST /api/auth/refresh — rotate JWT access token using refresh token cookie
-    if (path === 'refresh') {
-      const refreshToken = req.cookies.get('refresh_token')?.value
-      if (!refreshToken) return NextResponse.json({ error: 'token-invalid' }, { status: 401 })
-      const result = await refreshAccessToken(resolved.db, refreshToken, resolved.secret)
-      if (!result.ok) return NextResponse.json({ error: result.error }, { status: 401 })
-      const response = NextResponse.json({ ok: true })
-      response.cookies.set('access_token', result.data.accessToken, {
-        httpOnly: true, secure: resolved.secureCookies, sameSite: 'lax',
-        expires: result.data.expiresAt, path: '/',
-      })
-      return response
-    }
-
-    // POST /api/auth/refresh/revoke — invalidate the refresh token (called on logout)
-    if (path === 'refresh/revoke') {
-      const refreshToken = req.cookies.get('refresh_token')?.value
-      if (refreshToken) await revokeRefreshToken(resolved.db, refreshToken)
-      return NextResponse.json({ ok: true })
-    }
-    // #endif
 
     return NextResponse.json({ error: 'not found' }, { status: 404 })
   }

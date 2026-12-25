@@ -50,16 +50,6 @@ export interface BackupCode {
   usedAt: Date | null
 }
 
-// ── Refresh tokens (JWT refresh tokens stored in DB) ───────────
-
-export interface RefreshToken {
-  id: string        // hashed token — lookup key
-  userId: string
-  sessionId: string
-  expiresAt: Date
-  createdAt: Date
-}
-
 // #if teams
 // ── Teams ─────────────────────────────────────────────────────
 
@@ -154,11 +144,6 @@ export interface DatabaseAdapter {
   markBackupCodeUsed(id: string): Promise<boolean>
   deleteAllBackupCodes(userId: string): Promise<void>
 
-  // refresh tokens
-  createRefreshToken(data: Omit<RefreshToken, 'createdAt'>): Promise<void>
-  findRefreshToken(id: string): Promise<RefreshToken | null>
-  deleteRefreshToken(id: string): Promise<void>
-  deleteExpiredRefreshTokens(): Promise<void>
   // #if teams
 
   // teams

@@ -301,21 +301,11 @@ export function redirectToOAuth(provider: 'google' | 'github' | 'discord' | stri
 // #endif
 
 // #if jwt
-// ── JWT refresh ────────────────────────────────────────────────
+// ── JWT ───────────────────────────────────────────────────────
 
-/**
- * Refreshes an expired or expiring access token using the httpOnly refresh_token cookie.
- * The browser never sees the refresh token — it lives in an httpOnly cookie.
- */
-export async function refreshAccessToken(): Promise<AuthResult<{ ok: true }>> {
+/** A new token for your other services, good for 15 minutes. Send it as `Authorization: Bearer <token>`. */
+export async function refreshAccessToken(): Promise<AuthResult<{ accessToken: string; expiresAt: string }>> {
   return post('/refresh', {})
-}
-
-/**
- * Revokes the refresh token (used on logout for full token cleanup).
- */
-export async function revokeRefreshToken(): Promise<AuthResult<{ ok: true }>> {
-  return post('/refresh/revoke', {})
 }
 // #endif
 

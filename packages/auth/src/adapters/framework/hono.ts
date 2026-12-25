@@ -33,8 +33,6 @@ import {
   listUserSessions,
   revokeSession,
   revokeAllSessions,
-  refreshAccessToken,
-  revokeRefreshToken,
 } from './operations.js'
 import { readPendingMfa, signPendingMfa } from '../../core/totp-crypto.js'
 import { sendEmail, buildMagicLinkEmail, buildPasswordResetEmail, buildVerifyEmail } from '../../core/email-transport.js'
@@ -436,28 +434,6 @@ export function createHonoAuthRoutes(config: AuthConfig) {
     const result = await confirmPasswordReset(resolved.db, token, password, resolved.rules, c.req.header('x-forwarded-for')?.split(',')[0]?.trim() ?? 'unknown')
     if (!result.ok) return c.json({ error: result.error }, 400)
     deleteCookie(c, resolved.cookieName, { path: '/' })
-    return c.json({ ok: true })
-  })
-  // #endif
-
-  // #if jwt
-  // POST /refresh — rotate JWT access token using refresh token cookie
-  app.post('/refresh', async (c) => {
-    const refreshToken = getCookie(c, 'refresh_token')
-    if (!refreshToken) return c.json({ error: 'token-invalid' }, 401)
-    const result = await refreshAccessToken(resolved.db, refreshToken, resolved.secret)
-    if (!result.ok) return c.json({ error: result.error }, 401)
-    setCookie(c, 'access_token', result.data.accessToken, {
-      httpOnly: true, secure: resolved.secureCookies, sameSite: 'Lax',
-      expires: result.data.expiresAt, path: '/',
-    })
-    return c.json({ ok: true })
-  })
-
-  // POST /refresh/revoke — invalidate the refresh token (called on logout)
-  app.post('/refresh/revoke', async (c) => {
-    const refreshToken = getCookie(c, 'refresh_token')
-    if (refreshToken) await revokeRefreshToken(resolved.db, refreshToken)
     return c.json({ ok: true })
   })
   // #endif

@@ -2712,14 +2712,6 @@ var backupCodes = pgTable("backup_codes", {
   codeHash: text("code_hash").notNull(),
   usedAt: timestamp("used_at", { withTimezone: true })
 });
-var refreshTokens = pgTable("refresh_tokens", {
-  id: text("id").primaryKey(),
-  // hashed token — lookup key
-  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
-  sessionId: text("session_id").notNull().references(() => sessions.id, { onDelete: "cascade" }),
-  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
-  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
-});
 var teams = pgTable("teams", {
   id: text("id").primaryKey(),
   name: text("name").notNull(),
@@ -4047,13 +4039,6 @@ var backupCodes2 = mysqlTable("backup_codes", {
   codeHash: text2("code_hash").notNull(),
   usedAt: datetime("used_at")
 });
-var refreshTokens2 = mysqlTable("refresh_tokens", {
-  id: text2("id").primaryKey(),
-  userId: text2("user_id").notNull(),
-  sessionId: text2("session_id").notNull(),
-  expiresAt: datetime("expires_at").notNull(),
-  createdAt: datetime("created_at").notNull()
-});
 
 // ../../node_modules/.pnpm/drizzle-orm@0.45.2_@electric-sql+pglite@0.3.16_@libsql+client@0.15.15_@prisma+client@7.8.0_typescript@6.0.3_/node_modules/drizzle-orm/sqlite-core/foreign-keys.js
 var ForeignKeyBuilder3 = class {
@@ -4781,13 +4766,6 @@ var backupCodes3 = sqliteTable("backup_codes", {
   codeHash: text3("code_hash").notNull(),
   usedAt: integer2("used_at", { mode: "timestamp_ms" })
 });
-var refreshTokens3 = sqliteTable("refresh_tokens", {
-  id: text3("id").primaryKey(),
-  userId: text3("user_id").notNull(),
-  sessionId: text3("session_id").notNull(),
-  expiresAt: integer2("expires_at", { mode: "timestamp_ms" }).notNull(),
-  createdAt: integer2("created_at", { mode: "timestamp_ms" }).notNull()
-});
 var teams2 = sqliteTable("teams", {
   id: text3("id").primaryKey(),
   name: text3("name").notNull(),
@@ -4844,9 +4822,6 @@ function getRequiredTables(features) {
       case "totp":
         required.add("totp_credentials");
         required.add("backup_codes");
-        break;
-      case "jwt":
-        required.add("refresh_tokens");
         break;
       case "teams":
         for (const table of ["teams", "team_members", "team_invites"]) required.add(table);

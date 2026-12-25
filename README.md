@@ -115,7 +115,7 @@ src/sedim/auth/
 │   ├── rate-limit.ts         - attempt limits for login, email and 2FA
 │   ├── rbac.ts                - role-based access control
 │   ├── abac.ts                - attribute-based access control
-│   ├── jwt.ts                 - hybrid JWT (short-lived signed + DB-backed refresh)
+│   ├── jwt.ts                 - 15-minute tokens for your other services
 │   ├── oidc.ts                - OIDC discovery and id_token validation
 │   └── email-transport.ts     - multi-transport email (nodemailer/resend/postmark/ses)
 ├── adapters/
@@ -165,7 +165,7 @@ Auth is the first Sedim module. It ships with everything, none of it is a black 
 | **OAuth** | Google, GitHub, Discord: PKCE (RFC 7636) on all flows |
 | **TOTP** | RFC 6238, AES-256-GCM encrypted secrets at rest, backup codes |
 | **Magic links** | No email enumeration, supports SMTP / Resend / Postmark / SES |
-| **JWT** | Hybrid: short-lived signed JWTs + DB-backed refresh tokens |
+| **JWT** | 15-minute signed tokens for your other services, handed out by the session |
 | **RBAC / ABAC** | Role and attribute-based access control middleware |
 | **Rate limiting** | In-memory or Redis store |
 

@@ -68,18 +68,6 @@ export const backupCodes = pgTable('backup_codes', {
   usedAt: timestamp('used_at', { withTimezone: true }),
 })
 
-export const refreshTokens = pgTable('refresh_tokens', {
-  id: text('id').primaryKey(),          // hashed token — lookup key
-  userId: text('user_id')
-    .notNull()
-    .references(() => users.id, { onDelete: 'cascade' }),
-  sessionId: text('session_id')
-    .notNull()
-    .references(() => sessions.id, { onDelete: 'cascade' }),
-  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
-  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-})
-
 // #if teams
 export const teams = pgTable('teams', {
   id: text('id').primaryKey(),
@@ -134,7 +122,6 @@ export const authSchema = {
   oauthAccounts,
   totpCredentials,
   backupCodes,
-  refreshTokens,
   // #if teams
   teams,
   teamMembers,

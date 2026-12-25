@@ -6,7 +6,6 @@ import { generateTotpSecret, verifyTotpCode, buildTotpUri } from '../../core/tot
 import { decryptTotpSecret, encryptTotpSecret } from '../../core/totp-crypto.js'
 import { validateIdToken, extractEmailFromClaims, hasOIDC } from '../../core/oidc.js'
 import { accountLimiter, buildAccountKey, buildEmailKey, buildLoginKey, buildSignupKey, buildTotpKey, emailLimiter, loginLimiter, signupLimiter, totpLimiter } from '../../core/rate-limit.js'
-import { createAccessToken, hashRefreshToken, ACCESS_TOKEN_TTL_MS } from '../../core/jwt.js'
 import { requireRole, hasPermission, hasMinimumRole, type Action, type Resource } from '../../core/rbac.js'
 import { evaluateAbac, type AbacResult, type AbacPolicy, type AbacContext, type SubjectAttributes, type ResourceAttributes } from '../../core/abac.js'
 import type { DatabaseAdapter, User } from '../types.js'
@@ -719,41 +718,6 @@ export async function confirmPasswordReset(
   await db.deleteAllUserSessions(otp.userId)
 
   return { ok: true, data: { user } }
-}
-// #endif
-
-// #if jwt
-// ── JWT refresh ─────────────────────────────────────────────────
-
-export async function refreshAccessToken(
-  db: DatabaseAdapter,
-  rawRefreshToken: string,
-  authSecret: string,
-): Promise<AuthResult<{ accessToken: string; expiresAt: Date }>> {
-  const tokenHash = hashRefreshToken(rawRefreshToken)
-  const record = await db.findRefreshToken(tokenHash)
-  if (!record) return { ok: false, error: 'token-invalid' }
-  if (record.expiresAt < new Date()) {
-    await db.deleteRefreshToken(tokenHash)
-    return { ok: false, error: 'token-expired' }
-  }
-
-  // verify the session still exists and is valid
-  const session = await db.findSession(record.sessionId)
-  if (!session || session.expiresAt < new Date()) {
-    await db.deleteRefreshToken(tokenHash)
-    return { ok: false, error: 'token-invalid' }
-  }
-
-  const accessToken = createAccessToken(record.userId, record.sessionId, authSecret)
-  return { ok: true, data: { accessToken, expiresAt: new Date(Date.now() + ACCESS_TOKEN_TTL_MS) } }
-}
-
-export async function revokeRefreshToken(
-  db: DatabaseAdapter,
-  rawRefreshToken: string,
-): Promise<void> {
-  await db.deleteRefreshToken(hashRefreshToken(rawRefreshToken))
 }
 // #endif
 

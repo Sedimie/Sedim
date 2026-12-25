@@ -9,7 +9,6 @@ export function createMockDb() {
   const users = new Map<string, import('../../adapters/types.js').User>()
   const sessions = new Map<string, import('../../adapters/types.js').Session>()
   const otpTokens = new Map<string, import('../../adapters/types.js').OtpToken & { id: string }>()
-  const refreshTokens = new Map<string, import('../../adapters/types.js').RefreshToken>()
   let userCounter = 0
   let sessionCounter = 0
   let otpCounter = 0
@@ -18,7 +17,6 @@ export function createMockDb() {
     users,
     sessions,
     otpTokens,
-    refreshTokens,
 
     async createUser(data: { email: string; passwordHash: string | null }) {
       if ([...users.values()].some(u => u.email === data.email)) throw new Error('UNIQUE constraint failed: users.email')
@@ -55,7 +53,7 @@ export function createMockDb() {
       users.delete(id)
       totp.delete(id)
       backupCodes = backupCodes.filter(c => c.userId !== id)
-      for (const map of [sessions, otpTokens, refreshTokens]) {
+      for (const map of [sessions, otpTokens]) {
         for (const [key, row] of map) if (row.userId === id) map.delete(key)
       }
     },
@@ -167,26 +165,6 @@ export function createMockDb() {
       return []
     },
     async deletePasskeysOf() {},
-
-    async createRefreshToken(data: Omit<import('../../adapters/types.js').RefreshToken, 'createdAt'>) {
-      const rt: import('../../adapters/types.js').RefreshToken = { ...data, createdAt: new Date() }
-      refreshTokens.set(rt.id, rt)
-    },
-
-    async findRefreshToken(id: string) {
-      return refreshTokens.get(id) ?? null
-    },
-
-    async deleteRefreshToken(id: string) {
-      refreshTokens.delete(id)
-    },
-
-    async deleteExpiredRefreshTokens() {
-      const now = new Date()
-      for (const [id, rt] of refreshTokens) {
-        if (rt.expiresAt < now) refreshTokens.delete(id)
-      }
-    },
   }
 }
 

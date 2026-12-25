@@ -32,8 +32,6 @@ import {
   listUserSessions,
   revokeSession,
   revokeAllSessions,
-  refreshAccessToken,
-  revokeRefreshToken,
 } from './operations.js'
 import { readPendingMfa, signPendingMfa } from '../../core/totp-crypto.js'
 import { sendEmail, buildMagicLinkEmail, buildPasswordResetEmail, buildVerifyEmail } from '../../core/email-transport.js'
@@ -497,27 +495,5 @@ export function createFastifyAuthPlugin(config: AuthConfig): FastifyPluginAsync 
     })
     // #endif
 
-    // #if jwt
-    fastify.post('/refresh', async (req: FastifyRequest, reply: FastifyReply) => {
-      const refreshToken = getCookie(req, 'refresh_token')
-      if (!refreshToken) {
-        reply.status(401).send({ error: 'token-invalid' })
-        return
-      }
-      const r = await refreshAccessToken(rc.db, refreshToken, rc.secret)
-      if (!r.ok) {
-        reply.status(401).send({ error: r.error })
-        return
-      }
-      setCookie(reply, 'access_token', r.data.accessToken, { secure: rc.secureCookies, expires: r.data.expiresAt })
-      return { ok: true }
-    })
-
-    fastify.post('/refresh/revoke', async (req: FastifyRequest, _reply: FastifyReply) => {
-      const refreshToken = getCookie(req, 'refresh_token')
-      if (refreshToken) await revokeRefreshToken(rc.db, refreshToken)
-      return { ok: true }
-    })
-    // #endif
   }
 }

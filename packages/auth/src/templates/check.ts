@@ -135,3 +135,13 @@ test('passkeys: add one and sign in with it', async () => {
   assert.equal((await visitor.get(`${AUTH}/session`)).body.user.email, 'passkey@example.com')
 })
 // #endif
+// #if jwt
+
+test('tokens for other services', async () => {
+  const ann = await newPerson(app, 'jwt@example.com')
+  const answer = await ann.post(`${AUTH}/refresh`)
+  assert.equal(answer.status, 200, answer.body.error)
+  assert.equal(answer.body.accessToken.split('.').length, 3)
+  assert.equal((await app.visitor().post(`${AUTH}/refresh`)).status, 401)
+})
+// #endif

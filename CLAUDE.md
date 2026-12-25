@@ -87,7 +87,7 @@ Sedim/
 | `src/core/rate-limit.ts` | Attempt limits. Counts live in `rate-limit-store.ts` (memory or Redis) |
 | `src/core/rbac.ts` | Role definitions + hasPermission/requireRole helpers |
 | `src/core/abac.ts` | Policy engine for attribute-based access control |
-| `src/core/jwt.ts` | Hybrid JWT: short-lived signed JWT + DB-backed refresh tokens |
+| `src/core/jwt.ts` | 15-minute JWTs for other services, handed out by the session |
 | `src/core/oidc.ts` | OIDC discovery + id_token validation via jose |
 | `src/core/email-transport.ts` | Multi-transport: nodemailer/resend/postmark/ses |
 | `src/adapters/framework/operations.ts` | All auth operations: login, signup, OAuth, TOTP, etc. |
@@ -104,7 +104,8 @@ Sedim/
 | magic-link / password-reset | `otp_tokens` |
 | oauth-* | `oauth_accounts` |
 | totp | `totp_credentials`, `backup_codes` |
-| jwt | `refresh_tokens` |
+| teams | `teams`, `team_members`, `team_invites` |
+| passkeys | `passkeys` |
 
 ---
 
