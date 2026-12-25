@@ -5,6 +5,7 @@ import { connect, createServer, type Socket } from 'node:net'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { EFFECT_MODEL, hasTransactions, jobsApp } from './jobs-app.mts'
+import { notificationsApp } from './notifications-app.mts'
 
 export type Database = 'sqlite' | 'postgres' | 'mysql' | 'mongodb'
 export type Orm = 'drizzle' | 'prisma' | 'none'
@@ -12,11 +13,12 @@ export type Random = () => number
 export const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 
 const CLI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../dist/index.js')
-const FEATURES: Record<string, (database: Database, alone: boolean) => string[]> = {
+const FEATURES: Record<string, (database: Database, hasAuth: boolean) => string[]> = {
   auth: () => ['email-password', 'magic-link', 'totp', 'teams', 'headless'],
   // two servers only reach each other's people through Redis
-  chat: (database, alone) => ['headless', database === 'sqlite' ? 'single-server' : 'redis', alone ? 'own-users' : 'sedim-auth'],
+  chat: (database, hasAuth) => ['headless', database === 'sqlite' ? 'single-server' : 'redis', hasAuth ? 'sedim-auth' : 'own-users'],
   jobs: () => ['always-on'],
+  notifications: (_, hasAuth) => ['email', 'push', 'headless', hasAuth ? 'sedim-auth' : 'own-users'],
 }
 
 const PROJECT = {
@@ -70,15 +72,25 @@ export function install(dir: string, database: Database, orm: Orm, modules: stri
   run('git', 'init', '-q')
   run('npm', 'install', '--no-audit', '--no-fund', '--prefer-offline', '--silent')
   // one after the other, as people add them
-  for (const name of modules) run(process.execPath, CLI, 'add', name, '--with', FEATURES[name]!(database, modules.length === 1).join(','), '-y')
-  if (modules.includes('jobs')) {
-    for (const [name, content] of Object.entries(jobsApp(database, orm))) {
+  for (const name of modules) run(process.execPath, CLI, 'add', name, '--with', FEATURES[name]!(database, modules.includes('auth')).join(','), '-y')
+  const put = (files: Record<string, string>) => {
+    for (const [name, content] of Object.entries(files)) {
       mkdirSync(path.dirname(path.join(dir, name)), { recursive: true })
       writeFileSync(path.join(dir, name), content)
     }
-    if (isPrisma) appendFileSync(path.join(dir, 'prisma/schema.prisma'), EFFECT_MODEL)
+  }
+  const mount = (from: string, name: string, at: string) => {
     const entry = path.join(dir, 'src/index.ts')
-    writeFileSync(entry, `import { jobsRoutes } from './jobs-routes'\n${readFileSync(entry, 'utf8').replace('app.use(express.json())', "app.use(express.json())\napp.use('/test', jobsRoutes)")}`)
+    writeFileSync(entry, `import { ${name} } from '${from}'\n${readFileSync(entry, 'utf8').replace('app.use(express.json())', `app.use(express.json())\napp.use('${at}', ${name})`)}`)
+  }
+  if (modules.includes('notifications')) {
+    put(notificationsApp(modules.includes('auth')))
+    mount('./notifications-routes', 'notificationsTestRoutes', '/notify')
+  }
+  if (modules.includes('jobs')) {
+    put(jobsApp(database, orm))
+    if (isPrisma) appendFileSync(path.join(dir, 'prisma/schema.prisma'), EFFECT_MODEL)
+    mount('./jobs-routes', 'jobsRoutes', '/test')
   }
   if (isPrisma) run('npx', 'prisma', 'generate')
   run('npx', 'tsc', '--noEmit')
@@ -94,9 +106,16 @@ export function install(dir: string, database: Database, orm: Orm, modules: stri
   change('auth/core/rate-limit.ts', /maxAttempts: \d+/g, 'maxAttempts: 1e9')
   change('chat/rules.ts', /ChatRules = \{/, 'ChatRules = {\n  limits: { sendsPerMinute: 1e9, invitesPerHour: 1e9, uploadsPerHour: 1e9 },')
   change('jobs/engine.ts', /const waitAfter = .*/, 'const waitAfter = (_: number) => 200')
+  // a stopped server and a push service that is away use up tries, and waiting 200 ms does not outlast them as the real wait does
+  if (modules.includes('jobs') && (modules.includes('auth') || modules.includes('notifications'))) change('jobs/links.ts', /attempts: \d+/g, 'attempts: 1e6')
   // here the emails do go through the jobs
   if (modules.includes('jobs')) change('auth/core/email-transport.ts', / && !process\.env\['SEDIM_TEST_OUTBOX'\]/, '')
-  if (modules.length === 1 && modules[0] === 'chat') {
+  if (modules.includes('notifications')) {
+    change('notifications/config.ts', /process\.env\['SEDIM_TEST_OUTBOX'\] \? undefined : /, '')
+    // there is no push service here, so it is written down, and sometimes it is away
+    change('notifications/push.ts', /await webpush\.sendNotification\(.*/, "if (Math.random() < 0.1) throw Object.assign(new Error('away'), { statusCode: 503 })\n      const { appendFileSync } = await import('node:fs')\n      appendFileSync(process.env.PUSH_LOG!, JSON.stringify({ endpoint, p256dh, auth, options, notice }) + '\\n')")
+  }
+  if (modules.includes('chat') && !modules.includes('auth')) {
     writeFileSync(
       path.join(dir, 'src/sedim/chat-users.ts'),
       `const person = (id: string) => ({ id, name: id, email: id + '@example.com' })
@@ -194,7 +213,7 @@ export async function start(dir: string, database: Database, orm: Orm, random: R
     redis = `redis://127.0.0.1:${redisPort}`
     await sleep(1500)
   }
-  const base = { ...process.env, AUTH_SECRET: 'only-for-tests-only-for-tests-only-for-tests', SEDIM_TEST_OUTBOX: outbox, CHAT_FILES_DIR: path.join(data, 'files'), JOBS_LOG: path.join(data, 'jobs.log'), REDIS_URL: redis }
+  const base = { ...process.env, AUTH_SECRET: 'only-for-tests-only-for-tests-only-for-tests', SEDIM_TEST_OUTBOX: outbox, CHAT_FILES_DIR: path.join(data, 'files'), JOBS_LOG: path.join(data, 'jobs.log'), PUSH_LOG: path.join(data, 'push.log'), NOTIFICATIONS_SECRET: 'only-for-tests', REDIS_URL: redis }
   if (database === 'mysql' && orm === 'drizzle') {
     // drizzle-kit does not create the database, Prisma does
     const create = "const [url, name] = process.argv.slice(1); const c = await (await import('mysql2/promise')).createConnection(url); await c.query('create database ' + name); await c.end()"
