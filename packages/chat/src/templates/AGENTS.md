@@ -10,7 +10,10 @@ Work in this order: compare what you need with this page, write `rules.ts`, then
 1. `drizzle.config.ts` knows the tables. Create them with `npx drizzle-kit push`, or migrate.
 // #endif
 // #if prisma
-1. Copy the models of `{{SRC_DIR}}/sedim/chat/schema.prisma` into your Prisma schema, then migrate.
+1. `sedim add` put the models into your Prisma schema. Create the tables with `npx prisma migrate dev`.
+// #endif
+// #if own-users
+2. Fill in the three functions in `{{SRC_DIR}}/sedim/chat-users.ts`: who is signed in, and how to find someone by id and by email. Chat takes every permission from `getUserId`, so read a checked session there. Notifications and `sedim check` for chat need Sedim auth.
 // #endif
 
 ## Where to change what

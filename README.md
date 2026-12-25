@@ -77,6 +77,12 @@ npx prisma migrate dev --name add_auth
 npm run dev
 ```
 
+Sedim adds its tables to your Drizzle config or Prisma schema, and you run the migration. Only the tables of the modules and features you install are added. If you already have a `users` table, Sedim uses it and adds the columns it needs. If another table of yours has a name Sedim needs, it stops before it writes anything.
+
+On SQLite, read what `drizzle-kit push` shows before you agree, and never use `--force` on real data: it can empty a table to change it.
+
+Chat can also run on a login you already have: `sedim add chat --with own-users`, then connect it in `src/sedim/chat-users.ts`.
+
 ### 5. Check it, and keep it up to date
 
 ```bash
@@ -84,7 +90,7 @@ sedim check      # starts your app and tests every installed feature through it
 sedim upgrade    # merges a newer Sedim into the files, your edits included
 ```
 
-Commit the `.sedim` folder: `sedim upgrade` needs it to tell your changes from its own. `npx @sedim/cli@<version> upgrade` picks the version. After an upgrade, migrate your database, because new features can bring tables.
+Commit the `.sedim` folder: `sedim upgrade` needs it to tell your changes from its own. `npx @sedim/cli@<version> upgrade` picks the version. If an upgrade brings new tables or columns, it says so and names the command.
 
 ---
 
@@ -258,7 +264,7 @@ The CLI has four components:
 |---|---|
 | **Detector** | Reads your project, framework, ORM, language, existing config |
 | **Planner (Thinker)** | Combines the module manifest with your feature selections into a stamp plan |
-| **Writer** | Executes the plan, generates files, migrations, env var list |
+| **Writer** | Executes the plan: files, tables in your schema, env var list |
 | **Showbaby** | Shows you exactly what was stamped and what to do next |
 
 Every module is described by a **manifest** (`registry/<module>/latest.json`) - a declarative spec of every file the module can stamp, what features gate each file, and what environment variables are required. The CLI reads the manifest, applies your choices, and stamps only what you need.
@@ -274,7 +280,7 @@ Developer runs "sedim add auth"
                + feature selections → InstallPlan
         ↓
     Writer   → stamps files to src/sedim/auth/
-               → writes migrations
+               → adds the tables to your Drizzle config or Prisma schema
                → lists env vars
         ↓
     Showbaby → confirms what was written + next steps

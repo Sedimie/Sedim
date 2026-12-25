@@ -14,13 +14,15 @@ function createChatPlanConfig(ctx, features) {
   const mount = MOUNT[framework];
   const push = features.includes("push");
   const themed = features.includes("themed");
+  const ownUsers = features.includes("own-users");
   const react = ctx.frontend?.framework === "react" ? ctx.frontend.absPath : null;
   const frontend = react && path.relative(ctx.projectRoot, react).replaceAll("\\", "/");
   const tokens = framework === "nextjs" ? path.join(ctx.projectRoot, src, "sedim/auth/ui/tokens.css") : `${react}/src/sedim/auth/tokens.css`;
   const problems = [
     themed && !existsSync(tokens) && "A themed chat takes its look from themed auth. Run `sedim add auth --with themed` first, or choose styled.",
     !ctx.supports?.includes("feature-blocks") && "Chat needs a newer Sedim: npm install -g @sedim/cli@latest",
-    !existsSync(path.join(ctx.projectRoot, src, "sedim/auth/config.ts")) && "Chat uses Sedim auth for its users. Run `sedim add auth` first.",
+    !ownUsers && !existsSync(path.join(ctx.projectRoot, src, "sedim/auth/config.ts")) && "Run `sedim add auth` first, or use the login you have: `sedim add chat --with own-users`.",
+    ownUsers && push && "Notifications need Sedim auth, because they stop when a session ends.",
     ctx.language.value === "javascript" && "JavaScript projects are not supported yet. Chat needs TypeScript.",
     framework !== "nextjs" && !mount && "Chat works with Next.js, Express, Hono and Fastify.",
     orm !== "drizzle" && orm !== "prisma" && "Chat needs Drizzle or Prisma.",
@@ -31,7 +33,7 @@ function createChatPlanConfig(ctx, features) {
     outputPath: () => outputPath,
     overwriteStrategy
   });
-  const hasPeople = existsSync(path.join(ctx.projectRoot, src, "sedim/people.ts"));
+  const hasPeople = !ownUsers && existsSync(path.join(ctx.projectRoot, src, "sedim/people.ts"));
   const templates = [
     ...hasPeople ? [file("templates/check", `${dir}/check.ts`)] : [],
     ...["types", "bus", "files", "service", "handler"].map((name) => file(name, `${dir}/${name}.ts`)),
@@ -42,6 +44,14 @@ function createChatPlanConfig(ctx, features) {
     file("templates/rules", `${dir}/rules.ts`, "ask"),
     file("templates/AGENTS.md", `${dir}/AGENTS.md`)
   ];
+  if (ownUsers) {
+    templates.push(
+      file("templates/users", `${src}/sedim/chat-users.ts`, "ask"),
+      ...["rate-limit", "rate-limit-store"].map(
+        (name) => ({ templateKey: `auth/core/${name}`, outputPath: () => `${dir}/${name}.ts`, overwriteStrategy: "skip" })
+      )
+    );
+  }
   if (push) templates.push(file("push", `${dir}/push.ts`));
   if (framework === "express" || framework === "fastify") templates.push(file("node", `${dir}/node.ts`));
   if (framework === "nextjs") {
@@ -80,7 +90,7 @@ function createChatPlanConfig(ctx, features) {
     devDependencies: push ? ["@types/web-push@3"] : [],
     envVars: features.includes("redis") ? [{ key: "REDIS_URL", description: "Redis that carries messages between your servers", example: "redis://localhost:6379", required: true }] : [],
     schemaTables: ["chat_conversations", "chat_members", "chat_messages", "chat_reactions", "chat_files", "chat_blocks", ...push ? ["chat_push_devices"] : []],
-    peerContracts: [{ module: "auth", provides: ["users", "sessions"], required: true }],
+    peerContracts: ownUsers ? [] : [{ module: "auth", provides: ["users", "sessions"], required: true }],
     ...problems.length > 0 && { _unsupportedReasons: problems }
   };
 }

@@ -409,12 +409,13 @@ export function createAuthPlanConfig(
     overwriteStrategy: 'ask',
   })
 
-  // DB client — stamp src/db/index.ts if it doesn't exist yet
+  // DB client — stamp src/db/index.ts unless the project has its `db` somewhere else
   // uses the detected driver to generate the correct Drizzle setup
-  if (orm === 'drizzle') {
+  const dbFile = `${src}/db/index.ts`
+  if (orm === 'drizzle' && (ctx.structure.dbFile ?? dbFile) === dbFile) {
     templates.push({
       templateKey: 'auth/db/client',
-      outputPath: () => `${src}/db/index.ts`,
+      outputPath: () => dbFile,
       overwriteStrategy: 'skip', // never overwrite — user may have customised their db client
     })
   } else if (orm === 'prisma') {

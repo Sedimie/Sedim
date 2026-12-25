@@ -39,7 +39,7 @@ export const showbabyPlanLines = [
   { kind: 'install' as const, text: 'INSTALL  argon2, @oslojs/crypto, jose' },
   { kind: 'env' as const, text: 'ENV      AUTH_SECRET - random 32+ char secret' },
   { kind: 'env' as const, text: 'ENV      GOOGLE_CLIENT_ID - OAuth client ID' },
-  { kind: 'conflict' as const, text: 'CONFLICT schema (users) - needs-migration: email_verified' },
+  { kind: 'conflict' as const, text: 'src/db/schema.ts: added emailVerified to your users table' },
   { kind: 'summary' as const, text: '12 files · 3 deps · 2 env groups · 1 partial conflict' },
 ] as const
 
@@ -84,7 +84,7 @@ export const pipelineStages = [
     num: '02',
     title: 'Thinker',
     description:
-      'Loads the module manifest from the registry, maps it onto your stack, and builds an install plan - files, migrations, env vars.',
+      'Loads the module manifest from the registry, maps it onto your stack, and builds an install plan - files, tables, env vars.',
   },
   {
     num: '03',
@@ -120,7 +120,7 @@ export const workflowSteps = [
     title: 'Configure & migrate',
     cmd: 'drizzle-kit push',
     description:
-      'Set env vars step-by-step during the install flow. Sedim generates migrations for your ORM - run them, and the schema is ready.',
+      'Set env vars step-by-step during the install flow. Sedim adds its tables to your Drizzle config or Prisma schema. Run your migration, and the database is ready.',
   },
   {
     step: '04',

@@ -127,23 +127,10 @@ function middlewareToAuthImport(src: string): string {
 }
 
 // resolves the relative import path from src/sedim/auth-adapter.ts to the user's db instance.
-// auth-adapter.ts lands at src/sedim/auth-adapter.ts, so imports go up one level to src/
-// then into the db directory. We check common Drizzle conventions in priority order.
 function resolveDbInstanceImport(ctx: DetectedContext): string {
   const src = ctx.structure.srcDir ?? 'src'
-  // common Drizzle db export locations, relative to src/sedim/
-  // priority: db/index > db/client > db > lib/db
-  const candidates = [
-    `../${src}/db/index.js`,
-    `../${src}/db/client.js`,
-    `../${src}/db.js`,
-    `../${src}/lib/db/index.js`,
-    `../${src}/lib/db.js`,
-  ]
-  // auth-adapter.ts is at src/sedim/, so relative to that: ../db/index.js
-  // we can't do async file existence checks here (sync context), so use the
-  // most common convention and let the comment guide the user if it's wrong
-  return `../db/index.js`
+  const file = ctx.structure.dbFile ?? `${src}/db/index.ts`
+  return `../${file.slice(src.length + 1).replace(/\.ts$/, '.js')}`
 }
 
 // builds conditional UI component exports for the barrel index

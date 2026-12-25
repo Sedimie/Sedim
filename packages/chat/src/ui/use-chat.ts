@@ -184,6 +184,21 @@ export function useChat() {
     [loadNewest, put],
   )
 
+  // a link such as /chat?conversation=<id>, which a notification opens too
+  const isOnline = status === 'online'
+  useEffect(() => {
+    if (!isOnline) return
+    const show = (id: unknown) => typeof id === 'string' && id && void open(id).catch(() => setActiveId(null))
+    const url = new URL(window.location.href)
+    show(url.searchParams.get('conversation'))
+    // once, so a reload does not jump back
+    url.searchParams.delete('conversation')
+    window.history.replaceState(window.history.state, '', url)
+    const onMessage = (event: MessageEvent) => show((event.data as { openConversation?: unknown } | null)?.openConversation)
+    navigator.serviceWorker?.addEventListener('message', onMessage)
+    return () => navigator.serviceWorker?.removeEventListener('message', onMessage)
+  }, [isOnline, open])
+
   const deliver = useCallback(
     async ({ clientId, conversationId, body, replyTo, files, uploaded = [] }: OutgoingMessage) => {
       setOutgoing(list => [...list.filter(o => o.clientId !== clientId), { clientId, conversationId, body, replyTo, files, uploaded }])

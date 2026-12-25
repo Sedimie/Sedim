@@ -14,12 +14,21 @@
     "ui": { "headless": true, "tailwind": false, "themes": ["themed"] }
   },
   "features": {
+    "users": ["sedim-auth", "own-users"],
     "delivery": ["single-server", "redis"],
     "people": ["everyone", "separate-companies"],
     "ui": ["styled", "themed", "headless"],
     "push": ["push"]
   },
   "featureMeta": {
+    "users": {
+      "prompt": "Who signs people in?",
+      "type": "select",
+      "options": {
+        "sedim-auth": { "label": "Sedim auth", "hint": "already connected" },
+        "own-users": { "label": "My own login", "hint": "you connect it in one file, chat-users.ts" }
+      }
+    },
     "delivery": {
       "prompt": "How many servers will run your app?",
       "type": "select",
@@ -54,7 +63,7 @@
       }
     }
   },
-  "requires": { "envVars": ["REDIS_URL"], "peerModules": ["auth"] },
+  "requires": { "envVars": ["REDIS_URL"], "peerModules": [] },
   "envVarMeta": {
     "REDIS_URL": {
       "description": "Redis that carries messages between your servers",

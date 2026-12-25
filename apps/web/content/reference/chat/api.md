@@ -4,19 +4,26 @@ description: Routes, events, limits and design of the chat module.
 slug: chat/api
 ---
 
-One-to-one and group chat for signed-in users. It uses the accounts and sessions of the auth module, so run `sedim add auth` first, then:
+One-to-one and group chat for signed-in users. With Sedim auth it is connected right away:
 
 ```bash
+sedim add auth
 sedim add chat
 ```
 
-It works with Next.js, Express, Hono and Fastify, in TypeScript, with Drizzle (Postgres or SQLite) or Prisma. The code lands in `src/sedim/chat` and is yours. Create the four `chat_*` tables with your normal migration command.
+With a login of your own, fill in three functions in `src/sedim/chat-users.ts`: who is signed in, and how to find someone by id and by email. Notifications and `sedim check` for chat need Sedim auth.
+
+```bash
+sedim add chat --with own-users
+```
+
+It works with Next.js, Express, Hono and Fastify, in TypeScript, with Drizzle (Postgres or SQLite) or Prisma. The code lands in `src/sedim/chat` and is yours. Sedim adds the `chat_*` tables to your Drizzle config or Prisma schema. Create them with your normal migration command.
 
 On Next.js you get a page at `/chat`. For a screen of your own, pick headless and use `useChat()`.
 
 ## Routes
 
-They are mounted at `/api/chat` on Next.js and at `/chat` elsewhere. Every request needs the session cookie. Bodies must be JSON, which also keeps out forged requests from other websites.
+They are mounted at `/api/chat` on Next.js and at `/chat` elsewhere. Every request needs a signed-in user. Bodies must be JSON, which also keeps out forged requests from other websites.
 
 | Route | Body | Result |
 | --- | --- | --- |

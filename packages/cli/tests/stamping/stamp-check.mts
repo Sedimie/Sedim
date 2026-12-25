@@ -11,6 +11,7 @@ import { createAuthPlanConfig } from '../../../auth/src/plan-config'
 import { createChatPlanConfig } from '../../../chat/src/plan-config'
 import { detect } from '../../src/detector/index'
 import { buildPlan } from '../../src/thinker/index'
+import { addToPrisma } from '../../src/writer/own-tables'
 import { writeFile } from '../../src/writer/write-file'
 
 const run = promisify(execFile)
@@ -84,8 +85,9 @@ async function makeProject(stack: string, dir: string): Promise<void> {
 const prismaEnv = { ...process.env, DATABASE_URL: 'file:./app.db' }
 
 async function setUpPrisma(dir: string): Promise<void> {
-  const models = await readFile(path.join(dir, 'src/sedim/auth/schema.prisma'), 'utf8')
-  await appendFile(path.join(dir, 'prisma/schema.prisma'), models)
+  // a project that already has users keeps them
+  await appendFile(path.join(dir, 'prisma/schema.prisma'), 'model User {\n  id    String @id\n  email String @unique\n  bio   String?\n}\n')
+  await addToPrisma(dir, await readFile(path.join(dir, 'src/sedim/auth/schema.prisma'), 'utf8'))
   await cp(path.join(path.dirname(fileURLToPath(import.meta.url)), 'flow.ts'), path.join(dir, 'src/flow.ts'))
   await run('npx', ['prisma', 'db', 'push'], { cwd: dir, env: prismaEnv })
 }
@@ -111,7 +113,7 @@ async function checkCombinations(dir: string, ctx: Awaited<ReturnType<typeof det
 // Chat goes on top of an installed auth, with each delivery and screen.
 async function checkChat(dir: string): Promise<void> {
   const ctx = { ...(await detect(dir)), supports: ['feature-blocks' as const] }
-  for (const selected of [['redis', 'styled', 'push'], ['single-server', 'headless']]) {
+  for (const selected of [['redis', 'headless', 'own-users'], ['redis', 'styled', 'push', 'sedim-auth'], ['single-server', 'headless', 'sedim-auth']]) {
     await rm(path.join(dir, 'src/sedim/chat'), { recursive: true, force: true })
     const config = createChatPlanConfig(ctx, selected)
     if (config._unsupportedReasons) throw new Error(config._unsupportedReasons.join('\n'))
@@ -137,7 +139,7 @@ app.listen(4399, () => console.log('ready'))
 
 /** Runs the app with Prisma and lets two people chat over HTTP. */
 async function runChat(dir: string): Promise<void> {
-  await appendFile(path.join(dir, 'prisma/schema.prisma'), await readFile(path.join(dir, 'src/sedim/chat/schema.prisma'), 'utf8'))
+  await addToPrisma(dir, await readFile(path.join(dir, 'src/sedim/chat/schema.prisma'), 'utf8'))
   await run('npx', ['prisma', 'db', 'push'], { cwd: dir, env: prismaEnv })
   await put(dir, 'src/server.ts', server)
   const app = spawn(process.execPath, ['--import', 'tsx', 'src/server.ts'], { cwd: dir, env: { ...prismaEnv, AUTH_SECRET: 'x'.repeat(32) }, stdio: ['ignore', 'pipe', 'inherit'] })

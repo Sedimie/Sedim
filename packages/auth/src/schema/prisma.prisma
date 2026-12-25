@@ -1,6 +1,5 @@
 // ── Auth models ───────────────────────────────────────────────
-// Copy these into prisma/schema.prisma, then run: npx prisma migrate dev
-// If you already have a User model, add the missing fields and relations to it.
+// sedim add and sedim upgrade put what is missing here into your Prisma schema. Then run: npx prisma migrate dev
 // Keep every model, also for features you did not select: the login code uses them.
 
 model User {

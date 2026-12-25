@@ -14,7 +14,8 @@ export const users = sqliteTable('users', {
   id: text('id').primaryKey(),
   email: text('email').notNull().unique(),
   // #if rbac | abac
-  role: text('role').notNull().default('user'),
+  // without notNull, because drizzle-kit push would empty the table to add it later. Old rows get the default
+  role: text('role').default('user'),
   // #endif
   emailVerified: integer('email_verified', { mode: 'boolean' }).notNull().default(false),
   passwordHash: text('password_hash'),

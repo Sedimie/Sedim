@@ -24,6 +24,7 @@ import {
   outdatedFiles,
   recordFeatures,
 } from '../writer/stamped'
+import { migrationNote } from '../writer/own-tables'
 import { runContinue } from './continue'
 import { runInit } from './init'
 
@@ -152,11 +153,10 @@ export async function runAdd(
   const selectedFeatures = mergeFeatures(
     manifest,
     installed,
-    options.upgrade
-      ? installed
-      : requested || ui.isUnattended()
-        ? resolveRequestedFeatures(manifest, requested ?? [], installed, defaultUI)
-        : await promptModuleFeatures(manifest, ctx, { defaultUI }),
+    // an upgrade can bring a question that nobody answered yet, and then takes its first answer
+    options.upgrade || requested || ui.isUnattended()
+      ? resolveRequestedFeatures(manifest, requested ?? [], installed, defaultUI)
+      : await promptModuleFeatures(manifest, ctx, { defaultUI }),
   )
 
   // ── build plan ───────────────────────────────────────────
@@ -176,7 +176,8 @@ export async function runAdd(
     for (const reason of unsupported) {
       ui.logError(reason)
     }
-    ui.showCancel('Cannot proceed. No files were written.')
+    ui.logError('No files were written.')
+    process.exit(1)
   }
 
   let plan: InstallPlan
@@ -193,7 +194,7 @@ export async function runAdd(
     const deleted = await deletedFiles(projectRoot)
     plan.filesToCreate = plan.filesToCreate.filter(f => !deleted.has(f.path))
     plan.injectionActions = []
-    for (const conflict of plan.conflictActions) conflict.resolution = 'skip'
+    for (const conflict of plan.conflictActions) if (conflict.level !== 'full') conflict.resolution = 'skip'
     const outdated = await outdatedFiles(projectRoot, plan.filesToCreate)
     if (outdated.length === 0) {
       if (!options.dryRun) await recordFeatures(projectRoot, moduleName, selectedFeatures)
@@ -223,16 +224,18 @@ export async function runAdd(
   // before the writer runs — writer only executes, never decides
   const pendingConflicts = plan.conflictActions.filter(c => c.resolution === 'pending-user-choice')
 
+  const blocking = pendingConflicts.filter(c => c.level === 'full')
+  if (blocking.length > 0 && !options.force) {
+    for (const conflict of blocking) ui.showConflict(conflict)
+    ui.logError('No files written. Fix this first, or use --force if you know better.')
+    process.exit(1)
+  }
+
   if (pendingConflicts.length > 0 && !options.force) {
     ui.logSection('Conflicts')
 
     for (const conflict of pendingConflicts) {
       ui.showConflict(conflict)
-
-      if (conflict.level === 'full') {
-        ui.logWarn('Full conflict detected — cannot proceed without --force.')
-        ui.showCancel('Cancelled — no files written.')
-      }
 
       const resolution = await ui.select<'skip' | 'overwrite'>(
         `How to handle "${conflict.file}"?`,
@@ -308,6 +311,8 @@ export async function runAdd(
   ui.logSection('Writing')
   const edited: string[] = []
   const merged: string[] = []
+  const changed: string[] = []
+  let hasNewTables = false
 
   const notes: string[] = []
   try {
@@ -337,15 +342,13 @@ export async function runAdd(
             const result = await writeFile(projectRoot, file, strategy)
             if (result === 'kept-edited') edited.push(file.path)
             if (result === 'merged') merged.push(file.path)
+            if (result !== 'skipped') changed.push(file.path)
             if (result !== 'kept-edited' && result !== 'skipped') written++
           }
           await recordFeatures(projectRoot, moduleName, selectedFeatures)
-          const schema = plan.filesToCreate.find(f => f.path.endsWith('/schema.ts'))
-          if (ctx.orm.value === 'drizzle' && schema) {
-            const { addToDrizzleConfig } = await import('../writer/drizzle-config.js')
-            const note = await addToDrizzleConfig(ctx, schema.path)
-            if (note) notes.push(note)
-          }
+          const { finishTables } = await import('../writer/own-tables.js')
+          notes.push(...(await finishTables(ctx, plan)))
+          hasNewTables = changed.some(p => /\/schema\.(ts|prisma)$/.test(p))
           return `${written} files written, ${plan.filesToCreate.length - written} left as they were`
         },
       },
@@ -400,9 +403,10 @@ export async function runAdd(
   if (merged.length > 0)
     ui.logInfo(`Merged the new version into files you had changed:\n${merged.join('\n')}`)
   if (edited.length > 0) ui.logWarn(editedFilesNote(edited))
+  if (hasNewTables) ui.logInfo(migrationNote(ctx))
   if (options.upgrade) {
     ui.logSuccess(
-      `${moduleName} upgraded. Look at the changes with git diff, migrate the database if a schema changed, and run your tests.`,
+      `${moduleName} upgraded. Look at the changes with git diff, then run your tests and sedim check.`,
     )
     return
   }

@@ -14,10 +14,13 @@ async function show({ title, body, conversationId }) {
 
 self.addEventListener('notificationclick', event => {
   event.notification.close()
+  const conversation = event.notification.tag
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(windows => {
       const open = windows.find(w => new URL(w.url).pathname === CHAT_PAGE)
-      return open ? open.focus() : self.clients.openWindow(CHAT_PAGE)
+      if (!open) return self.clients.openWindow(`${CHAT_PAGE}?conversation=${encodeURIComponent(conversation)}`)
+      open.postMessage({ openConversation: conversation })
+      return open.focus()
     }),
   )
 })

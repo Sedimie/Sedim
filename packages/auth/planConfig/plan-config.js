@@ -4736,7 +4736,8 @@ var users3 = sqliteTable("users", {
   id: text3("id").primaryKey(),
   email: text3("email").notNull().unique(),
   // #if rbac | abac
-  role: text3("role").notNull().default("user"),
+  // without notNull, because drizzle-kit push would empty the table to add it later. Old rows get the default
+  role: text3("role").default("user"),
   // #endif
   emailVerified: integer2("email_verified", { mode: "boolean" }).notNull().default(false),
   passwordHash: text3("password_hash"),
@@ -5164,10 +5165,11 @@ function createAuthPlanConfig(ctx, selectedFeatures) {
     outputPath: () => `${src}/sedim/auth-adapter.ts`,
     overwriteStrategy: "ask"
   });
-  if (orm === "drizzle") {
+  const dbFile = `${src}/db/index.ts`;
+  if (orm === "drizzle" && (ctx.structure.dbFile ?? dbFile) === dbFile) {
     templates.push({
       templateKey: "auth/db/client",
-      outputPath: () => `${src}/db/index.ts`,
+      outputPath: () => dbFile,
       overwriteStrategy: "skip"
       // never overwrite — user may have customised their db client
     });

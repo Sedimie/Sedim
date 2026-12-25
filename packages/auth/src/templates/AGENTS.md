@@ -7,10 +7,10 @@ Work in this order: compare what you need with this page, write `rules.ts`, then
 ## Finish the install
 
 // #if drizzle
-1. `drizzle.config.ts` knows the tables of Sedim. Put your own in `{{SRC_DIR}}/db/schema.ts`. Create them with `npx drizzle-kit push`, or migrate.
+1. `drizzle.config.ts` knows the tables of Sedim. Put your own in `{{SRC_DIR}}/db/schema.ts`. Create them with `npx drizzle-kit push`, or migrate. If you had a `users` table, auth uses that one, and Sedim added its columns there.
 // #endif
 // #if prisma
-1. Copy the models of `{{SRC_DIR}}/sedim/auth/schema.prisma` into your Prisma schema, then migrate.
+1. `sedim add` put the models into your Prisma schema. Create the tables with `npx prisma migrate dev`.
 // #endif
 2. Check `.env`: `AUTH_SECRET` (at least 32 characters), `APP_URL` (email links start with it), `DATABASE_URL` and the mail settings. Your app must load it.
 

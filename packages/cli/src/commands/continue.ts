@@ -7,6 +7,7 @@ import * as ui from '../showbaby/index'
 import { writeAuditEntry } from '../telemetry/audit-log'
 import { logger } from '../telemetry/logger'
 import { applyPlan } from '../writer/index'
+import { finishTables, migrationNote } from '../writer/own-tables'
 import { editedFilesNote } from '../writer/stamped'
 
 export async function runContinue(moduleName?: string): Promise<void> {
@@ -71,6 +72,8 @@ export async function runContinue(moduleName?: string): Promise<void> {
 
   try {
     const edited = await applyPlan(projectRoot, plan)
+    for (const note of await finishTables(ctx, plan)) ui.logInfo(note)
+    ui.logInfo(migrationNote(ctx))
     if (edited.length > 0) ui.logWarn(editedFilesNote(edited))
     await clearSession(projectRoot)
   } catch (err) {

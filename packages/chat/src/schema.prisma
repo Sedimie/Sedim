@@ -1,5 +1,5 @@
 // ── Chat models ───────────────────────────────────────────────
-// Copy these into prisma/schema.prisma, then run: npx prisma migrate dev
+// sedim add and sedim upgrade put what is missing here into your Prisma schema. Then run: npx prisma migrate dev
 
 model ChatConversation {
   id        String   @id
