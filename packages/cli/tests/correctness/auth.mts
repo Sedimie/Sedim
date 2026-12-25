@@ -194,7 +194,7 @@ async function changeEmail(world: World): Promise<void> {
 type Member = { userId: string; role: string }
 const myTeams = async (person: Person): Promise<{ id: string; name: string; role: string }[]> => (await person.browser.get('/auth/teams')).body?.teams ?? []
 
-/** `work` returns false if a request got no answer. The app may still finish it much later, so these keys are left alone from then on. */
+/** `work` returns false if a request got no answer, or its email did not come. Both may still happen much later, so these keys are left alone from then on. */
 async function alone(keys: string[], work: () => Promise<boolean>): Promise<void> {
   if (keys.some(key => locks.has(key))) return
   for (const key of keys) locks.add(key)
@@ -219,9 +219,12 @@ async function join(world: World): Promise<void> {
     const known = world.tokens(guest.email, team.name).length
     // without an answer it may still happen, and then it replaces the next invitation
     const invited = await boss.browser.post('/auth/teams/invite', { teamId: team.id, email: guest.email })
+    world.note('invited', { team: team.id, person: guest.id, by: boss.id, known, status: invited.status, error: invited.body?.error })
     if (!ok(invited)) return invited.status !== 0
     const token = await world.token(guest.email, known, team.name)
-    if (!token) return true
+    world.note('invitation arrived', { team: team.id, person: guest.id, token })
+    // a late email must not be taken for that of the next invitation
+    if (!token) return false
     const enter = () => world.insist(() => guest.browser.copy().post('/auth/teams/join', { token }))
     const answers = await Promise.all([enter(), enter()])
     world.note('join team', { team: team.id, person: guest.id, answers: answers.map(x => x.status) })
