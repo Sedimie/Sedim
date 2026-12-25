@@ -131,6 +131,22 @@ else welcome(result.data.user)
 
 If your API is on another origin, it must allow your site with CORS and credentials.
 
+## Databases
+
+| Database | How | Not possible yet |
+| --- | --- | --- |
+| Postgres, Neon, SQLite | Drizzle or Prisma | |
+| MySQL | Drizzle with `mysql2`, or Prisma | The driver `@planetscale/database` ([#114](https://github.com/Sedimie/Sedim/issues/114)) |
+| Turso | Drizzle | Prisma ([#115](https://github.com/Sedimie/Sedim/issues/115)) |
+| Cloudflare D1 | Drizzle, with Hono on Workers | Prisma, other frameworks ([#115](https://github.com/Sedimie/Sedim/issues/115)), chat ([#112](https://github.com/Sedimie/Sedim/issues/112)) |
+| MongoDB | The `mongodb` driver, also next to Mongoose | Prisma ([#115](https://github.com/Sedimie/Sedim/issues/115)) |
+
+- **Turso** takes its token in the address: `DATABASE_URL=libsql://<name>.turso.io?authToken=<token>`.
+- **Cloudflare Workers** cannot run Argon2, so passwords use scrypt there. One hash needs more than the 10 ms of CPU time of the free plan, so password logins need the paid one. Set `compatibility_date` to 2025-04-01 or later, with `nodejs_compat`.
+- **MySQL:** `josé@example.com` cannot sign up if `jose@example.com` has an account, and gets a server error ([#113](https://github.com/Sedimie/Sedim/issues/113)).
+- **Serverless:** each copy of a function counts login attempts for itself. Keep them in Redis with `rateLimiter.store` in `config.ts`. On D1 they are in the database already.
+- Neon, Turso and Workers were tested with local versions of their servers, not with the real services ([#116](https://github.com/Sedimie/Sedim/issues/116)).
+
 ## Another database
 
-Implement `DatabaseAdapter` from `adapters/types.ts` and pass it as `db` in `config.ts`. Drizzle and Prisma adapters are included.
+Implement `DatabaseAdapter` from `adapters/types.ts` and pass it as `db` in `config.ts`. Adapters for Drizzle, Prisma and MongoDB are included.

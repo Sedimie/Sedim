@@ -209,10 +209,12 @@ Auth is the first Sedim module. It ships with everything, none of it is a black 
 | MySQL | ✓ | ✓ |
 | Neon | ✓ | as PostgreSQL |
 | Turso | ✓ | not yet |
-| Cloudflare D1 | auth, with Hono on Workers | not yet |
+| Cloudflare D1 | auth only, with Hono on Workers ([#112](https://github.com/Sedimie/Sedim/issues/112)) | not yet |
 | MongoDB | with the `mongodb` driver, also next to Mongoose | no |
 
 Turso takes its token in the address: `DATABASE_URL=libsql://<name>.turso.io?authToken=<token>`. On serverless, keep login limits in Redis (`rateLimiter.store` in `config.ts`), because every copy of a function counts for itself. On D1 they are in the database.
+
+Known limits of each database: [auth reference](apps/web/content/reference/auth/api.md#databases).
 
 ### UI Tiers
 

@@ -82,5 +82,6 @@ With one server process, events stay in memory. With several, pick Redis in the 
 - Other members see the part of the email address before the `@` as the name. Change `toPerson` in `config.ts` to use your own profile names. A name is stored when someone joins.
 - Anyone signed in can find out whether an email address has an account by starting a conversation with it. That is why lookups are limited.
 - Signing out ends open streams: before the next message once 2 seconds have passed, and within 25 seconds if none arrives.
+- Chat does not run on Cloudflare Workers yet ([#112](https://github.com/Sedimie/Sedim/issues/112)). It runs on a normal server, also with Turso.
 - On SQLite, run `PRAGMA journal_mode = WAL` once when you connect. In our load test messages then arrived more than twice as fast.
 - Attachments are kept in a folder. For several servers, connect S3 or something like it: `AGENTS.md` in your project shows how.
