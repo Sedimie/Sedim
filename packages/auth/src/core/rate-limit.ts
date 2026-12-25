@@ -48,6 +48,10 @@ export const emailLimiter = createRateLimiter({ maxAttempts: 3, windowMs: 15 * M
 export const totpLimiter = createRateLimiter({ maxAttempts: 5, windowMs: 5 * MINUTE })
 /** Passwords asked for again before a change to the account, per user. */
 export const confirmLimiter = createRateLimiter({ maxAttempts: 5, windowMs: 5 * MINUTE })
+// #if teams
+/** New teams and invitations, per user. */
+export const inviteLimiter = createRateLimiter({ maxAttempts: 50, windowMs: 60 * MINUTE })
+// #endif
 
 export const buildLoginKey = (ip: string, email: string) => `login:${ip}:${email}`
 export const buildAccountKey = (email: string) => `account:${email}`

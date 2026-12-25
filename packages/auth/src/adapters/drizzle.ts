@@ -1,6 +1,12 @@
-import { isNull, or, type SQL } from 'drizzle-orm'
+import { inArray, isNull, or, type SQL } from 'drizzle-orm'
 import type { Session } from '../core/session.js'
 import type { DatabaseAdapter, User, OtpToken, OAuthAccount, TotpCredential, BackupCode, RefreshToken } from './types.js'
+// #if teams
+import type { Team, TeamInvite, TeamMember } from './types.js'
+// #endif
+// #if passkeys
+import type { Passkey } from './types.js'
+// #endif
 
 // ── Schema shape the adapter expects ─────────────────────────
 // The user owns their Drizzle schema. This adapter accepts the table
@@ -65,6 +71,14 @@ export interface AuthDrizzleSchema {
     expiresAt: Date
     createdAt: Date
   }>
+  // #if teams
+  teams: DrizzleTable<Team>
+  teamMembers: DrizzleTable<TeamMember>
+  teamInvites: DrizzleTable<TeamInvite>
+  // #endif
+  // #if passkeys
+  passkeys: DrizzleTable<Passkey>
+  // #endif
 }
 
 // Minimal Drizzle table interface — accepts any Drizzle table regardless of dialect.
@@ -129,6 +143,11 @@ export function createDrizzleAdapter(
   and: (...args: any[]) => unknown,
   lt: (...args: any[]) => unknown,
 ): DatabaseAdapter {
+  // #if teams
+  const { teams, teamMembers, teamInvites } = schema
+  const memberIs = (teamId: string, userId: string) => and(eq(teamMembers['teamId'], teamId), eq(teamMembers['userId'], userId))
+
+  // #endif
   return {
     // ── users ───────────────────────────────────────────────
 
@@ -163,6 +182,12 @@ export function createDrizzleAdapter(
       for (const table of [refreshTokens, sessions, otpTokens, oauthAccounts, totpCredentials, backupCodes]) {
         await db.delete(table).where(eq(table['userId'], id))
       }
+      // #if teams
+      await db.delete(teamMembers).where(eq(teamMembers['userId'], id))
+      // #endif
+      // #if passkeys
+      await db.delete(schema.passkeys).where(eq(schema.passkeys['userId'], id))
+      // #endif
       await db.delete(users).where(eq(users['id'], id))
     },
 
@@ -354,5 +379,83 @@ export function createDrizzleAdapter(
         lt(schema.refreshTokens['expiresAt'], new Date())
       )
     },
+    // #if teams
+
+    // ── teams ───────────────────────────────────────────────
+
+    async createTeam(team, owner) {
+      await db.insert(teams).values(team).returning()
+      await db.insert(teamMembers).values(owner).returning()
+    },
+    async findTeams(ids) {
+      return ids.length > 0 ? ((await db.select().from(teams).where(inArray(teams['id'], ids))) as Team[]) : []
+    },
+    async renameTeam(id, name) {
+      await db.update(teams).set({ name }).where(eq(teams['id'], id))
+    },
+    async deleteTeam(id) {
+      await db.delete(teamInvites).where(eq(teamInvites['teamId'], id))
+      await db.delete(teamMembers).where(eq(teamMembers['teamId'], id))
+      await db.delete(teams).where(eq(teams['id'], id))
+    },
+    async findTeamMember(teamId, userId) {
+      return ((await db.select().from(teamMembers).where(memberIs(teamId, userId)))[0] as TeamMember) ?? null
+    },
+    async listTeamMembers(by) {
+      const where = 'teamId' in by ? eq(teamMembers['teamId'], by.teamId) : eq(teamMembers['userId'], by.userId)
+      return (await db.select().from(teamMembers).where(where)) as TeamMember[]
+    },
+    async addTeamMember(member) {
+      const isMember = async () => (await db.select().from(teamMembers).where(memberIs(member.teamId, member.userId))).length > 0
+      if (await isMember()) return
+      try {
+        await db.insert(teamMembers).values(member).returning()
+      } catch (err) {
+        if (!(await isMember())) throw err // else another request was faster
+      }
+    },
+    async setTeamRole(teamId, userId, role) {
+      await db.update(teamMembers).set({ role }).where(memberIs(teamId, userId))
+    },
+    async removeTeamMember(teamId, userId) {
+      await db.delete(teamMembers).where(memberIs(teamId, userId))
+    },
+    async createTeamInvite(invite) {
+      await db.insert(teamInvites).values(invite).returning()
+    },
+    async findTeamInvite(by) {
+      const where = 'id' in by ? eq(teamInvites['id'], by.id) : eq(teamInvites['tokenHash'], by.tokenHash)
+      return ((await db.select().from(teamInvites).where(where))[0] as TeamInvite) ?? null
+    },
+    async listTeamInvites(teamId) {
+      return (await db.select().from(teamInvites).where(eq(teamInvites['teamId'], teamId))) as TeamInvite[]
+    },
+    async deleteTeamInvite(id) {
+      return (await db.delete(teamInvites).where(eq(teamInvites['id'], id)).returning()).length > 0
+    },
+    // #endif
+    // #if passkeys
+
+    // ── passkeys ────────────────────────────────────────────
+
+    async createPasskey(passkey) {
+      await db.insert(schema.passkeys).values(passkey).returning()
+    },
+    async findPasskey(id) {
+      return ((await db.select().from(schema.passkeys).where(eq(schema.passkeys['id'], id)))[0] as Passkey) ?? null
+    },
+    async listPasskeys(userId) {
+      return (await db.select().from(schema.passkeys).where(eq(schema.passkeys['userId'], userId))) as Passkey[]
+    },
+    async setPasskeyCounter(id, counter) {
+      await db.update(schema.passkeys).set({ counter }).where(eq(schema.passkeys['id'], id))
+    },
+    async deletePasskey(id) {
+      await db.delete(schema.passkeys).where(eq(schema.passkeys['id'], id))
+    },
+    async deletePasskeysOf(userId) {
+      await db.delete(schema.passkeys).where(eq(schema.passkeys['userId'], userId))
+    },
+    // #endif
   }
 }

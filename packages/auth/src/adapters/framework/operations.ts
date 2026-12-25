@@ -194,7 +194,7 @@ async function signIn(db: DatabaseAdapter, user: User): Promise<SignIn> {
   return { ...(await startSession(db, user)), needsTotp: false }
 }
 
-async function startSession(db: DatabaseAdapter, user: User): Promise<{ user: User; token: string; session: Session }> {
+export async function startSession(db: DatabaseAdapter, user: User): Promise<{ user: User; token: string; session: Session }> {
   const token = generateSessionToken()
   const session = buildSession(hashSessionToken(token), user.id)
   await db.createSession(session)
@@ -239,7 +239,7 @@ export async function validateRequest(
 // #if magic-link | oauth-*
 /**
  * Call when a sign-in proves the user owns the email address. If the account never proved
- * that before, someone else may have created it, so its password, 2FA and sessions are removed.
+ * that before, someone else may have created it, so its password, passkeys, 2FA and sessions are removed.
  * The owner can set a new password with a reset.
  */
 async function confirmEmail(db: DatabaseAdapter, user: User): Promise<User> {
@@ -247,6 +247,9 @@ async function confirmEmail(db: DatabaseAdapter, user: User): Promise<User> {
   await db.deleteAllUserSessions(user.id)
   await db.deleteTotpCredential(user.id)
   await db.deleteAllBackupCodes(user.id)
+  // #if passkeys
+  await db.deletePasskeysOf(user.id)
+  // #endif
   return db.updateUser(user.id, { emailVerified: true, passwordHash: null })
 }
 // #endif
@@ -694,13 +697,14 @@ export async function confirmPasswordReset(
 
   if (!(await db.deleteOtpToken(otp.id))) return { ok: false, error: 'token-invalid' }
 
-  // #if totp
-  // The first proof of the address. Someone else may have made the account and locked it with their 2FA
+  // The first proof of the address. Someone else may have made the account and kept a way in
   if (!(await db.findUserById(otp.userId))?.emailVerified) {
     await db.deleteTotpCredential(otp.userId)
     await db.deleteAllBackupCodes(otp.userId)
+    // #if passkeys
+    await db.deletePasskeysOf(otp.userId)
+    // #endif
   }
-  // #endif
   const user = await db.updateUser(otp.userId, {
     passwordHash: await hashPassword(newPassword),
     emailVerified: true,

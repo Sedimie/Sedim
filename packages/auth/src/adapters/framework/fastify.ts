@@ -6,6 +6,9 @@ import type { Session } from '../../core/session.js'
 import type { AuthConfig } from './framework-config.js'
 import { resolveConfig } from './framework-config.js'
 import { ACCOUNT_ROUTES, confirmEmailChange, handleAccount } from './account.js'
+// #if passkeys | teams
+import { ACCOUNT_PAGES, readAccount } from './account.js'
+// #endif
 import {
   isText,
   signupWithPassword,
@@ -259,9 +262,28 @@ export function createFastifyAuthPlugin(config: AuthConfig): FastifyPluginAsync 
       fastify.post(`/${route}`, async (req: FastifyRequest, reply: FastifyReply) => {
         const r = await handleAccount(rc, route, getToken(req, rc), (req.body ?? {}) as Record<string, unknown>)
         if (r.signedOut) clearSessionCookie(reply, rc)
+        // #if passkeys
+        if (r.session) setSessionCookie(reply, r.session.token, r.session.expiresAt, rc)
+        // #endif
         return reply.status(r.status).send(r.body)
       })
     }
+
+    // #if passkeys | teams
+    for (const page of ACCOUNT_PAGES) {
+      fastify.get(`/${page}`, async (req: FastifyRequest, reply: FastifyReply) => {
+        const r = await readAccount(
+          rc,
+          page,
+          getToken(req, rc),
+          // #if teams
+          (req.query as Record<string, unknown>)['teamId'],
+          // #endif
+        )
+        return reply.status(r.status).send(r.body)
+      })
+    }
+    // #endif
 
     fastify.get('/email/change/confirm', async (req: FastifyRequest, reply: FastifyReply) => {
       const r = await confirmEmailChange(rc, getToken(req, rc), (req.query as Record<string, unknown>)['token'])

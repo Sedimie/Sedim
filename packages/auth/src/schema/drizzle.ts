@@ -1,4 +1,10 @@
 import { pgTable, text, boolean, timestamp, integer } from 'drizzle-orm/pg-core'
+// #if passkeys | teams
+import { index } from 'drizzle-orm/pg-core'
+// #endif
+// #if teams
+import { primaryKey } from 'drizzle-orm/pg-core'
+// #endif
 
 // ── Auth schema for Drizzle — PostgreSQL dialect ──────────────
 // For MySQL use schema/drizzle-mysql.ts, for SQLite use schema/drizzle-sqlite.ts
@@ -74,6 +80,53 @@ export const refreshTokens = pgTable('refresh_tokens', {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 })
 
+// #if teams
+export const teams = pgTable('teams', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  createdAt: timestamp('created_at').notNull(),
+})
+
+export const teamMembers = pgTable(
+  'team_members',
+  {
+    teamId: text('team_id').notNull(),
+    userId: text('user_id').notNull(),
+    role: text('role').notNull(),
+    joinedAt: timestamp('joined_at').notNull(),
+  },
+  t => ({ pk: primaryKey({ columns: [t.teamId, t.userId] }), byUser: index('team_members_user').on(t.userId) }),
+)
+
+export const teamInvites = pgTable(
+  'team_invites',
+  {
+    id: text('id').primaryKey(),
+    teamId: text('team_id').notNull(),
+    email: text('email').notNull(),
+    role: text('role').notNull(),
+    tokenHash: text('token_hash').notNull().unique(),
+    expiresAt: timestamp('expires_at').notNull(),
+  },
+  t => ({ byTeam: index('team_invites_team').on(t.teamId) }),
+)
+
+// #endif
+// #if passkeys
+export const passkeys = pgTable(
+  'passkeys',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id').notNull(),
+    publicKey: text('public_key').notNull(),
+    counter: integer('counter').notNull(),
+    name: text('name').notNull(),
+    createdAt: timestamp('created_at').notNull(),
+  },
+  t => ({ byUser: index('passkeys_user').on(t.userId) }),
+)
+
+// #endif
 export const authSchema = {
   users,
   sessions,
@@ -82,4 +135,12 @@ export const authSchema = {
   totpCredentials,
   backupCodes,
   refreshTokens,
+  // #if teams
+  teams,
+  teamMembers,
+  teamInvites,
+  // #endif
+  // #if passkeys
+  passkeys,
+  // #endif
 }

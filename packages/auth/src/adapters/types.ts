@@ -60,6 +60,48 @@ export interface RefreshToken {
   createdAt: Date
 }
 
+// #if teams
+// ── Teams ─────────────────────────────────────────────────────
+
+export type TeamRole = 'owner' | 'admin' | 'member'
+
+export interface Team {
+  id: string
+  name: string
+  createdAt: Date
+}
+
+export interface TeamMember {
+  teamId: string
+  userId: string
+  role: TeamRole
+  joinedAt: Date
+}
+
+export interface TeamInvite {
+  id: string
+  teamId: string
+  email: string
+  role: TeamRole
+  tokenHash: string
+  expiresAt: Date
+}
+
+// #endif
+// #if passkeys
+// ── Passkeys ──────────────────────────────────────────────────
+
+export interface Passkey {
+  id: string // chosen by the device, base64url
+  userId: string
+  publicKey: string // base64url
+  /** Goes up with each use on some devices. If it goes back, the key was copied. */
+  counter: number
+  name: string
+  createdAt: Date
+}
+
+// #endif
 // ── DatabaseAdapter ───────────────────────────────────────────
 // The contract every ORM adapter must implement.
 // The core never imports Drizzle, Prisma, or any DB client directly —
@@ -117,6 +159,36 @@ export interface DatabaseAdapter {
   findRefreshToken(id: string): Promise<RefreshToken | null>
   deleteRefreshToken(id: string): Promise<void>
   deleteExpiredRefreshTokens(): Promise<void>
+  // #if teams
+
+  // teams
+  createTeam(team: Team, owner: TeamMember): Promise<void>
+  findTeams(ids: string[]): Promise<Team[]>
+  renameTeam(id: string, name: string): Promise<void>
+  /** With its members and invitations. */
+  deleteTeam(id: string): Promise<void>
+  findTeamMember(teamId: string, userId: string): Promise<TeamMember | null>
+  listTeamMembers(by: { teamId: string } | { userId: string }): Promise<TeamMember[]>
+  /** Does nothing if they are a member already. */
+  addTeamMember(member: TeamMember): Promise<void>
+  setTeamRole(teamId: string, userId: string, role: TeamRole): Promise<void>
+  removeTeamMember(teamId: string, userId: string): Promise<void>
+  createTeamInvite(invite: TeamInvite): Promise<void>
+  findTeamInvite(by: { id: string } | { tokenHash: string }): Promise<TeamInvite | null>
+  listTeamInvites(teamId: string): Promise<TeamInvite[]>
+  /** Returns true for the one caller that deleted it. */
+  deleteTeamInvite(id: string): Promise<boolean>
+  // #endif
+  // #if passkeys
+
+  // passkeys
+  createPasskey(passkey: Passkey): Promise<void>
+  findPasskey(id: string): Promise<Passkey | null>
+  listPasskeys(userId: string): Promise<Passkey[]>
+  setPasskeyCounter(id: string, counter: number): Promise<void>
+  deletePasskey(id: string): Promise<void>
+  deletePasskeysOf(userId: string): Promise<void>
+  // #endif
 }
 
 // ── SessionTransport ──────────────────────────────────────────

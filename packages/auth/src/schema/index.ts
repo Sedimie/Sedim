@@ -21,6 +21,8 @@ export type AuthFeature =
   | 'jwt'
   | 'rbac'
   | 'abac'
+  | 'teams'
+  | 'passkeys'
 
 /**
  * Returns the DB table names required for a given set of selected features.
@@ -51,6 +53,12 @@ export function getRequiredTables(features: AuthFeature[]): string[] {
         break
       case 'jwt':
         required.add('refresh_tokens')
+        break
+      case 'teams':
+        for (const table of ['teams', 'team_members', 'team_invites']) required.add(table)
+        break
+      case 'passkeys':
+        required.add('passkeys')
         break
       case 'email-password':
         break

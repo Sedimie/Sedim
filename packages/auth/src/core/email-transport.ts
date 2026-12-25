@@ -276,3 +276,17 @@ export function buildEmailChangeEmail(opts: { email: string; url: string }): Ema
 export function buildNoticeEmail(opts: { email: string; message: string }): EmailOptions {
   return { to: opts.email, subject: 'Your account', html: `<p>${opts.message}</p>`, text: opts.message }
 }
+// #if teams
+
+const escapeHtml = (text: string) => text.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`)
+
+export function buildTeamInviteEmail(opts: { email: string; team: string; from: string; url: string }): EmailOptions {
+  const [team, from] = [escapeHtml(opts.team), escapeHtml(opts.from)]
+  return {
+    to: opts.email,
+    subject: `Invitation to ${opts.team}`,
+    html: `<p>${from} invited you to the team ${team}.</p><p><a href="${opts.url}">Join the team</a></p><p>The link works for 7 days, for an account with this email address.</p>`,
+    text: `${opts.from} invited you to the team ${opts.team}. Join it here: ${opts.url}\n\nThe link works for 7 days, for an account with this email address.`,
+  }
+}
+// #endif

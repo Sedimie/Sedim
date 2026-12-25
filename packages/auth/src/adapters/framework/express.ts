@@ -7,6 +7,9 @@ import type { Session } from '../../core/session.js'
 import type { AuthConfig } from './framework-config.js'
 import { resolveConfig } from './framework-config.js'
 import { ACCOUNT_ROUTES, confirmEmailChange, handleAccount } from './account.js'
+// #if passkeys | teams
+import { ACCOUNT_PAGES, readAccount } from './account.js'
+// #endif
 import {
   isText,
   signupWithPassword, loginWithPassword, logout, validateRequest,
@@ -206,9 +209,28 @@ export function createExpressAuthRouter(config: AuthConfig): Router {
     router.post(`/${route}`, async (req: Request, res: Response) => {
       const r = await handleAccount(rc, route, getToken(req, rc), req.body)
       if (r.signedOut) clearSessionCookie(res, rc)
+      // #if passkeys
+      if (r.session) setSessionCookie(res, r.session.token, r.session.expiresAt, rc)
+      // #endif
       res.status(r.status).json(r.body)
     })
   }
+
+  // #if passkeys | teams
+  for (const page of ACCOUNT_PAGES) {
+    router.get(`/${page}`, async (req: Request, res: Response) => {
+      const r = await readAccount(
+        rc,
+        page,
+        getToken(req, rc),
+        // #if teams
+        req.query['teamId'],
+        // #endif
+      )
+      res.status(r.status).json(r.body)
+    })
+  }
+  // #endif
 
   router.get('/email/change/confirm', async (req: Request, res: Response) => {
     const r = await confirmEmailChange(rc, getToken(req, rc), req.query['token'])

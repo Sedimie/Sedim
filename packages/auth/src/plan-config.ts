@@ -26,6 +26,9 @@ export function createAuthPlanConfig(
   if (ctx.language.value === 'javascript') {
     unsupportedReasons.push('JavaScript-only projects are not yet supported. Auth requires TypeScript.')
   }
+  if (!features.some(f => ['email-password', 'magic-link'].includes(f) || f.startsWith('oauth-'))) {
+    unsupportedReasons.push('People need a way to create an account: add email-password, magic-link or an oauth provider.')
+  }
   if (framework === 'unknown') unsupportedReasons.push('Framework could not be detected. Run sedim init first.')
   if (orm === 'none') unsupportedReasons.push('No ORM detected. Auth requires Drizzle or Prisma.')
   if (orm === 'unknown') unsupportedReasons.push('ORM could not be detected. Run sedim init first.')
@@ -132,6 +135,14 @@ export function createAuthPlanConfig(
     outputPath: () => `${authDir}/adapters/framework/account.ts`,
     overwriteStrategy: 'skip',
   })
+  for (const feature of ['teams', 'passkeys'] as const) {
+    if (!has(feature)) continue
+    templates.push({
+      templateKey: `auth/adapters/framework/${feature}`,
+      outputPath: () => `${authDir}/adapters/framework/${feature}.ts`,
+      overwriteStrategy: 'skip',
+    })
+  }
   templates.push({
     templateKey: 'auth/adapters/framework/operations',
     outputPath: () => `${authDir}/adapters/framework/operations.ts`,
@@ -171,6 +182,7 @@ export function createAuthPlanConfig(
   const uiStyle = selectedFeatures.includes('tailwind') ? 'tailwind'
     : selectedFeatures.includes('themed') ? 'themed'
     : 'headless'
+  const extraForms = [has('totp') && 'TotpSetupForm', has('passkeys') && 'Passkeys', has('teams') && 'Teams'].filter(f => f !== false)
 
   // ── Stamp into detected React frontend companion ────────────
   // When Express/Hono is used alongside a React app (monorepo or sibling dirs),
@@ -228,11 +240,14 @@ export function createAuthPlanConfig(
         outputPath: () => `${feAuthDir}/TotpVerifyForm.tsx`,
         overwriteStrategy: 'skip',
       })
-      templates.push({
-        templateKey: 'auth/ui/TotpSetupForm',
-        outputPath: () => `${feAuthDir}/TotpSetupForm.tsx`,
-        overwriteStrategy: 'skip',
-      })
+    }
+
+    // forms with one look for every style, in the colors of the theme
+    if (extraForms.length > 0) {
+      for (const file of [...extraForms, 'form-styles']) {
+        const path = `${feAuthDir}/${file}.${file === 'form-styles' ? 'ts' : 'tsx'}`
+        templates.push({ templateKey: `auth/ui/${file}`, outputPath: () => path, overwriteStrategy: 'skip' })
+      }
     }
 
     // themed CSS tokens
@@ -294,11 +309,14 @@ export function createAuthPlanConfig(
         outputPath: () => `${authDir}/ui/TotpVerifyForm.tsx`,
         overwriteStrategy: 'skip',
       })
-      templates.push({
-        templateKey: 'auth/ui/TotpSetupForm',
-        outputPath: () => `${authDir}/ui/TotpSetupForm.tsx`,
-        overwriteStrategy: 'skip',
-      })
+    }
+
+    // forms with one look for every style, in the colors of the theme
+    if (extraForms.length > 0) {
+      for (const file of [...extraForms, 'form-styles']) {
+        const path = `${authDir}/ui/${file}.${file === 'form-styles' ? 'ts' : 'tsx'}`
+        templates.push({ templateKey: `auth/ui/${file}`, outputPath: () => path, overwriteStrategy: 'skip' })
+      }
     }
 
     // themed CSS tokens
@@ -328,6 +346,11 @@ export function createAuthPlanConfig(
         { templateKey: 'auth/templates/pages/login-verify', outputPath: () => `${src}/app/login/verify/page.tsx`, overwriteStrategy: 'ask' },
         { templateKey: 'auth/templates/pages/two-factor', outputPath: () => `${src}/app/two-factor/page.tsx`, overwriteStrategy: 'ask' },
       )
+    }
+    // invitations link to /join
+    for (const page of [has('passkeys') && 'passkeys', has('teams') && 'teams', has('teams') && 'join']) {
+      if (!page) continue
+      templates.push({ templateKey: `auth/templates/pages/${page}`, outputPath: () => `${src}/app/${page}/page.tsx`, overwriteStrategy: 'ask' })
     }
     if (selectedFeatures.includes('email-password')) {
       templates.push({
@@ -367,6 +390,13 @@ export function createAuthPlanConfig(
         outputPath: () => `${authDir}/check.ts`,
         overwriteStrategy: 'skip',
       })
+      if (has('passkeys')) {
+        templates.push({
+          templateKey: 'auth/templates/passkey-device',
+          outputPath: () => `${authDir}/passkey-device.ts`,
+          overwriteStrategy: 'skip',
+        })
+      }
     }
   }
 
@@ -548,9 +578,12 @@ export function createAuthPlanConfig(
   const dependencies: string[] = []
   if (core['hash-password']) dependencies.push('argon2@0.44')
   if (core['oidc']) dependencies.push('jose')
+  // 14 needs Node 22
+  if (has('passkeys')) dependencies.push('@simplewebauthn/server@13')
+  if (templates.some(t => t.templateKey === 'auth/ui/Passkeys')) dependencies.push('@simplewebauthn/browser@13')
   // email features use nodemailer (lazy-imported) as the default SMTP transport
   const devDependencies: string[] = []
-  if (features.includes('magic-link') || features.includes('email-password')) {
+  if (features.includes('magic-link') || features.includes('email-password') || features.includes('teams')) {
     dependencies.push('nodemailer')
     devDependencies.push('@types/nodemailer')
   }
@@ -602,7 +635,7 @@ export function createAuthPlanConfig(
       { key: 'DISCORD_CLIENT_SECRET', description: 'Discord OAuth client secret', required: true },
     )
   }
-  if (features.includes('magic-link') || features.includes('email-password')) {
+  if (features.includes('magic-link') || features.includes('email-password') || features.includes('teams')) {
     envVars.push(
       { key: 'SMTP_HOST', description: 'SMTP server hostname (e.g. smtp.resend.com)', required: true },
       { key: 'SMTP_PORT', description: 'SMTP port — 587 for TLS, 465 for SSL', example: '587', default: '587', required: true },

@@ -139,9 +139,36 @@ JSON in and out. Errors are `{ "error": code }`, missing fields 400. First `GET 
 | `POST {{API_BASE_PATH}}/sessions/revoke` | `sessionId` | `{ ok }` | 401 |
 | `POST {{API_BASE_PATH}}/sessions/revoke-all` | | `{ ok }` | 401 |
 | `POST {{API_BASE_PATH}}/logout` | | `{ ok }` | |
+// #if passkeys
+| `POST {{API_BASE_PATH}}/passkeys/options` | `password` | `{ options }` for `startRegistration` of `@simplewebauthn/browser` | 401, 403 `password-wrong`, 409 `too-many-passkeys` |
+| `POST {{API_BASE_PATH}}/passkeys/add` | `response, name` | 201 `{ passkey: { id, name, createdAt } }` | 400 `passkey-invalid`, 409 |
+| `GET {{API_BASE_PATH}}/passkeys` | | `{ passkeys }` | 401 |
+| `POST {{API_BASE_PATH}}/passkeys/remove` | `id, password` | `{ ok }` | 403, 404 |
+| `POST {{API_BASE_PATH}}/passkeys/login/options` | | `{ options }` for `startAuthentication` | |
+| `POST {{API_BASE_PATH}}/passkeys/login` | `response` | `{ user }`, signed in. No two-factor code, because the device checked the person | 401 `passkey-invalid` |
+// #endif
+// #if teams
+| `GET {{API_BASE_PATH}}/teams` | | `{ teams: [{ id, name, role }] }` | 401 |
+| `GET {{API_BASE_PATH}}/teams/members?teamId=` | | `{ team, members: [{ userId, email, role, joinedAt }], invites }` | 404 `team-not-found`, also for outsiders |
+| `POST {{API_BASE_PATH}}/teams/create` | `name` | 201 `{ team }`, you own it | 400 `name-required`, 429 |
+| `POST {{API_BASE_PATH}}/teams/invite` | `teamId, email`, and `role`: `member` or `admin` | `{ ok }`, emails a link to `APP_URL/join?token=` for 7 days | 403 `not-allowed`, 409 `already-member`, 429 |
+| `POST {{API_BASE_PATH}}/teams/join` | `token` | `{ teamId }` | 403 `invite-for-another-email`, 400 |
+| `POST {{API_BASE_PATH}}/teams/invite/cancel` | `inviteId` | `{ ok }` | 403, 404 |
+| `POST {{API_BASE_PATH}}/teams/role` | `teamId, userId, role` | `{ ok }`. Only the owner. `owner` hands the team over | 403, 404 |
+| `POST {{API_BASE_PATH}}/teams/remove` | `teamId, userId` | `{ ok }`, also for leaving yourself | 403 `not-allowed` or `owner-stays`, 404 |
+| `POST {{API_BASE_PATH}}/teams/rename` or `/teams/delete` | `teamId`, `name` | `{ ok }`. Delete is for the owner | 403, 404 |
+// #endif
 
 People without a password (magic link, OAuth) send none: they need to have signed in within 10 minutes, or get 403 `sign-in-again`.
 
+// #if teams
+**Data of a team:** give your own tables a `teamId`, and check the role in every route that takes one: `const role = await teamRole(authConfig.db, user.id, teamId)` from `sedim/auth` is `owner`, `admin`, `member` or null. Answer 404 when it is null. Before a team is deleted, nothing removes your rows: delete them first, or add it to `teams/delete` in `adapters/framework/teams.ts`. Someone who owns a team with other people gets 409 `team-needs-owner` on `account/delete`.
+
+// #endif
+// #if passkeys
+**Passkeys** belong to the domain of `APP_URL`. If that changes, people have to add them again.
+
+// #endif
 // #if totp
 **Two-factor and unconfirmed addresses:** until someone has confirmed their address, the owner of that mailbox can take the account back with a password reset or a sign-in link, and that removes its 2FA. So nobody can lock you out of your own address. With `confirmEmailBefore2fa: true` people confirm first (400 `email-unverified`), and 2FA always holds.
 

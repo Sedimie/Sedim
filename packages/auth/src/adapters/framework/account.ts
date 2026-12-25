@@ -11,6 +11,12 @@ import type { Session } from '../../core/session.js'
 import type { User } from '../types.js'
 import type { ResolvedAuthConfig } from './framework-config.js'
 import { isEmail, isPasswordLength, isText, normalizeEmail, validateRequest } from './operations.js'
+// #if passkeys
+import { handlePasskeys, loginWithPasskey, passkeyLoginOptions } from './passkeys.js'
+// #endif
+// #if teams
+import { handleTeams, leaveTeams, listTeams, readTeam } from './teams.js'
+// #endif
 
 export const ACCOUNT_ROUTES = [
   // #if email-password
@@ -18,17 +24,51 @@ export const ACCOUNT_ROUTES = [
   // #endif
   'email/change',
   'account/delete',
+  // #if passkeys
+  'passkeys/login/options',
+  'passkeys/login',
+  'passkeys/options',
+  'passkeys/add',
+  'passkeys/remove',
+  // #endif
+  // #if teams
+  'teams/create',
+  'teams/rename',
+  'teams/delete',
+  'teams/invite',
+  'teams/invite/cancel',
+  'teams/join',
+  'teams/role',
+  'teams/remove',
+  // #endif
 ] as const
+// #if passkeys | teams
+
+/** What people read about their account. */
+export const ACCOUNT_PAGES = [
+  // #if passkeys
+  'passkeys',
+  // #endif
+  // #if teams
+  'teams',
+  'teams/members',
+  // #endif
+] as const
+// #endif
 
 export interface AccountReply {
   status: number
   body: Record<string, unknown>
   /** The session is gone, so its cookie has to go too. */
   signedOut?: boolean
+  // #if passkeys
+  /** They signed in with this answer. */
+  session?: { token: string; expiresAt: Date }
+  // #endif
 }
 
-const refuse = (status: number, error: string): AccountReply => ({ status, body: { error } })
-const done: AccountReply = { status: 200, body: { ok: true } }
+export const refuse = (status: number, error: string): AccountReply => ({ status, body: { error } })
+export const done: AccountReply = { status: 200, body: { ok: true } }
 const FRESH_MS = 1000 * 60 * 10
 
 /** A stolen session must not be enough to take over or delete an account. Returns null when it is them. */
@@ -52,11 +92,27 @@ export async function handleAccount(
   sessionToken: string | null,
   body: Record<string, unknown>,
 ): Promise<AccountReply> {
+  // #if passkeys
+  if (route === 'passkeys/login/options') return passkeyLoginOptions(rc)
+  if (route === 'passkeys/login') return loginWithPasskey(rc, body)
+  // #endif
   const current = await validateRequest(rc.db, sessionToken)
   if (!current) return refuse(401, 'unauthorized')
   const { user, session } = current
+  // #if teams
+  if (route.startsWith('teams/')) return handleTeams(rc, route, user, body)
+  // #endif
   const notify = (message: string) =>
     sendEmail(buildNoticeEmail({ email: user.email, message }), rc.email).catch(console.error)
+  // #if passkeys
+  if (route.startsWith('passkeys/')) {
+    // the challenge of 'passkeys/add' proves that they passed this for 'passkeys/options'
+    const problem = route === 'passkeys/add' ? null : await notThem(user, session, body['password'])
+    const reply = problem ?? (await handlePasskeys(rc, route, user, body))
+    if (reply.status === 201) void notify('A passkey was added to your account. If this was not you, remove it and change your password.')
+    return reply
+  }
+  // #endif
 
   // #if email-password
   if (route === 'password/change') {
@@ -103,6 +159,10 @@ export async function handleAccount(
 
   const problem = await notThem(user, session, body['password'])
   if (problem) return problem
+  // #if teams
+  const stuck = await leaveTeams(rc.db, user.id)
+  if (stuck) return stuck
+  // #endif
   await rc.rules?.beforeDelete?.(user)
   await rc.db.deleteUser(user.id)
   void notify('Your account was deleted.')
@@ -141,3 +201,28 @@ export async function confirmEmailChange(
   sendEmail(buildNoticeEmail({ email: user.email, message }), rc.email).catch(console.error)
   return done
 }
+// #if passkeys | teams
+
+export async function readAccount(
+  rc: ResolvedAuthConfig,
+  page: (typeof ACCOUNT_PAGES)[number],
+  sessionToken: string | null,
+  // #if teams
+  teamId: unknown,
+  // #endif
+): Promise<AccountReply> {
+  const user = (await validateRequest(rc.db, sessionToken))?.user
+  if (!user) return refuse(401, 'unauthorized')
+  // #if teams
+  if (page === 'teams') return { status: 200, body: { teams: await listTeams(rc.db, user) } }
+  if (page === 'teams/members') return readTeam(rc.db, user, teamId)
+  // #endif
+  // #if passkeys
+  if (page === 'passkeys') {
+    const passkeys = await rc.db.listPasskeys(user.id)
+    return { status: 200, body: { passkeys: passkeys.map(({ id, name, createdAt }) => ({ id, name, createdAt })) } }
+  }
+  // #endif
+  return refuse(404, 'not-found')
+}
+// #endif

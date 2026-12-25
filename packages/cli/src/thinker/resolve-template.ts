@@ -164,6 +164,8 @@ function buildUiExports(features: string[]): string {
   if (features.includes('totp')) {
     lines.push(`export { TotpVerifyForm } from './ui/TotpVerifyForm.js'`)
   }
+  if (features.includes('passkeys')) lines.push(`export { PasskeyButton, PasskeyList } from './ui/Passkeys.js'`)
+  if (features.includes('teams')) lines.push(`export { JoinTeam, Teams } from './ui/Teams.js'`)
   return lines.length > 0 ? lines.join('\n') : ''
 }
 
@@ -220,6 +222,7 @@ function buildLoginPage(features: string[]): string {
   const imports: string[] = ["'use client'", '']
   if (hasPassword) imports.push(`import { LoginForm } from '@/sedim/auth/ui/LoginForm'`)
   if (hasMagicLink) imports.push(`import { MagicLinkForm } from '@/sedim/auth/ui/MagicLinkForm'`)
+  if (features.includes('passkeys')) imports.push(`import { PasskeyButton } from '@/sedim/auth/ui/Passkeys'`)
   if (hasOAuth) imports.push(`import { OAuthButton } from '@/sedim/auth/ui/OAuthButton'`)
 
   const divider = [
@@ -246,6 +249,7 @@ function buildLoginPage(features: string[]): string {
     if (hasPassword) body.push(divider)
     body.push(`      <MagicLinkForm />`)
   }
+  if (features.includes('passkeys')) body.push(divider, `      <PasskeyButton redirectTo="/dashboard" />`)
 
   if (hasPassword) {
     body.push(

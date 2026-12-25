@@ -32,7 +32,7 @@ export class Person {
   private cookies = new Map<string, string>()
   private csrf = ''
 
-  constructor(private base: string) {}
+  constructor(readonly base: string) {}
 
   async request(method: string, url: string, body?: unknown, headers?: Record<string, string>): Promise<Answer> {
     if (url.startsWith(AUTH) && method !== 'GET' && !this.csrf) this.csrf = (await this.get(`${AUTH}/csrf-token`)).body.token

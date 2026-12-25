@@ -9,6 +9,9 @@ import { startApp } from '../testing'
 // #if totp
 import { generateTotpCode } from './core/totp'
 // #endif
+// #if passkeys
+import { passkeyDevice } from './passkey-device'
+// #endif
 
 const AUTH = '{{API_BASE_PATH}}'
 const PASSWORD = 'correct horse battery'
@@ -99,5 +102,36 @@ test('two-factor login', async () => {
   assert.equal((await second.post(`${AUTH}/totp/backup`, { code: enabled.body.backupCodes[0] })).status, 200)
   assert.equal((await second.post(`${AUTH}/totp/disable`, { code: enabled.body.backupCodes[1] })).status, 200)
   assert.equal((await login(email)).answer.body.requiresTotp, undefined)
+})
+// #endif
+// #if teams
+
+test('teams: invite, join, and nobody else gets in', async () => {
+  const ann = await newPerson(app, 'team-owner@example.com')
+  const bob = await newPerson(app, 'team-member@example.com')
+  const eve = await newPerson(app, 'team-outsider@example.com')
+  const created = await ann.post(`${AUTH}/teams/create`, { name: 'Acme' })
+  assert.equal(created.status, 201, created.body.error)
+  const teamId = created.body.team.id
+  assert.equal((await ann.post(`${AUTH}/teams/invite`, { teamId, email: 'team-member@example.com' })).status, 200)
+  const token = (await link('team-member@example.com')).searchParams.get('token')
+  assert.equal((await eve.post(`${AUTH}/teams/join`, { token })).status, 403)
+  assert.equal((await bob.post(`${AUTH}/teams/join`, { token })).status, 200)
+  assert.equal((await bob.get(`${AUTH}/teams/members?teamId=${teamId}`)).body.members.length, 2)
+  assert.equal((await eve.get(`${AUTH}/teams/members?teamId=${teamId}`)).status, 404)
+})
+// #endif
+// #if passkeys
+
+test('passkeys: add one and sign in with it', async () => {
+  const ann = await newPerson(app, 'passkey@example.com')
+  const device = passkeyDevice(ann.base)
+  const { options } = (await ann.post(`${AUTH}/passkeys/options`, { password: PASSWORD })).body
+  const added = await ann.post(`${AUTH}/passkeys/add`, { name: 'Laptop', response: device.register(options) })
+  assert.equal(added.status, 201, added.body.error)
+  const visitor = app.visitor()
+  const asked = (await visitor.post(`${AUTH}/passkeys/login/options`)).body.options
+  assert.equal((await visitor.post(`${AUTH}/passkeys/login`, { response: device.signIn(asked) })).status, 200)
+  assert.equal((await visitor.get(`${AUTH}/session`)).body.user.email, 'passkey@example.com')
 })
 // #endif

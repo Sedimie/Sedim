@@ -18,6 +18,12 @@ model User {
   totpCredential TotpCredential?
   backupCodes    BackupCode[]
   refreshTokens  RefreshToken[]
+  // #if teams
+  teams          TeamMember[]
+  // #endif
+  // #if passkeys
+  passkeys       Passkey[]
+  // #endif
 }
 
 model Session {
@@ -90,3 +96,55 @@ model RefreshToken {
 
   @@index([userId])
 }
+// #if teams
+
+model Team {
+  id        String   @id
+  name      String
+  createdAt DateTime
+
+  members TeamMember[]
+  invites TeamInvite[]
+}
+
+model TeamMember {
+  teamId   String
+  userId   String
+  role     String
+  joinedAt DateTime
+
+  team Team @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([teamId, userId])
+  @@index([userId])
+}
+
+model TeamInvite {
+  id        String   @id
+  teamId    String
+  email     String
+  role      String
+  tokenHash String   @unique
+  expiresAt DateTime
+
+  team Team @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  @@index([teamId])
+}
+// #endif
+// #if passkeys
+
+model Passkey {
+  id        String   @id
+  userId    String
+  publicKey String   /// On MySQL add @db.Text
+  counter   Int
+  name      String
+  createdAt DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+// #endif

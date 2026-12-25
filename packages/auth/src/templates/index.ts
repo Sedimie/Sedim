@@ -21,6 +21,10 @@ export { hashPassword, verifyPassword, needsRehash } from './core/hash-password.
 // #endif
 export { generateSessionToken, hashSessionToken } from './core/generate-token.js'
 export { buildSession, validateSession } from './core/session.js'
+// #if teams
+export { teamRole } from './adapters/framework/teams.js'
+export type { Team, TeamMember, TeamRole } from './adapters/types.js'
+// #endif
 
 // ── Client exports ────────────────────────────────────────────
 export { useAuth } from './ui/use-auth.js'

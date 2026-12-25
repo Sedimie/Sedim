@@ -1,5 +1,11 @@
 import type { Session } from '../core/session.js'
 import type { DatabaseAdapter, User, OtpToken, OAuthAccount, TotpCredential, BackupCode, RefreshToken } from './types.js'
+// #if teams
+import type { Team, TeamInvite, TeamMember } from './types.js'
+// #endif
+// #if passkeys
+import type { Passkey } from './types.js'
+// #endif
 
 // ── Prisma client interface ───────────────────────────────────
 // We type only the models we use so this adapter doesn't need to
@@ -18,6 +24,14 @@ interface PrismaClient {
   totpCredential: PrismaModel<TotpCredential, { userId: string }, { userId: string; OR?: { lastUsedCounter: null | { lt: number } }[] }, { lastUsedCounter: number }>
   backupCode: PrismaModel<BackupCode, { id: string }, { id?: string; userId?: string; codeHash?: string; usedAt?: null }, { usedAt: Date }>
   refreshToken: PrismaModel<RefreshToken, { id: string }, { id?: string; expiresAt?: { lt: Date } }, { expiresAt: Date }>
+  // #if teams
+  team: PrismaModel<Team, { id: string }, { id?: string | { in: string[] } }, { name: string }>
+  teamMember: PrismaModel<TeamMember, { teamId_userId: { teamId: string; userId: string } }, { teamId?: string; userId?: string }, { role: string }>
+  teamInvite: PrismaModel<TeamInvite, { id: string } | { tokenHash: string }, { id?: string; teamId?: string }, { expiresAt: Date }>
+  // #endif
+  // #if passkeys
+  passkey: PrismaModel<Passkey, { id: string }, { id?: string; userId?: string }, { counter: number }>
+  // #endif
 }
 
 // No plain delete: deleting a row that is already gone must not throw, so deleteMany is used.
@@ -206,5 +220,76 @@ export function createPrismaAdapter(prisma: PrismaClient): DatabaseAdapter {
     async deleteExpiredRefreshTokens() {
       await prisma.refreshToken.deleteMany({ where: { expiresAt: { lt: new Date() } } })
     },
+    // #if teams
+
+    // ── teams ───────────────────────────────────────────────
+
+    async createTeam(team, owner) {
+      await prisma.team.create({ data: team })
+      await prisma.teamMember.create({ data: owner })
+    },
+    async findTeams(ids) {
+      return (await prisma.team.findMany({ where: { id: { in: ids } } })) as Team[]
+    },
+    async renameTeam(id, name) {
+      await prisma.team.updateMany({ where: { id }, data: { name } })
+    },
+    // members and invitations follow through onDelete: Cascade
+    async deleteTeam(id) {
+      await prisma.team.deleteMany({ where: { id } })
+    },
+    async findTeamMember(teamId, userId) {
+      return (await prisma.teamMember.findUnique({ where: { teamId_userId: { teamId, userId } } })) as TeamMember | null
+    },
+    async listTeamMembers(by) {
+      return (await prisma.teamMember.findMany({ where: by })) as TeamMember[]
+    },
+    async addTeamMember(member) {
+      await prisma.teamMember.create({ data: member }).catch((err: { code?: string }) => {
+        if (err.code !== 'P2002') throw err // they are a member already
+      })
+    },
+    async setTeamRole(teamId, userId, role) {
+      await prisma.teamMember.updateMany({ where: { teamId, userId }, data: { role } })
+    },
+    async removeTeamMember(teamId, userId) {
+      await prisma.teamMember.deleteMany({ where: { teamId, userId } })
+    },
+    async createTeamInvite(invite) {
+      await prisma.teamInvite.create({ data: invite })
+    },
+    async findTeamInvite(by) {
+      return (await prisma.teamInvite.findUnique({ where: by })) as TeamInvite | null
+    },
+    async listTeamInvites(teamId) {
+      return (await prisma.teamInvite.findMany({ where: { teamId } })) as TeamInvite[]
+    },
+    async deleteTeamInvite(id) {
+      return (await prisma.teamInvite.deleteMany({ where: { id } })).count > 0
+    },
+    // #endif
+    // #if passkeys
+
+    // ── passkeys ────────────────────────────────────────────
+
+    async createPasskey(passkey) {
+      await prisma.passkey.create({ data: passkey })
+    },
+    async findPasskey(id) {
+      return (await prisma.passkey.findUnique({ where: { id } })) as Passkey | null
+    },
+    async listPasskeys(userId) {
+      return (await prisma.passkey.findMany({ where: { userId } })) as Passkey[]
+    },
+    async setPasskeyCounter(id, counter) {
+      await prisma.passkey.updateMany({ where: { id }, data: { counter } })
+    },
+    async deletePasskey(id) {
+      await prisma.passkey.deleteMany({ where: { id } })
+    },
+    async deletePasskeysOf(userId) {
+      await prisma.passkey.deleteMany({ where: { userId } })
+    },
+    // #endif
   }
 }

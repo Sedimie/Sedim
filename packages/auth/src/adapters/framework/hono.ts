@@ -7,6 +7,9 @@ import type { Session } from '../../core/session.js'
 import type { AuthConfig } from './framework-config.js'
 import { resolveConfig } from './framework-config.js'
 import { ACCOUNT_ROUTES, confirmEmailChange, handleAccount } from './account.js'
+// #if passkeys | teams
+import { ACCOUNT_PAGES, readAccount } from './account.js'
+// #endif
 import {
   isText,
   signupWithPassword,
@@ -225,9 +228,28 @@ export function createHonoAuthRoutes(config: AuthConfig) {
     app.post(`/${route}`, async (c) => {
       const r = await handleAccount(resolved, route, getCookie(c, resolved.cookieName) ?? null, await readJson<Record<string, unknown>>(c.req))
       if (r.signedOut) deleteCookie(c, resolved.cookieName, { path: '/' })
+      // #if passkeys
+      if (r.session) setSessionCookie(c, r.session.token, r.session.expiresAt, resolved)
+      // #endif
       return c.json(r.body, r.status as 200)
     })
   }
+
+  // #if passkeys | teams
+  for (const page of ACCOUNT_PAGES) {
+    app.get(`/${page}`, async (c) => {
+      const r = await readAccount(
+        resolved,
+        page,
+        getCookie(c, resolved.cookieName) ?? null,
+        // #if teams
+        c.req.query('teamId'),
+        // #endif
+      )
+      return c.json(r.body, r.status as 200)
+    })
+  }
+  // #endif
 
   app.get('/email/change/confirm', async (c) => {
     const r = await confirmEmailChange(resolved, getCookie(c, resolved.cookieName) ?? null, c.req.query('token'))

@@ -162,6 +162,12 @@ export function createMockDb() {
       backupCodes = backupCodes.filter(c => c.userId !== userId)
     },
 
+    // teams and passkeys are tested on a real database
+    async listTeamMembers() {
+      return []
+    },
+    async deletePasskeysOf() {},
+
     async createRefreshToken(data: Omit<import('../../adapters/types.js').RefreshToken, 'createdAt'>) {
       const rt: import('../../adapters/types.js').RefreshToken = { ...data, createdAt: new Date() }
       refreshTokens.set(rt.id, rt)

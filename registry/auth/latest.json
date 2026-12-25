@@ -12,7 +12,11 @@
         "oauth_accounts",
         "totp_credentials",
         "backup_codes",
-        "refresh_tokens"
+        "refresh_tokens",
+        "teams",
+        "team_members",
+        "team_invites",
+        "passkeys"
       ],
       "requires": []
     },
@@ -39,8 +43,10 @@
       "oauth-google",
       "oauth-github",
       "oauth-discord",
-      "totp"
+      "totp",
+      "passkeys"
     ],
+    "teams": ["teams"],
     "authorization": [
       "rbac",
       "abac"
@@ -65,7 +71,8 @@
         "oauth-google": { "label": "Google OAuth", "hint": "sign in with Google" },
         "oauth-github": { "label": "GitHub OAuth", "hint": "sign in with GitHub" },
         "oauth-discord": { "label": "Discord OAuth", "hint": "sign in with Discord" },
-        "totp": { "label": "TOTP (2FA)", "hint": "Google Authenticator, Authy" }
+        "totp": { "label": "TOTP (2FA)", "hint": "Google Authenticator, Authy" },
+        "passkeys": { "label": "Passkeys", "hint": "fingerprint, face or security key" }
       }
     },
     "ui": {
@@ -86,6 +93,14 @@
             "colorful": { "label": "Colorful", "hint": "Neubrutalism" }
           }
         }
+      }
+    },
+    "teams": {
+      "prompt": "Do people work in teams?",
+      "type": "select",
+      "allowNone": true,
+      "options": {
+        "teams": { "label": "Teams", "hint": "roles and invitations by email" }
       }
     },
     "authorization": {

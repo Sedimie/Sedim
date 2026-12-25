@@ -12,6 +12,9 @@ import type { Session } from '../../core/session.js'
 import type { AuthConfig } from './framework-config.js'
 import { resolveConfig } from './framework-config.js'
 import { ACCOUNT_ROUTES, confirmEmailChange, handleAccount } from './account.js'
+// #if passkeys | teams
+import { ACCOUNT_PAGES, readAccount } from './account.js'
+// #endif
 import {
   isText,
   signupWithPassword,
@@ -163,6 +166,21 @@ export function createNextjsAuthHandlers(config: AuthConfig): {
       const sessions = await listUserSessions(resolved.db, sessionResult.user.id)
       return NextResponse.json({ sessions })
     }
+
+    // #if passkeys | teams
+    const page = ACCOUNT_PAGES.find(name => name === path)
+    if (page) {
+      const r = await readAccount(
+        resolved,
+        page,
+        await getSessionToken(resolved),
+        // #if teams
+        req.nextUrl.searchParams.get('teamId'),
+        // #endif
+      )
+      return NextResponse.json(r.body, { status: r.status })
+    }
+    // #endif
 
     // GET /api/auth/email/change/confirm?token=...
     if (path === 'email/change/confirm') {
@@ -457,6 +475,9 @@ export function createNextjsAuthHandlers(config: AuthConfig): {
     if (account) {
       const r = await handleAccount(resolved, account, await getSessionToken(resolved), body)
       if (r.signedOut) await clearSessionCookie(resolved)
+      // #if passkeys
+      if (r.session) await setSessionCookie(r.session.token, r.session.expiresAt, resolved)
+      // #endif
       return NextResponse.json(r.body, { status: r.status })
     }
 
