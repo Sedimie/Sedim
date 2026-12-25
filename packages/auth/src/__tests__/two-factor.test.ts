@@ -87,7 +87,7 @@ describe('turning 2FA on', () => {
 
   it('needs a confirmed email, because the first proof of an address removes 2FA', async () => {
     const u = await user()
-    expect(await startTotpSetup(db, u, SECRET, 'app')).toEqual({ ok: false, error: 'email-unverified' })
+    expect(await startTotpSetup(db, u, SECRET, 'app', { confirmEmailBefore2fa: true })).toEqual({ ok: false, error: 'email-unverified' })
   })
 
   it('cannot be used twice', async () => {

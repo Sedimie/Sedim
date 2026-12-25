@@ -157,6 +157,15 @@ export function createDrizzleAdapter(
       return rows[0] as User
     },
 
+    async deleteUser(id) {
+      const { users, sessions, otpTokens, oauthAccounts, totpCredentials, backupCodes, refreshTokens } = schema
+      // the account goes last, so a failure on the way can be tried again
+      for (const table of [refreshTokens, sessions, otpTokens, oauthAccounts, totpCredentials, backupCodes]) {
+        await db.delete(table).where(eq(table['userId'], id))
+      }
+      await db.delete(users).where(eq(users['id'], id))
+    },
+
     // ── sessions ────────────────────────────────────────────
 
     async createSession(session) {

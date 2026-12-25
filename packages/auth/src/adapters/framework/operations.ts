@@ -46,9 +46,9 @@ export function isText(...values: unknown[]): boolean {
 }
 
 // one address must be one account, however it is typed
-const normalizeEmail = (email: string) => email.trim().toLowerCase()
+export const normalizeEmail = (email: string) => email.trim().toLowerCase()
 
-const isEmail = (email: string) => email.length <= 254 && /^[^\s@]+@[^\s@]+$/.test(email)
+export const isEmail = (email: string) => email.length <= 254 && /^[^\s@]+@[^\s@]+$/.test(email)
 
 // #if email-password | magic-link | oauth-*
 /** The only place that creates accounts, so your rules cover every way to sign up. */
@@ -78,7 +78,7 @@ async function createUserOnce(
 // longer ones would only cost the server time
 const MAX_PASSWORD_LENGTH = 128
 
-function isPasswordLength(password: string, rules: AuthRules | undefined): boolean {
+export function isPasswordLength(password: string, rules: AuthRules | undefined): boolean {
   return password.length >= (rules?.minPasswordLength ?? 8) && password.length <= MAX_PASSWORD_LENGTH
 }
 
@@ -251,7 +251,15 @@ async function confirmEmail(db: DatabaseAdapter, user: User): Promise<User> {
 }
 // #endif
 
-// #if totp
+// #if email-password | totp
+/** Where the link in the email ends. */
+export const AFTER_VERIFY = [
+  // #if totp
+  '/two-factor',
+  // #endif
+  '/',
+][0]!
+
 /**
  * Confirms the address of a signed-in user without replacing their password.
  * The link only works in that user's own session: otherwise the owner of the address could
@@ -472,8 +480,7 @@ export async function startTotpSetup(
   issuer: string,
   rules?: AuthRules,
 ): Promise<AuthResult<{ setupToken: string; secret: string; uri: string }>> {
-  // The first proof of an address removes 2FA (see confirmEmail), so it has to come first.
-  if (!user.emailVerified && rules?.confirmEmailBefore2fa !== false) return { ok: false, error: 'email-unverified' }
+  if (!user.emailVerified && rules?.confirmEmailBefore2fa) return { ok: false, error: 'email-unverified' }
   if (await db.findTotpCredential(user.id)) return { ok: false, error: 'totp-already-enabled' }
 
   const secret = generateTotpSecret()
@@ -687,6 +694,13 @@ export async function confirmPasswordReset(
 
   if (!(await db.deleteOtpToken(otp.id))) return { ok: false, error: 'token-invalid' }
 
+  // #if totp
+  // The first proof of the address. Someone else may have made the account and locked it with their 2FA
+  if (!(await db.findUserById(otp.userId))?.emailVerified) {
+    await db.deleteTotpCredential(otp.userId)
+    await db.deleteAllBackupCodes(otp.userId)
+  }
+  // #endif
   const user = await db.updateUser(otp.userId, {
     passwordHash: await hashPassword(newPassword),
     emailVerified: true,

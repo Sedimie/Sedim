@@ -6,6 +6,7 @@ import type { User } from '../types.js'
 import type { Session } from '../../core/session.js'
 import type { AuthConfig } from './framework-config.js'
 import { resolveConfig } from './framework-config.js'
+import { ACCOUNT_ROUTES, confirmEmailChange, handleAccount } from './account.js'
 import {
   isText,
   signupWithPassword,
@@ -16,6 +17,7 @@ import {
   verifyMagicLink,
   createOAuthRedirect,
   handleOAuthCallback,
+  AFTER_VERIFY,
   completeTotpLogin,
   verifyBackupCode,
   startTotpSetup,
@@ -219,6 +221,19 @@ export function createHonoAuthRoutes(config: AuthConfig) {
     return c.json({ ok: true })
   })
 
+  for (const route of ACCOUNT_ROUTES) {
+    app.post(`/${route}`, async (c) => {
+      const r = await handleAccount(resolved, route, getCookie(c, resolved.cookieName) ?? null, await readJson<Record<string, unknown>>(c.req))
+      if (r.signedOut) deleteCookie(c, resolved.cookieName, { path: '/' })
+      return c.json(r.body, r.status as 200)
+    })
+  }
+
+  app.get('/email/change/confirm', async (c) => {
+    const r = await confirmEmailChange(resolved, getCookie(c, resolved.cookieName) ?? null, c.req.query('token'))
+    return r.status === 200 ? c.redirect(`${resolved.appUrl}/`) : c.json(r.body, r.status as 400)
+  })
+
   // #if magic-link
   // POST /magic-link
   app.post('/magic-link', async (c) => {
@@ -355,6 +370,9 @@ export function createHonoAuthRoutes(config: AuthConfig) {
     return c.json({ ok: true })
   })
 
+  // #endif
+
+  // #if email-password | totp
   app.post('/verify-email/request', async (c) => {
     const current = await validateRequest(resolved.db, getCookie(c, resolved.cookieName) ?? null)
     if (!current) return c.json({ error: 'unauthorized' }, 401)
@@ -372,7 +390,7 @@ export function createHonoAuthRoutes(config: AuthConfig) {
     if (!token) return c.json({ error: 'token required' }, 400)
     const result = await verifyEmail(resolved.db, current.user.id, token)
     if (!result.ok) return c.json({ error: result.error }, 400)
-    return c.redirect(`${resolved.appUrl}/two-factor`)
+    return c.redirect(`${resolved.appUrl}${AFTER_VERIFY}`)
   })
   // #endif
 

@@ -66,6 +66,11 @@ export function createPrismaAdapter(prisma: PrismaClient): DatabaseAdapter {
       return prisma.user.update({ where: { id }, data }) as Promise<User>
     },
 
+    // the other models follow through onDelete: Cascade
+    async deleteUser(id) {
+      await prisma.user.deleteMany({ where: { id } })
+    },
+
     // ── sessions ────────────────────────────────────────────
 
     async createSession(session) {

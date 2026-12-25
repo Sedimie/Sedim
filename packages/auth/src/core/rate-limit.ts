@@ -46,6 +46,8 @@ export const signupLimiter = createRateLimiter({ maxAttempts: 5, windowMs: 15 * 
 export const emailLimiter = createRateLimiter({ maxAttempts: 3, windowMs: 15 * MINUTE })
 /** Authenticator and backup codes, per user. */
 export const totpLimiter = createRateLimiter({ maxAttempts: 5, windowMs: 5 * MINUTE })
+/** Passwords asked for again before a change to the account, per user. */
+export const confirmLimiter = createRateLimiter({ maxAttempts: 5, windowMs: 5 * MINUTE })
 
 export const buildLoginKey = (ip: string, email: string) => `login:${ip}:${email}`
 export const buildAccountKey = (email: string) => `account:${email}`

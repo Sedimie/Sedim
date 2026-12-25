@@ -11,6 +11,7 @@ import type { User } from '../types.js'
 import type { Session } from '../../core/session.js'
 import type { AuthConfig } from './framework-config.js'
 import { resolveConfig } from './framework-config.js'
+import { ACCOUNT_ROUTES, confirmEmailChange, handleAccount } from './account.js'
 import {
   isText,
   signupWithPassword,
@@ -21,6 +22,7 @@ import {
   verifyMagicLink,
   createOAuthRedirect,
   handleOAuthCallback,
+  AFTER_VERIFY,
   completeTotpLogin,
   verifyBackupCode,
   startTotpSetup,
@@ -162,6 +164,12 @@ export function createNextjsAuthHandlers(config: AuthConfig): {
       return NextResponse.json({ sessions })
     }
 
+    // GET /api/auth/email/change/confirm?token=...
+    if (path === 'email/change/confirm') {
+      const r = await confirmEmailChange(resolved, await getSessionToken(resolved), req.nextUrl.searchParams.get('token'))
+      return r.status === 200 ? NextResponse.redirect(`${resolved.appUrl}/`) : NextResponse.json(r.body, { status: r.status })
+    }
+
     // #if magic-link
     // GET /api/auth/magic-link/verify?token=...
     if (path === 'magic-link/verify') {
@@ -181,7 +189,7 @@ export function createNextjsAuthHandlers(config: AuthConfig): {
     }
     // #endif
 
-    // #if totp
+    // #if email-password | totp
     // GET /api/auth/verify-email?token=...
     if (path === 'verify-email') {
       const current = await validateRequest(resolved.db, await getSessionToken(resolved))
@@ -190,7 +198,7 @@ export function createNextjsAuthHandlers(config: AuthConfig): {
       if (!token) return NextResponse.json({ error: 'token required' }, { status: 400 })
       const result = await verifyEmail(resolved.db, current.user.id, token)
       if (!result.ok) return NextResponse.json({ error: result.error }, { status: 400 })
-      return NextResponse.redirect(`${resolved.appUrl}/two-factor`)
+      return NextResponse.redirect(`${resolved.appUrl}${AFTER_VERIFY}`)
     }
     // #endif
 
@@ -404,6 +412,9 @@ export function createNextjsAuthHandlers(config: AuthConfig): {
       return NextResponse.json({ ok: true })
     }
 
+    // #endif
+
+    // #if email-password | totp
     // POST /api/auth/verify-email/request
     if (path === 'verify-email/request') {
       const current = await validateRequest(resolved.db, await getSessionToken(resolved))
@@ -441,6 +452,13 @@ export function createNextjsAuthHandlers(config: AuthConfig): {
       return NextResponse.json({ ok: true })
     }
     // #endif
+
+    const account = ACCOUNT_ROUTES.find(route => route === path)
+    if (account) {
+      const r = await handleAccount(resolved, account, await getSessionToken(resolved), body)
+      if (r.signedOut) await clearSessionCookie(resolved)
+      return NextResponse.json(r.body, { status: r.status })
+    }
 
     // POST /api/auth/sessions/revoke — revoke a single session
     if (path === 'sessions/revoke') {

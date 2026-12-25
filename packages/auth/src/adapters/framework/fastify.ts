@@ -5,6 +5,7 @@ import type { User } from '../types.js'
 import type { Session } from '../../core/session.js'
 import type { AuthConfig } from './framework-config.js'
 import { resolveConfig } from './framework-config.js'
+import { ACCOUNT_ROUTES, confirmEmailChange, handleAccount } from './account.js'
 import {
   isText,
   signupWithPassword,
@@ -15,6 +16,7 @@ import {
   verifyMagicLink,
   createOAuthRedirect,
   handleOAuthCallback,
+  AFTER_VERIFY,
   completeTotpLogin,
   verifyBackupCode,
   startTotpSetup,
@@ -253,6 +255,19 @@ export function createFastifyAuthPlugin(config: AuthConfig): FastifyPluginAsync 
       return { ok: true }
     })
 
+    for (const route of ACCOUNT_ROUTES) {
+      fastify.post(`/${route}`, async (req: FastifyRequest, reply: FastifyReply) => {
+        const r = await handleAccount(rc, route, getToken(req, rc), (req.body ?? {}) as Record<string, unknown>)
+        if (r.signedOut) clearSessionCookie(reply, rc)
+        return reply.status(r.status).send(r.body)
+      })
+    }
+
+    fastify.get('/email/change/confirm', async (req: FastifyRequest, reply: FastifyReply) => {
+      const r = await confirmEmailChange(rc, getToken(req, rc), (req.query as Record<string, unknown>)['token'])
+      return r.status === 200 ? reply.redirect(`${rc.appUrl}/`) : reply.status(r.status).send(r.body)
+    })
+
     // #if magic-link
     fastify.post('/magic-link', async (req: FastifyRequest, reply: FastifyReply) => {
       const { email } = (req.body ?? {}) as { email: string }
@@ -405,6 +420,9 @@ export function createFastifyAuthPlugin(config: AuthConfig): FastifyPluginAsync 
       return r.ok ? r.data : reply.status(r.error === 'rate-limited' ? 429 : 400).send({ error: r.error })
     })
 
+    // #endif
+
+    // #if email-password | totp
     fastify.post('/verify-email/request', async (req: FastifyRequest, reply: FastifyReply) => {
       const s = await validateRequest(rc.db, getToken(req, rc))
       if (!s) return reply.status(401).send({ error: 'unauthorized' })
@@ -422,7 +440,7 @@ export function createFastifyAuthPlugin(config: AuthConfig): FastifyPluginAsync 
       if (!isText(token)) return reply.status(400).send({ error: 'token required' })
       const r = await verifyEmail(rc.db, s.user.id, token!)
       if (!r.ok) return reply.status(400).send({ error: r.error })
-      return reply.redirect(`${rc.appUrl}/two-factor`)
+      return reply.redirect(`${rc.appUrl}${AFTER_VERIFY}`)
     })
     // #endif
 

@@ -46,9 +46,16 @@ export const authRules: AuthRules = {
   afterSignup: async (user, { input }) => {
     await db.insert(profiles).values({ userId: user.id })
   },
+  // May this person use another address? Needed once you have beforeSignup: without it, nobody can change theirs
+  beforeEmailChange: async (user, email) => {
+    if (email.endsWith('@blocked.com')) return { status: 403, error: 'domain-blocked' }
+  },
+  // before POST /account/delete removes the account. Delete your own data of this person here
+  beforeDelete: async user => {
+    await db.delete(profiles).where(eq(profiles.userId, user.id))
+  },
 // #if totp
-  // Default true: 2FA needs a confirmed email address first. Keep it if you have magic links or OAuth
-  confirmEmailBefore2fa: false,
+  confirmEmailBefore2fa: false, // the default, see below
 // #endif
 }
 ```
@@ -114,20 +121,29 @@ JSON in and out. Errors are `{ "error": code }`, missing fields 400. First `GET 
 | `GET {{API_BASE_PATH}}/oauth/:provider` | | goes to the provider and comes back signed in | 400 |
 // #endif
 // #if totp
-| `POST {{API_BASE_PATH}}/totp/setup` | | `{ secret, uri, setupToken }`. Show `uri` as a QR code. Not on yet, 10 minutes to enable | 400 `email-unverified`, see below, 401 |
-| `POST {{API_BASE_PATH}}/verify-email/request` | | `{ ok }`, emails a link that works while signed in | 401, 429 |
+| `POST {{API_BASE_PATH}}/totp/setup` | | `{ secret, uri, setupToken }`. Show `uri` as a QR code. Not on yet, 10 minutes to enable | 400 `totp-already-enabled`, 401 |
 | `POST {{API_BASE_PATH}}/totp/enable` | `setupToken, code` | `{ backupCodes }`, 10 of them, shown once. Two-factor is on | 400, 401 |
 | `POST {{API_BASE_PATH}}/totp/disable` | `code` | `{ ok }` | 400, 429 |
 | `POST {{API_BASE_PATH}}/totp/verify` or `/totp/backup` | `code` | `{ user }`, second step of the login | 401, 400 without `code`, 429 |
 // #endif
+// #if email-password | totp
+| `POST {{API_BASE_PATH}}/verify-email/request` | | `{ ok }`, emails a link that works while signed in and sets `emailVerified` | 401, 429 |
+// #endif
+// #if email-password
+| `POST {{API_BASE_PATH}}/password/change` | `password, newPassword` | `{ ok }`, signs out the other devices | 401, 403 `password-wrong`, 400 `password-length`, 429 |
+// #endif
+| `POST {{API_BASE_PATH}}/email/change` | `email, password` | `{ ok }`, emails a link to the new address. It changes when they open it, signed in | 401, 403 `password-wrong` or `email-change-off` (see Rules), 409 `email-taken`, 400, 429, yours |
+| `POST {{API_BASE_PATH}}/account/delete` | `password` | `{ ok }`, the account is gone | 401, 403 `password-wrong`, 429 |
 | `GET {{API_BASE_PATH}}/session` | | `{ user }` | 401 |
 | `GET {{API_BASE_PATH}}/sessions` | | `{ sessions: [{ id, createdAt, expiresAt }] }` | 401 |
 | `POST {{API_BASE_PATH}}/sessions/revoke` | `sessionId` | `{ ok }` | 401 |
 | `POST {{API_BASE_PATH}}/sessions/revoke-all` | | `{ ok }` | 401 |
 | `POST {{API_BASE_PATH}}/logout` | | `{ ok }` | |
 
+People without a password (magic link, OAuth) send none: they need to have signed in within 10 minutes, or get 403 `sign-in-again`.
+
 // #if totp
-**Two-factor needs a confirmed email address first**, unless `confirmEmailBefore2fa` is false in `rules.ts`. The price of false: someone can sign up with the address of another person, turn on 2FA and keep the owner out.
+**Two-factor and unconfirmed addresses:** until someone has confirmed their address, the owner of that mailbox can take the account back with a password reset or a sign-in link, and that removes its 2FA. So nobody can lock you out of your own address. With `confirmEmailBefore2fa: true` people confirm first (400 `email-unverified`), and 2FA always holds.
 
 // #endif
 ## Test your rules
@@ -158,6 +174,7 @@ Run it with `npx tsx --test test/*.test.ts`. The password of everyone from `app.
 - **Passwords:** Argon2id, 8 to 128 characters. A login takes as long and answers the same for an unknown email.
 - **Guessing:** 5 logins and 5 signups per address and email (refused ones count too, so use a new email for each try in your tests), 10 per email from all addresses in 15 minutes, 5 two-factor codes per user in 5 minutes. A reset lifts the lock.
 - **Codes and links** work once, also when two requests arrive at the same moment. A password reset ends all sessions and older links.
+- **Changes to an account** need the password again, and the old address gets an email about them.
 - **Sessions, reset tokens and backup codes** are stored as hashes, two-factor secrets encrypted. Cookies are httpOnly, and Secure when `NODE_ENV` is production.
 - **Email addresses** are trimmed and in lower case. Signup does not prove that someone owns the address: `user.emailVerified` tells you.
 - Extra fields in a request never reach the user row.

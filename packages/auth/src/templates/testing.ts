@@ -36,15 +36,17 @@ export class Person {
 
   async request(method: string, url: string, body?: unknown): Promise<Answer> {
     if (url.startsWith(AUTH) && method !== 'GET' && !this.csrf) this.csrf = (await this.get(`${AUTH}/csrf-token`)).body.token
+    // as in a browser: a DELETE without a body has no content type
+    const sends = method !== 'GET' && (method !== 'DELETE' || body !== undefined)
     const res = await fetch(this.base + url, {
       method,
       redirect: 'manual',
       headers: {
         cookie: [...this.cookies].map(([name, value]) => `${name}=${value}`).join('; '),
-        'content-type': 'application/json',
+        ...(sends && { 'content-type': 'application/json' }),
         'x-csrf-token': this.csrf,
       },
-      ...(method !== 'GET' && { body: JSON.stringify(body ?? {}) }),
+      ...(sends && { body: JSON.stringify(body ?? {}) }),
     })
     for (const cookie of res.headers.getSetCookie()) {
       const [, name, value] = /^([^=]+)=([^;]*)/.exec(cookie) ?? []

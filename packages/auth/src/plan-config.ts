@@ -128,6 +128,11 @@ export function createAuthPlanConfig(
     overwriteStrategy: 'skip',
   })
   templates.push({
+    templateKey: 'auth/adapters/framework/account',
+    outputPath: () => `${authDir}/adapters/framework/account.ts`,
+    overwriteStrategy: 'skip',
+  })
+  templates.push({
     templateKey: 'auth/adapters/framework/operations',
     outputPath: () => `${authDir}/adapters/framework/operations.ts`,
     overwriteStrategy: 'skip',

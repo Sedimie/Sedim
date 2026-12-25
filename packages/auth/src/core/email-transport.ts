@@ -252,3 +252,17 @@ export function buildVerifyEmail(opts: { email: string; verifyUrl: string }): Em
   const text = `Confirm your email\n\nOpen this link in the browser where you are signed in: ${opts.verifyUrl}\n\nIt expires in 1 hour. If you didn't request this, ignore this email.`
   return { to: opts.email, subject: 'Confirm your email', html, text }
 }
+
+export function buildEmailChangeEmail(opts: { email: string; url: string }): EmailOptions {
+  return {
+    to: opts.email,
+    subject: 'Confirm your new email',
+    html: `<p>Open this link in the browser where you are signed in. It expires in 1 hour.</p><p><a href="${opts.url}">Use this address for my account</a></p><p>If you didn't request this, ignore this email.</p>`,
+    text: `Open this link in the browser where you are signed in, to use this address for your account: ${opts.url}\n\nIt expires in 1 hour. If you didn't request this, ignore this email.`,
+  }
+}
+
+/** Tells people about a change to their account, in case it was not them. */
+export function buildNoticeEmail(opts: { email: string; message: string }): EmailOptions {
+  return { to: opts.email, subject: 'Your account', html: `<p>${opts.message}</p>`, text: opts.message }
+}

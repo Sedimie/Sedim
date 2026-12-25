@@ -43,12 +43,21 @@ export function createMockDb() {
       return users.get(id) ?? null
     },
 
-    async updateUser(id: string, data: Partial<Pick<import('../../adapters/types.js').User, 'emailVerified' | 'passwordHash' | 'failedLoginAttempts' | 'lockedAt'>>) {
+    async updateUser(id: string, data: Partial<Pick<import('../../adapters/types.js').User, 'email' | 'emailVerified' | 'passwordHash' | 'failedLoginAttempts' | 'lockedAt'>>) {
       const user = users.get(id)
       if (!user) throw new Error(`User ${id} not found`)
       const updated = { ...user, ...data }
       users.set(id, updated)
       return updated
+    },
+
+    async deleteUser(id: string) {
+      users.delete(id)
+      totp.delete(id)
+      backupCodes = backupCodes.filter(c => c.userId !== id)
+      for (const map of [sessions, otpTokens, refreshTokens]) {
+        for (const [key, row] of map) if (row.userId === id) map.delete(key)
+      }
     },
 
     async createSession(session: import('../../core/session.js').Session) {

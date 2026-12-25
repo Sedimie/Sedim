@@ -20,7 +20,7 @@ export interface OtpToken {
   id: string
   userId: string
   tokenHash: string // SHA-256 hash of the raw token — never store raw
-  type: 'magic-link' | 'email-verification' | 'password-reset'
+  type: 'magic-link' | 'email-verification' | 'password-reset' | 'email-change'
   expiresAt: Date
 }
 
@@ -70,7 +70,9 @@ export interface DatabaseAdapter {
   createUser(data: { email: string; passwordHash: string | null }): Promise<User>
   findUserByEmail(email: string): Promise<User | null>
   findUserById(id: string): Promise<User | null>
-  updateUser(id: string, data: Partial<Pick<User, 'emailVerified' | 'passwordHash' | 'failedLoginAttempts' | 'lockedAt'>>): Promise<User>
+  updateUser(id: string, data: Partial<Pick<User, 'email' | 'emailVerified' | 'passwordHash' | 'failedLoginAttempts' | 'lockedAt'>>): Promise<User>
+  /** Deletes the account and everything auth stores about it. */
+  deleteUser(id: string): Promise<void>
 
   // sessions
   createSession(session: Session): Promise<void>

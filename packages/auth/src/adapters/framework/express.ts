@@ -6,11 +6,12 @@ import type { User } from '../types.js'
 import type { Session } from '../../core/session.js'
 import type { AuthConfig } from './framework-config.js'
 import { resolveConfig } from './framework-config.js'
+import { ACCOUNT_ROUTES, confirmEmailChange, handleAccount } from './account.js'
 import {
   isText,
   signupWithPassword, loginWithPassword, logout, validateRequest,
   createMagicLink, verifyMagicLink, createOAuthRedirect, handleOAuthCallback,
-  completeTotpLogin, verifyBackupCode, startTotpSetup, enableTotp, disableTotp,
+  AFTER_VERIFY, completeTotpLogin, verifyBackupCode, startTotpSetup, enableTotp, disableTotp,
   createEmailVerification, verifyEmail, createPasswordResetToken, confirmPasswordReset,
   listUserSessions, revokeSession, revokeAllSessions,
   refreshAccessToken, revokeRefreshToken,
@@ -201,6 +202,20 @@ export function createExpressAuthRouter(config: AuthConfig): Router {
     res.status(200).json({ ok: true })
   })
 
+  for (const route of ACCOUNT_ROUTES) {
+    router.post(`/${route}`, async (req: Request, res: Response) => {
+      const r = await handleAccount(rc, route, getToken(req, rc), req.body)
+      if (r.signedOut) clearSessionCookie(res, rc)
+      res.status(r.status).json(r.body)
+    })
+  }
+
+  router.get('/email/change/confirm', async (req: Request, res: Response) => {
+    const r = await confirmEmailChange(rc, getToken(req, rc), req.query['token'])
+    if (r.status !== 200) { res.status(r.status).json(r.body); return }
+    res.redirect(`${rc.appUrl}/`)
+  })
+
   // #if magic-link
   router.post('/magic-link', async (req: Request, res: Response) => {
     const { email } = req.body as { email: string }
@@ -318,6 +333,9 @@ export function createExpressAuthRouter(config: AuthConfig): Router {
     res.status(200).json({ ok: true })
   })
 
+  // #endif
+
+  // #if email-password | totp
   router.post('/verify-email/request', async (req: Request, res: Response) => {
     const s = await validateRequest(rc.db, getToken(req, rc))
     if (!s) { res.status(401).json({ error: 'unauthorized' }); return }
@@ -335,7 +353,7 @@ export function createExpressAuthRouter(config: AuthConfig): Router {
     if (!isText(token)) { res.status(400).json({ error: 'token required' }); return }
     const r = await verifyEmail(rc.db, s.user.id, token!)
     if (!r.ok) { res.status(400).json({ error: r.error }); return }
-    res.redirect(`${rc.appUrl}/two-factor`)
+    res.redirect(`${rc.appUrl}${AFTER_VERIFY}`)
   })
   // #endif
 

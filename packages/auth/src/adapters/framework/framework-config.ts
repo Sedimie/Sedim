@@ -142,10 +142,17 @@ export interface AuthRules {
   /** Runs once for each new account, before the answer is sent. */
   afterSignup?(user: User, signup: SignupRequest): Promise<void> | void
   /**
-   * Default true: people confirm their email address before they turn on 2FA. Only set it to false
-   * without magic links and OAuth, because the first sign-in with those removes unconfirmed 2FA.
+   * True: people confirm their email address before they turn on 2FA. Default false: until the address is
+   * confirmed, whoever controls that mailbox can remove the 2FA, with a password reset for example.
    */
   confirmEmailBefore2fa?: boolean
+  /**
+   * May this person use another email address? Return a refusal to stop it. With a `beforeSignup` rule and
+   * without this one, addresses cannot be changed, so nobody gets around your signup rule.
+   */
+  beforeEmailChange?(user: User, email: string): Promise<Refusal | void> | Refusal | void
+  /** Runs before an account is deleted. Delete your own data of this person here. */
+  beforeDelete?(user: User): Promise<void> | void
 }
 
 // ── Auth config ───────────────────────────────────────────────

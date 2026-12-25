@@ -55,7 +55,7 @@ describe('codes and links work once, also at the same moment', () => {
 
   it('authenticator and backup codes', async () => {
     const u = await user()
-    const setup = await startTotpSetup(db, u, SECRET, 'app', { confirmEmailBefore2fa: false })
+    const setup = await startTotpSetup(db, u, SECRET, 'app')
     if (!setup.ok) throw new Error(setup.error)
     const code = (step: number) => generateTotpCode(setup.data.secret, Date.now() + step * 30_000)
     const on = await enableTotp(db, SECRET, u.id, setup.data.setupToken, code(-1))
