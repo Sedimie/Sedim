@@ -25,6 +25,7 @@ Sedim/
 │   ├── auth/          @sedim/auth   — the auth module (v0.2.0)
 │   ├── chat/          @sedim/chat   — the chat module, built on auth's users and sessions
 │   ├── jobs/          @sedim/jobs   — background jobs, works alone
+│   ├── notifications/ @sedim/notifications: inbox, email, push and preferences
 │   ├── cli/           @sedim/cli    — the Sedim CLI engine (v1.0.0)
 │   └── core/          @sedim/core   — shared types used by both
 ├── apps/
@@ -36,6 +37,7 @@ Sedim/
 ├── registry/
 │   ├── chat/latest.json
 │   ├── jobs/latest.json
+│   ├── notifications/latest.json
 │   └── auth/latest.json             Module manifest (loaded by CLI thinker)
 └── packages/cli/src/
     ├── commands/       8 commands: init, add, upgrade, check, continue, doctor, plan, diff
@@ -133,6 +135,17 @@ Routes, limits and known gaps: `apps/web/content/reference/chat/api.md`.
 - **Taking a job raises `attempts`**, and every later change asks for that number. So a server that lost a job can no longer change it. While a job runs, `runAt` is the time until which its server has it, renewed as long as it works.
 - **A schedule is one row** that moves on to its next time.
 - **No transactions on SQLite and MongoDB.** One "database is locked" error leaves a local libSQL connection unable to commit, and the file stays locked.
+
+## Notifications Module Architecture
+
+- **`service.ts` holds every rule.** `send` stores the inbox rows first, with an id made from kind, key and person, so the same key arrives once. Then it makes tasks for emails and pushes, and `deliver` does one.
+- **Only settings that someone changed are stored.** The rest comes from `kinds.ts`.
+- **Push is one file for two modules**: `chat/push`, `chat/ui/push-client` and `chat/ui/push-sw.js` are stamped by chat and by notifications. A site can only have one service worker at `/push-sw.js`, so both must install the same one.
+- After changing `plan-config.ts`, run `pnpm --filter @sedim/notifications build:plan`.
+
+Routes, limits and known gaps: `apps/web/content/reference/notifications/api.md`.
+
+---
 
 ## Connections Between Modules
 

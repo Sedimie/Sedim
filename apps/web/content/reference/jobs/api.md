@@ -47,7 +47,7 @@ A job has `run`, and if you want `attempts` (8), `timeoutMs` (10 minutes), `cron
 
 ## Together with other modules
 
-With Sedim auth, login links, invitations and the other emails become jobs, so they are tried again when the mail service is away. They are stored encrypted, because they hold login links. It does not matter which module you add first.
+With Sedim auth, login links, invitations and the other emails become jobs, so they are tried again when the mail service is away. They are stored encrypted, because they hold login links. The emails and pushes of the notifications module, and with it the pushes of chat, become jobs too. It does not matter which module you add first.
 
 ## Limits
 
@@ -55,6 +55,5 @@ With Sedim auth, login links, invitations and the other emails become jobs, so t
 - Not on Cloudflare Workers. Use Cloudflare Queues and Cron Triggers there ([#118](https://github.com/Sedimie/Sedim/issues/118)).
 - On SQLite, do not use `db.transaction(async ...)` while jobs run: it locks the whole file, and with a local libSQL file the lock can stay until the app restarts. Use `db.batch`.
 - The input is JSON, up to 100,000 characters. Jobs run in no fixed order, and there are no priorities. There is no screen for failed jobs and no function that is called for them, only the log and `jobs.list()` ([#119](https://github.com/Sedimie/Sedim/issues/119)).
-- Chat does not use jobs yet.
 - Tested on one computer, with real Postgres, MySQL and MongoDB servers and SQLite files, not with Vercel, Neon or Turso ([#116](https://github.com/Sedimie/Sedim/issues/116)).
 - In time zones with clock changes, a time between 1 and 3 at night can be skipped for a day.

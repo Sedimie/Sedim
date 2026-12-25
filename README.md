@@ -308,7 +308,7 @@ Module manifests live in the [`registry/`](https://github.com/Sedimie/Sedim/tree
 |---|---|
 | `auth` | Available |
 | `jobs` | Available: background jobs, retries and schedules ([reference](./apps/web/content/reference/jobs/api.md)) |
-| `notifications` | On the roadmap |
+| `notifications` | Available: in-app inbox, email, push and preferences ([reference](./apps/web/content/reference/notifications/api.md)) |
 | `chat` | Available, needs `auth` ([reference](./apps/web/content/reference/chat/api.md)) |
 | `WebRTC` | On the roadmap |
 | `WalletAdapters` | On the roadmap |
