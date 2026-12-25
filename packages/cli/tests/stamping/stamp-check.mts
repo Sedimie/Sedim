@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { createAuthPlanConfig } from '../../../auth/src/plan-config'
 import { createChatPlanConfig } from '../../../chat/src/plan-config'
+import { createJobsPlanConfig } from '../../../jobs/src/plan-config'
 import { detect } from '../../src/detector/index'
 import { buildPlan } from '../../src/thinker/index'
 import { addToPrisma } from '../../src/writer/own-tables'
@@ -126,6 +127,28 @@ async function checkChat(dir: string): Promise<void> {
   }
 }
 
+// Jobs go on top of auth, which then sends its emails through them.
+async function checkJobs(dir: string, stack: string): Promise<void> {
+  for (const selected of stack === 'nextjs' ? [['always-on'], ['serverless']] : [['always-on']]) {
+    const ctx = { ...(await detect(dir)), supports: ['feature-blocks' as const] }
+    const config = createJobsPlanConfig(ctx, selected)
+    if (config._unsupportedReasons) throw new Error(config._unsupportedReasons.join('\n'))
+    for (const file of (await buildPlan(ctx, config, selected)).filesToCreate) await put(dir, file.path, file.content!)
+    // what `sedim add` does for the modules that are there already
+    const auth = await buildPlan(ctx, createAuthPlanConfig(ctx, features as never), features)
+    for (const file of auth.filesToCreate) if (/auth\/(links|jobs)\.ts$/.test(file.path)) await put(dir, file.path, file.content!)
+    if (!(await readFile(path.join(dir, 'src/sedim/auth/links.ts'), 'utf8')).includes('jobs.add')) throw new Error('auth is not connected with jobs')
+    if (stack === 'prisma') {
+      await addToPrisma(dir, await readFile(path.join(dir, 'src/sedim/jobs/schema.prisma'), 'utf8'))
+      await run('npx', ['prisma', 'db', 'push'], { cwd: dir, env: prismaEnv })
+    }
+    await run('npx', ['tsc', '--noEmit'], { cwd: dir }).catch(err => {
+      throw new Error(`jobs with ${selected.join(', ')}\n${err.stdout}`)
+    })
+    if (stack === 'prisma') await run('npx', ['tsx', '--test', 'src/sedim/jobs/check.ts'], { cwd: dir, env: prismaEnv })
+  }
+}
+
 const server = `import express from 'express'
 import { authRouter } from './sedim/auth'
 import { chatRouter } from './sedim/chat'
@@ -183,6 +206,7 @@ async function check(stack: string): Promise<string> {
     if (stack !== 'prisma') await checkCombinations(dir, ctx)
     await checkChat(dir)
     if (stack === 'prisma') await runChat(dir)
+    await checkJobs(dir, stack)
     return `${stack}: ${plan.filesToCreate.length} files, compiles${stack === 'prisma' ? ', all login and chat flows work' : ''}`
   } catch (err) {
     process.exitCode = 1

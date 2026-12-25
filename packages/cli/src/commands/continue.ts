@@ -9,6 +9,7 @@ import { logger } from '../telemetry/logger'
 import { applyPlan } from '../writer/index'
 import { finishTables, migrationNote } from '../writer/own-tables'
 import { editedFilesNote } from '../writer/stamped'
+import { refreshLinks } from './links'
 
 export async function runContinue(moduleName?: string): Promise<void> {
   ui.showIntro('continue')
@@ -75,6 +76,7 @@ export async function runContinue(moduleName?: string): Promise<void> {
     for (const note of await finishTables(ctx, plan)) ui.logInfo(note)
     ui.logInfo(migrationNote(ctx))
     if (edited.length > 0) ui.logWarn(editedFilesNote(edited))
+    for (const note of await refreshLinks(ctx, session.moduleName)) ui.logInfo(note)
     await clearSession(projectRoot)
   } catch (err) {
     ui.showError(err)

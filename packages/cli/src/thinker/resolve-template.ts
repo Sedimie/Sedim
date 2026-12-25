@@ -571,6 +571,8 @@ function buildDbClientFile(ctx: DetectedContext): string {
       `const pool = new Pool({ connectionString: process.env['DATABASE_URL']! })`,
       `// without this, a lost connection to the database ends the whole app`,
       `pool.on('error', err => console.error('Database connection lost:', err.message))`,
+      `// the same for a connection in the middle of a transaction, whose queries report the error`,
+      `pool.on('connect', client => client.on('error', () => {}))`,
       `export const db = drizzle(pool)`,
     ].join('\n')
   }

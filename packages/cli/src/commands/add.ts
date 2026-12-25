@@ -27,6 +27,7 @@ import {
 import { migrationNote } from '../writer/own-tables'
 import { runContinue } from './continue'
 import { runInit } from './init'
+import { refreshLinks } from './links'
 
 /** `sedim add auth chat --with totp,headless`: every module takes the features it knows. */
 export async function runAddAll(
@@ -375,6 +376,7 @@ export async function runAdd(
         },
       },
     ])
+    notes.push(...(await refreshLinks(ctx, moduleName)))
   } catch (err) {
     ui.showError(err)
     await writeAuditEntry(projectRoot, {

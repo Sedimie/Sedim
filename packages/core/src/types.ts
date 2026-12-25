@@ -237,6 +237,11 @@ export interface TemplateConfig {
   templateKey: string
   outputPath: (ctx: DetectedContext) => string
   overwriteStrategy: 'skip' | 'overwrite' | 'ask'
+  /**
+   * For the file that connects this module to others: the installed modules it uses, as names for `// #if` blocks.
+   * `sedim add` of any other module writes these files again, so the order of installing does not matter.
+   */
+  links?: string[]
 }
 
 export interface InjectionVariant {

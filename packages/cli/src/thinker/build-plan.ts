@@ -61,7 +61,10 @@ export async function buildPlan(
   const filesToCreate: FileToCreate[] = await Promise.all(
     config.templates.map(async template => {
       // fail here, before anything is installed or written
-      let content = await resolveTemplate(template.templateKey, ctx, selectedFeatures)
+      let content = await resolveTemplate(template.templateKey, ctx, [
+        ...selectedFeatures,
+        ...(template.links ?? []),
+      ])
 
       // ── strip 'use client' for non-Next.js environments ──────
       if (framework !== 'nextjs') {

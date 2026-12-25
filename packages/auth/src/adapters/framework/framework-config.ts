@@ -182,6 +182,8 @@ export interface AuthConfig {
    *   { transport: 'custom', send: ({ to, subject, html, text }) => myMailer(...) }
    */
   email?: EmailTransportConfig
+  /** From links.ts. Emails go through it, and it sends them with the settings above. */
+  queueEmail?: NonNullable<EmailTransportConfig['queue']>
 }
 
 export interface ResolvedAuthConfig {
@@ -205,6 +207,7 @@ function rulesEmail(rules: AuthRules | undefined): EmailTransportConfig | undefi
 }
 
 export function resolveConfig(config: AuthConfig): ResolvedAuthConfig {
+  const email = rulesEmail(config.rules) ?? config.email ?? { transport: 'nodemailer' as const, smtp: { host: process.env.SMTP_HOST!, port: parseInt(process.env.SMTP_PORT ?? '587'), user: process.env.SMTP_USER!, pass: process.env.SMTP_PASS!, from: process.env.SMTP_FROM ?? 'Sedim <noreply@sedim.dev>' } }
   const providers = config.providers ?? []
   // providers and emails need full URLs
   const appUrl = (process.env['APP_URL'] || 'http://localhost:3000').replace(/\/$/, '')
@@ -217,6 +220,6 @@ export function resolveConfig(config: AuthConfig): ResolvedAuthConfig {
     secureCookies: config.secureCookies ?? process.env['NODE_ENV'] === 'production',
     basePath: new URL(config.basePath ?? '/auth', appUrl).href.replace(/\/$/, ''),
     appUrl,
-    email: rulesEmail(config.rules) ?? config.email ?? { transport: 'nodemailer' as const, smtp: { host: process.env.SMTP_HOST!, port: parseInt(process.env.SMTP_PORT ?? '587'), user: process.env.SMTP_USER!, pass: process.env.SMTP_PASS!, from: process.env.SMTP_FROM ?? 'Sedim <noreply@sedim.dev>' } },
+    email: { ...email, ...(config.queueEmail && { queue: config.queueEmail }) },
   }
 }

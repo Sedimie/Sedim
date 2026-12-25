@@ -1,0 +1,35 @@
+{
+  "name": "jobs",
+  "version": "0.1.0",
+  "layers": {
+    "protocol": [],
+    "logic": ["queue", "retries", "schedules", "unique-keys", "transactions"],
+    "persistence": { "tables": ["background_jobs"], "requires": [] },
+    "contract": { "types": "./src/types.ts" },
+    "adapter": { "frameworks": ["nextjs", "express", "hono", "fastify"], "orms": ["drizzle", "prisma"] },
+    "delivery": { "stamps": ["schema", "config"] }
+  },
+  "features": {
+    "runs": ["always-on", "serverless"]
+  },
+  "featureMeta": {
+    "runs": {
+      "prompt": "Where does your app run?",
+      "type": "select",
+      "options": {
+        "always-on": { "label": "On a server that keeps running", "hint": "jobs run inside your app, on one server or many" },
+        "serverless": { "label": "Serverless, such as Vercel", "hint": "Next.js only: a timer calls a route of your app" }
+      }
+    }
+  },
+  "requires": { "envVars": ["DATABASE_URL"], "peerModules": [] },
+  "envVarMeta": {
+    "CRON_SECRET": {
+      "description": "Random secret of the timer that calls /api/jobs/run",
+      "example": "openssl rand -hex 32",
+      "required": false,
+      "requiredFor": ["serverless"]
+    }
+  },
+  "adapters": { "frameworks": ["nextjs", "express", "hono", "fastify"], "orms": ["drizzle", "prisma"] }
+}
