@@ -2,7 +2,7 @@ import { mkdtemp, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { DiskFiles } from '../files'
+import { DiskFiles, type FileStore } from '../files'
 import type { ChatRules } from '../service'
 import type { ChatDb } from '../types'
 import { type Dialect, makeApp, makeDb, memoryFiles, soon } from './setup'
@@ -11,9 +11,8 @@ describe.each<Dialect>(['sqlite', 'postgres'])('files, reactions and search on %
   let db: ChatDb
   beforeAll(async () => void (db = await makeDb(dialect)), 60_000)
 
-  function make(rules: ChatRules = {}) {
-    const files = memoryFiles()
-    const app = makeApp(db, { files: files.store, rules })
+  function make(rules: ChatRules = {}, files = memoryFiles(), sharedFiles?: FileStore) {
+    const app = makeApp(db, { files: files.store, rules, ...(sharedFiles && { sharedFiles }) })
     const upload = async (user: string, conversation: string, content: string | Uint8Array, headers: Record<string, string> = {}) => {
       const response = await app.handler(
         new Request(`http://localhost/chat/conversations/${conversation}/files`, {
@@ -31,6 +30,22 @@ describe.each<Dialect>(['sqlite', 'postgres'])('files, reactions and search on %
     return { ...app, ...files, upload, download, post }
   }
   const at = (id: string) => `/conversations/${id}`
+
+  it('puts new files into the shared store, and still finds the old ones', async () => {
+    const old = memoryFiles()
+    const before = make({}, old)
+    const group = await before.start('ann', ['ben'], 'Moving')
+    const { file } = (await before.upload('ann', group.id, 'old')).body
+    const shared = memoryFiles()
+    const now = make({}, old, shared.store)
+    const { file: newer } = (await now.upload('ann', group.id, 'new')).body
+    expect([[...old.kept.keys()], [...shared.kept.keys()]]).toEqual([[file.id], [newer.id]])
+    const sent = await now.post('ann', group.id, { files: [file.id, newer.id] })
+    expect(await (await now.download('ben', file.id)).text()).toBe('old')
+    expect(await (await now.download('ben', newer.id)).text()).toBe('new')
+    await now.call('ann', 'DELETE', `/messages/${sent.body.message.id}`)
+    expect([old.kept.size, shared.kept.size]).toEqual([0, 0])
+  })
 
   it('sends a file, and only people of the conversation can read it', async () => {
     const app = make()

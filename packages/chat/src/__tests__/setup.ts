@@ -46,13 +46,14 @@ export function memoryFiles() {
   return { kept, store }
 }
 
-export function makeApp(db: ChatDb, options: { files?: FileStore; bus?: Bus; heartbeatMs?: number; rules?: ChatRules; push?: Push } = {}) {
+export function makeApp(db: ChatDb, options: { files?: FileStore; sharedFiles?: FileStore; bus?: Bus; heartbeatMs?: number; rules?: ChatRules; push?: Push } = {}) {
   const signedOut = new Set<string>()
   const counts = new Map<string, number>()
   const person = (id: string) => (PEOPLE.includes(id) ? { id, name: id, email: `${id}@x.io` } : null)
   const config: ChatConfig = {
     db,
     ...(options.files && { files: options.files }),
+    ...(options.sharedFiles && { sharedFiles: options.sharedFiles }),
     ...(options.push && { push: options.push }),
     bus: options.bus ?? new MemoryBus(),
     basePath: '/chat',
