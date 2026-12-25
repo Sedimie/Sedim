@@ -33,7 +33,8 @@ import {
   revokeSession,
   revokeAllSessions,
 } from './operations.js'
-import { readPendingMfa, signPendingMfa } from '../../core/totp-crypto.js'
+import { signPendingMfa } from '../../core/totp-crypto.js'
+import { pendingMfaKey, pendingMfaUser } from './operations.js'
 import { sendEmail, buildMagicLinkEmail, buildPasswordResetEmail, buildVerifyEmail } from '../../core/email-transport.js'
 
 declare module 'fastify' {
@@ -80,8 +81,8 @@ function clearCookie(reply: FastifyReply, name: string, c: RC): void {
 
 // #if totp
 // After a correct first factor: the user still has to enter their 2FA code.
-function setPendingMfaCookie(reply: FastifyReply, userId: string, c: RC): void {
-  setCookie(reply, 'auth_pending_mfa', signPendingMfa(userId, c.secret), { secure: c.secureCookies, maxAge: 300 })
+function setPendingMfaCookie(reply: FastifyReply, user: User, c: RC): void {
+  setCookie(reply, 'auth_pending_mfa', signPendingMfa(user.id, pendingMfaKey(c.secret, user)), { secure: c.secureCookies, maxAge: 300 })
 }
 // #endif
 
@@ -195,7 +196,7 @@ export function createFastifyAuthPlugin(config: AuthConfig): FastifyPluginAsync 
       }
       // #if totp
       if (r.data.needsTotp) {
-        setPendingMfaCookie(reply, r.data.user.id, rc)
+        setPendingMfaCookie(reply, r.data.user, rc)
         return { requiresTotp: true }
       }
       // #endif
@@ -321,7 +322,7 @@ export function createFastifyAuthPlugin(config: AuthConfig): FastifyPluginAsync 
       }
       // #if totp
       if (r.data.needsTotp) {
-        setPendingMfaCookie(reply, r.data.user.id, rc)
+        setPendingMfaCookie(reply, r.data.user, rc)
         return reply.redirect(`${rc.appUrl}/login/verify`)
       }
       // #endif
@@ -369,7 +370,7 @@ export function createFastifyAuthPlugin(config: AuthConfig): FastifyPluginAsync 
       }
       // #if totp
       if (r.data.needsTotp) {
-        setPendingMfaCookie(reply, r.data.user.id, rc)
+        setPendingMfaCookie(reply, r.data.user, rc)
         return reply.redirect(`${rc.appUrl}/login/verify`)
       }
       // #endif
@@ -380,7 +381,7 @@ export function createFastifyAuthPlugin(config: AuthConfig): FastifyPluginAsync 
 
     // #if totp
     fastify.post('/totp/verify', async (req: FastifyRequest, reply: FastifyReply) => {
-      const userId = readPendingMfa(getCookie(req, 'auth_pending_mfa') ?? undefined, rc.secret)
+      const userId = await pendingMfaUser(rc.db, getCookie(req, 'auth_pending_mfa') ?? undefined, rc.secret)
       const { code } = (req.body ?? {}) as { code: string }
       if (!userId || !isText(code)) {
         reply.status(userId ? 400 : 401).send({ error: 'invalid request' })
@@ -398,7 +399,7 @@ export function createFastifyAuthPlugin(config: AuthConfig): FastifyPluginAsync 
     })
 
     fastify.post('/totp/backup', async (req: FastifyRequest, reply: FastifyReply) => {
-      const userId = readPendingMfa(getCookie(req, 'auth_pending_mfa') ?? undefined, rc.secret)
+      const userId = await pendingMfaUser(rc.db, getCookie(req, 'auth_pending_mfa') ?? undefined, rc.secret)
       const { code } = (req.body ?? {}) as { code: string }
       if (!userId || !isText(code)) {
         reply.status(userId ? 400 : 401).send({ error: 'invalid request' })

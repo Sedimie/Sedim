@@ -34,7 +34,8 @@ import {
   revokeSession,
   revokeAllSessions,
 } from './operations.js'
-import { readPendingMfa, signPendingMfa } from '../../core/totp-crypto.js'
+import { signPendingMfa } from '../../core/totp-crypto.js'
+import { pendingMfaKey, pendingMfaUser } from './operations.js'
 import { sendEmail, buildMagicLinkEmail, buildPasswordResetEmail, buildVerifyEmail } from '../../core/email-transport.js'
 
 // Hono context variable types
@@ -62,8 +63,8 @@ function setSessionCookie(
 
 // #if totp
 // After a correct first factor: the user still has to enter their 2FA code.
-function setPendingMfaCookie(c: Context, userId: string, config: ReturnType<typeof resolveConfig>): void {
-  setCookie(c, 'auth_pending_mfa', signPendingMfa(userId, config.secret), {
+function setPendingMfaCookie(c: Context, user: User, config: ReturnType<typeof resolveConfig>): void {
+  setCookie(c, 'auth_pending_mfa', signPendingMfa(user.id, pendingMfaKey(config.secret, user)), {
     httpOnly: true, secure: config.secureCookies, sameSite: 'Lax', maxAge: 300, path: '/',
   })
 }
@@ -166,7 +167,7 @@ export function createHonoAuthRoutes(config: AuthConfig) {
 
     // #if totp
     if (result.data.needsTotp) {
-      setPendingMfaCookie(c, result.data.user.id, resolved)
+      setPendingMfaCookie(c, result.data.user, resolved)
       return c.json({ requiresTotp: true })
     }
     // #endif
@@ -277,7 +278,7 @@ export function createHonoAuthRoutes(config: AuthConfig) {
     if (!result.ok) return c.json({ error: result.error }, 400)
     // #if totp
     if (result.data.needsTotp) {
-      setPendingMfaCookie(c, result.data.user.id, resolved)
+      setPendingMfaCookie(c, result.data.user, resolved)
       return c.redirect(`${resolved.appUrl}/login/verify`)
     }
     // #endif
@@ -321,7 +322,7 @@ export function createHonoAuthRoutes(config: AuthConfig) {
     if (!result.ok) return c.json({ error: result.error }, (result.status ?? 400) as 400)
     // #if totp
     if (result.data.needsTotp) {
-      setPendingMfaCookie(c, result.data.user.id, resolved)
+      setPendingMfaCookie(c, result.data.user, resolved)
       return c.redirect(`${resolved.appUrl}/login/verify`)
     }
     // #endif
@@ -334,7 +335,7 @@ export function createHonoAuthRoutes(config: AuthConfig) {
   // #if totp
   // POST /totp/verify
   app.post('/totp/verify', async (c) => {
-    const userId = readPendingMfa(getCookie(c, 'auth_pending_mfa'), resolved.secret)
+    const userId = await pendingMfaUser(resolved.db, getCookie(c, 'auth_pending_mfa'), resolved.secret)
     const { code } = await readJson<{ code: string }>(c.req)
     if (!userId || !isText(code)) return c.json({ error: 'invalid request' }, userId ? 400 : 401)
 
@@ -349,7 +350,7 @@ export function createHonoAuthRoutes(config: AuthConfig) {
 
   // POST /totp/backup
   app.post('/totp/backup', async (c) => {
-    const userId = readPendingMfa(getCookie(c, 'auth_pending_mfa'), resolved.secret)
+    const userId = await pendingMfaUser(resolved.db, getCookie(c, 'auth_pending_mfa'), resolved.secret)
     const { code } = await readJson<{ code: string }>(c.req)
     if (!userId || !isText(code)) return c.json({ error: 'invalid request' }, userId ? 400 : 401)
 

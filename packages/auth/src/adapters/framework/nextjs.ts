@@ -38,7 +38,8 @@ import {
   revokeSession,
   revokeAllSessions,
 } from './operations.js'
-import { readPendingMfa, signPendingMfa } from '../../core/totp-crypto.js'
+import { signPendingMfa } from '../../core/totp-crypto.js'
+import { pendingMfaKey, pendingMfaUser } from './operations.js'
 import { sendEmail, buildMagicLinkEmail, buildPasswordResetEmail, buildVerifyEmail } from '../../core/email-transport.js'
 
 // ── Cookie helpers ────────────────────────────────────────────
@@ -60,8 +61,8 @@ async function setSessionCookie(
 
 // #if totp
 // After a correct first factor: the user still has to enter their 2FA code.
-function setPendingMfaCookie(response: NextResponse, userId: string, config: ReturnType<typeof resolveConfig>): NextResponse {
-  response.cookies.set('auth_pending_mfa', signPendingMfa(userId, config.secret), {
+function setPendingMfaCookie(response: NextResponse, user: User, config: ReturnType<typeof resolveConfig>): NextResponse {
+  response.cookies.set('auth_pending_mfa', signPendingMfa(user.id, pendingMfaKey(config.secret, user)), {
     httpOnly: true, secure: config.secureCookies, sameSite: 'lax', maxAge: 300, path: '/',
   })
   return response
@@ -195,7 +196,7 @@ export function createNextjsAuthHandlers(config: AuthConfig): {
       if (!result.ok) return NextResponse.json({ error: result.error }, { status: 400 })
       // #if totp
       if (result.data.needsTotp) {
-        return setPendingMfaCookie(NextResponse.redirect(`${resolved.appUrl}/login/verify`), result.data.user.id, resolved)
+        return setPendingMfaCookie(NextResponse.redirect(`${resolved.appUrl}/login/verify`), result.data.user, resolved)
       }
       // #endif
 
@@ -250,7 +251,7 @@ export function createNextjsAuthHandlers(config: AuthConfig): {
       if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status ?? 400 })
       // #if totp
       if (result.data.needsTotp) {
-        return setPendingMfaCookie(NextResponse.redirect(`${resolved.appUrl}/login/verify`), result.data.user.id, resolved)
+        return setPendingMfaCookie(NextResponse.redirect(`${resolved.appUrl}/login/verify`), result.data.user, resolved)
       }
       // #endif
 
@@ -318,7 +319,7 @@ export function createNextjsAuthHandlers(config: AuthConfig): {
 
       // #if totp
       if (result.data.needsTotp) {
-        return setPendingMfaCookie(NextResponse.json({ requiresTotp: true }), result.data.user.id, resolved)
+        return setPendingMfaCookie(NextResponse.json({ requiresTotp: true }), result.data.user, resolved)
       }
       // #endif
 
@@ -356,7 +357,7 @@ export function createNextjsAuthHandlers(config: AuthConfig): {
     // #if totp
     // POST /api/auth/totp/verify
     if (path === 'totp/verify') {
-      const userId = readPendingMfa(req.cookies.get('auth_pending_mfa')?.value, resolved.secret)
+      const userId = await pendingMfaUser(resolved.db, req.cookies.get('auth_pending_mfa')?.value, resolved.secret)
       const { code } = body as { code: string }
       if (!userId || !isText(code)) {
         return NextResponse.json({ error: 'invalid request' }, { status: userId ? 400 : 401 })
@@ -379,7 +380,7 @@ export function createNextjsAuthHandlers(config: AuthConfig): {
 
     // POST /api/auth/totp/backup
     if (path === 'totp/backup') {
-      const userId = readPendingMfa(req.cookies.get('auth_pending_mfa')?.value, resolved.secret)
+      const userId = await pendingMfaUser(resolved.db, req.cookies.get('auth_pending_mfa')?.value, resolved.secret)
       const { code } = body as { code: string }
       if (!userId || !isText(code)) {
         return NextResponse.json({ error: 'invalid request' }, { status: userId ? 400 : 401 })

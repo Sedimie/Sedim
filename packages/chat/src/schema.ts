@@ -99,4 +99,4 @@ export const chatPushDevices = sqliteTable(
 )
 
 // #endif
-export type Db = Pick<BaseSQLiteDatabase<'sync' | 'async', unknown>, 'select' | 'insert' | 'update' | 'delete' | 'with' | '$with'>
+export type Db = Pick<BaseSQLiteDatabase<'sync' | 'async', unknown>, 'select' | 'insert' | 'update' | 'delete'>

@@ -238,10 +238,11 @@ export function createPrismaAdapter(prisma: PrismaClient): DatabaseAdapter {
       const { teamId, userId } = member
       return prisma.$transaction(async tx => {
         // changes nothing, but holds the invitation, so a copy of the request that comes late cannot add someone who has left again
-        const held = await tx.teamInvite.updateMany({ where: { id: inviteId }, data: { teamId } })
+        await tx.teamInvite.updateMany({ where: { id: inviteId }, data: { teamId } })
+        const isOpen = (await tx.teamInvite.findUnique({ where: { id: inviteId } })) !== null
         const isMember = (await tx.teamMember.findUnique({ where: { teamId_userId: { teamId, userId } } })) !== null
-        if (held.count > 0 && !isMember) await tx.teamMember.create({ data: member })
-        return held.count > 0 || isMember
+        if (isOpen && !isMember) await tx.teamMember.create({ data: member })
+        return isOpen || isMember
       })
     },
     async setTeamRole(teamId, userId, role) {

@@ -141,6 +141,49 @@ describe('teams', () => {
     expect((await bob.get('teams/members', teamId)).body.members.filter((m: { role: string }) => m.role === 'owner')).toHaveLength(1)
   })
 
+  it('a team never goes to someone who leaves or deletes their account at that moment', async () => {
+    const [ann, bob] = [await person('ann'), await person('bob')]
+    const teamId = await team(ann)
+    await join(ann, teamId, bob)
+    const { setTeamOwner } = db
+    db.setTeamOwner = async (...input) => {
+      db.setTeamOwner = setTeamOwner
+      await db.removeTeamMember(teamId, bob.id)
+      return setTeamOwner(...input)
+    }
+    expect((await ann.post('teams/role', { teamId, userId: bob.id, role: 'owner' })).status).toBe(409)
+    expect((await ann.get('teams/members', teamId)).body.team.role).toBe('owner')
+    await join(ann, teamId, bob)
+    const { removeTeamMember } = db
+    db.removeTeamMember = async (...input) => {
+      db.removeTeamMember = removeTeamMember
+      await setTeamOwner(teamId, ann.id, bob.id)
+      return removeTeamMember(...input)
+    }
+    expect((await bob.post('teams/remove', { teamId, userId: bob.id })).status).toBe(200)
+    expect((await bob.get('teams/members', teamId)).status).toBe(404)
+    expect((await ann.get('teams/members', teamId)).body.team.role).toBe('owner')
+    await join(ann, teamId, bob)
+    const { deleteUser } = db
+    db.deleteUser = async id => {
+      db.deleteUser = deleteUser
+      await setTeamOwner(teamId, ann.id, id)
+      return deleteUser(id)
+    }
+    expect((await bob.post('account/delete', { password })).status).toBe(200)
+    expect((await ann.get('teams/members', teamId)).body.team.role).toBe('owner')
+  })
+
+  it('an invitation left by a crash does not let a removed person back in', async () => {
+    const [ann, bob] = [await person('ann'), await person('bob')]
+    const teamId = await team(ann)
+    await ann.post('teams/invite', { teamId, email: bob.email })
+    const token = inviteToken(bob.email)
+    await db.addTeamMember({ teamId, userId: bob.id, role: 'member', joinedAt: new Date() }, (await db.listTeamInvites(teamId))[0]!.id)
+    expect((await ann.post('teams/remove', { teamId, userId: bob.id })).status).toBe(200)
+    expect((await bob.post('teams/join', { token })).status).toBe(400)
+  })
+
   it('keeps the teams when your beforeDelete rule fails', async () => {
     const ann = await person('ann')
     const teamId = await team(ann)

@@ -99,4 +99,4 @@ export const chatPushDevices = pgTable(
 )
 
 // #endif
-export type Db = Pick<PgDatabase<PgQueryResultHKT>, 'select' | 'insert' | 'update' | 'delete' | 'with' | '$with'>
+export type Db = Pick<PgDatabase<PgQueryResultHKT>, 'select' | 'insert' | 'update' | 'delete'>

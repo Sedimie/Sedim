@@ -1,7 +1,7 @@
 // src/sedim/chat/db.ts
 // The chat queries, written with Drizzle.
 
-import { and, asc, desc, eq, getTableColumns, gt, inArray, isNull, lt, or, type SQL, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, getTableColumns, gt, inArray, isNull, lt, notExists, or, type SQL, sql } from 'drizzle-orm'
 import { chatBlocks, chatConversations, chatFiles, chatMembers, chatMessages, chatReactions, type Db } from './schema.js'
 // #if push
 import { chatPushDevices } from './schema.js'
@@ -92,10 +92,11 @@ export function createChatDb(db: Db): ChatDb {
       try {
         if (!batch) {
           // Postgres: number and message in one statement, so a crash or a copy never leaves a number without a message
-          const next = db.$with('next').as(number as never) // only the types of Postgres allow an update here
-          const added = await db.with(next).insert(chatMessages).values({ ...draft, seq: sql`(select last_seq from next)` }).returning({ seq: chatMessages.seq })
-          await readUpTo(conversationId, senderId, added[0]!.seq)
-          return added[0]!.seq
+          const add = db.insert(chatMessages).values({ ...draft, seq: sql`(select last_seq from next)` })
+          await (db as unknown as { execute(query: SQL): Promise<unknown> }).execute(sql`with next as (${number.getSQL()}) ${add.getSQL()}`)
+          const { seq } = (await findSent(conversationId, senderId, clientId))!
+          await readUpTo(conversationId, senderId, seq)
+          return seq
         }
         const [rows] = await batch([number, db.insert(chatMessages).values({ ...draft, seq }), readUpTo(conversationId, senderId, seq)])
         return (rows as { seq: number }[])[0]!.seq
@@ -176,7 +177,9 @@ export function createChatDb(db: Db): ChatDb {
       return db.select().from(chatFiles).where(inArray(chatFiles.messageId, messageIds))
     },
     async listUploads(uploaderId, unsentBefore) {
-      const unsent = unsentBefore && and(isNull(chatFiles.messageId), lt(chatFiles.createdAt, unsentBefore))
+      // sending may have failed after the file was tied to its message
+      const isSent = db.select({ id: chatMessages.id }).from(chatMessages).where(eq(chatMessages.id, chatFiles.messageId))
+      const unsent = unsentBefore && and(lt(chatFiles.createdAt, unsentBefore), notExists(isSent))
       return db.select().from(chatFiles).where(and(eq(chatFiles.uploaderId, uploaderId), unsent))
     },
     async attachFiles(ids, { id: messageId, conversationId, senderId }) {

@@ -102,7 +102,11 @@ export async function handleTeams(rc: ResolvedAuthConfig, route: string, user: U
     if (target.role === 'owner') return refuse(403, 'owner-stays') // hand the team over or delete it
     // everyone may leave, and people remove those below them
     if (target.userId !== user.id && RANK[role] <= RANK[target.role]) return refuse(403, 'not-allowed')
+    // a crash while they joined may have left their invitation, and it would let them in again
+    const email = (await db.findUserById(target.userId))?.email
+    for (const old of await db.listTeamInvites(team.id)) if (old.email === email) await db.deleteTeamInvite(old.id)
     await db.removeTeamMember(team.id, target.userId)
+    await passOnTeams(db, target.userId, team.id)
     return done
   }
 
@@ -158,7 +162,10 @@ export async function handleTeams(rc: ResolvedAuthConfig, route: string, user: U
       if (!(await db.setTeamOwner(team.id, user.id, target.userId))) return refuse(403, 'not-allowed')
       // what they are once they hand it on
       await db.setTeamRole(team.id, target.userId, 'admin')
-      return done
+      if (await db.findTeamMember(team.id, target.userId)) return done
+      // they left at the same moment
+      await db.setTeamOwner(team.id, target.userId, user.id)
+      return refuse(409, 'try-again')
     }
 
     case 'teams/delete':
@@ -175,6 +182,17 @@ async function memberOf(db: DatabaseAdapter, team: Team, userId: unknown): Promi
   if (typeof userId !== 'string') return null
   const role = roleIn(team, userId, await db.findTeamMember(team.id, userId))
   return role && { userId, role }
+}
+
+/** After someone left a team or deleted their account: it may have been handed to them at the same moment. */
+export async function passOnTeams(db: DatabaseAdapter, userId: string, onlyTeamId?: string): Promise<void> {
+  for (const team of await db.findTeams({ ownerId: userId })) {
+    if (onlyTeamId && team.id !== onlyTeamId) continue
+    const members = await db.listTeamMembers({ teamId: team.id })
+    const next = members.find(m => m.role === 'admin') ?? members[0]
+    if (next) await db.setTeamOwner(team.id, userId, next.userId)
+    else await db.deleteTeam(team.id)
+  }
 }
 
 /** Before an account is deleted: the teams that go with it because nobody else is in them, or null if one needs a new owner first. */

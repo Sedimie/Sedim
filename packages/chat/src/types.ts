@@ -122,7 +122,7 @@ export interface ChatDb {
   addFile(file: ChatFile): Promise<void>
   findFile(id: string): Promise<ChatFile | null>
   listFiles(messageIds: string[]): Promise<ChatFile[]>
-  /** Everything one person uploaded, or only what was uploaded before a time and never sent. */
+  /** Everything one person uploaded, or only what was uploaded before a time and is in no message. */
   listUploads(uploaderId: string, unsentBefore?: Date): Promise<ChatFile[]>
   /** Ties the user's own unsent uploads to a message, and says how many are tied to it now. A file belongs to one message only. */
   attachFiles(ids: string[], message: Pick<Message, 'id' | 'conversationId' | 'senderId'>): Promise<number>

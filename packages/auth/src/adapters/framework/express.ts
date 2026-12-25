@@ -17,7 +17,8 @@ import {
   createEmailVerification, verifyEmail, createPasswordResetToken, confirmPasswordReset,
   listUserSessions, revokeSession, revokeAllSessions,
 } from './operations.js'
-import { readPendingMfa, signPendingMfa } from '../../core/totp-crypto.js'
+import { signPendingMfa } from '../../core/totp-crypto.js'
+import { pendingMfaKey, pendingMfaUser } from './operations.js'
 import { sendEmail, buildMagicLinkEmail, buildPasswordResetEmail, buildVerifyEmail } from '../../core/email-transport.js'
 
 // Auth data is attached to res.locals so it doesn't require module augmentation.
@@ -39,8 +40,8 @@ function clearSessionCookie(res: Response, c: RC): void {
 
 // #if totp
 // After a correct first factor: the user still has to enter their 2FA code.
-function setPendingMfaCookie(res: Response, userId: string, c: RC): void {
-  res.cookie('auth_pending_mfa', signPendingMfa(userId, c.secret), { httpOnly: true, secure: c.secureCookies, sameSite: 'lax', maxAge: 300000, path: '/' })
+function setPendingMfaCookie(res: Response, user: User, c: RC): void {
+  res.cookie('auth_pending_mfa', signPendingMfa(user.id, pendingMfaKey(c.secret, user)), { httpOnly: true, secure: c.secureCookies, sameSite: 'lax', maxAge: 300000, path: '/' })
 }
 // #endif
 
@@ -156,7 +157,7 @@ export function createExpressAuthRouter(config: AuthConfig): Router {
     if (!r.ok) { res.status(r.error === 'rate-limited' ? 429 : 401).json({ error: r.error }); return }
     // #if totp
     if (r.data.needsTotp) {
-      setPendingMfaCookie(res, r.data.user.id, rc)
+      setPendingMfaCookie(res, r.data.user, rc)
       res.status(200).json({ requiresTotp: true })
       return
     }
@@ -257,7 +258,7 @@ export function createExpressAuthRouter(config: AuthConfig): Router {
     if (!r.ok) { res.status(400).json({ error: r.error }); return }
     // #if totp
     if (r.data.needsTotp) {
-      setPendingMfaCookie(res, r.data.user.id, rc)
+      setPendingMfaCookie(res, r.data.user, rc)
       res.redirect(`${rc.appUrl}/login/verify`)
       return
     }
@@ -290,7 +291,7 @@ export function createExpressAuthRouter(config: AuthConfig): Router {
     if (!r.ok) { res.status(r.status ?? 400).json({ error: r.error }); return }
     // #if totp
     if (r.data.needsTotp) {
-      setPendingMfaCookie(res, r.data.user.id, rc)
+      setPendingMfaCookie(res, r.data.user, rc)
       res.redirect(`${rc.appUrl}/login/verify`)
       return
     }
@@ -302,7 +303,7 @@ export function createExpressAuthRouter(config: AuthConfig): Router {
 
   // #if totp
   router.post('/totp/verify', async (req: Request, res: Response) => {
-    const userId = readPendingMfa(getCookies(req)['auth_pending_mfa'], rc.secret)
+    const userId = await pendingMfaUser(rc.db, getCookies(req)['auth_pending_mfa'], rc.secret)
     const { code } = req.body as { code: string }
     if (!userId || !isText(code)) { res.status(userId ? 400 : 401).json({ error: 'invalid request' }); return }
     const ip = req.ip ?? 'unknown'
@@ -314,7 +315,7 @@ export function createExpressAuthRouter(config: AuthConfig): Router {
   })
 
   router.post('/totp/backup', async (req: Request, res: Response) => {
-    const userId = readPendingMfa(getCookies(req)['auth_pending_mfa'], rc.secret)
+    const userId = await pendingMfaUser(rc.db, getCookies(req)['auth_pending_mfa'], rc.secret)
     const { code } = req.body as { code: string }
     if (!userId || !isText(code)) { res.status(userId ? 400 : 401).json({ error: 'invalid request' }); return }
     const r = await verifyBackupCode(rc.db, userId, code)

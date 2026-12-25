@@ -172,12 +172,16 @@ export function createChatDb(client: object): ChatDb {
       return (await chatFile.findMany({ where: { messageId: { in: messageIds } } })) as ChatFile[]
     },
     async listUploads(uploaderId, unsentBefore) {
-      const unsent = unsentBefore && { messageId: null, createdAt: { lt: unsentBefore } }
-      return (await chatFile.findMany({ where: { uploaderId, ...unsent } })) as ChatFile[]
+      const files = (await chatFile.findMany({ where: { uploaderId, ...(unsentBefore && { createdAt: { lt: unsentBefore } }) } })) as ChatFile[]
+      if (!unsentBefore) return files
+      const ids = files.flatMap(f => f.messageId ?? [])
+      const sent = (await chatMessage.findMany({ where: { id: { in: ids } } })) as Message[]
+      return files.filter(f => !sent.some(m => m.id === f.messageId))
     },
     async attachFiles(ids, { id: messageId, conversationId, senderId }) {
-      const { count } = (await chatFile.updateMany({ where: { id: { in: ids }, uploaderId: senderId, conversationId, OR: [{ messageId: null }, { messageId }] }, data: { messageId } })) as { count: number }
-      return count
+      await chatFile.updateMany({ where: { id: { in: ids }, uploaderId: senderId, conversationId, OR: [{ messageId: null }, { messageId }] }, data: { messageId } })
+      // not the count of the update: MySQL leaves out rows that were tied to it before
+      return ((await chatFile.findMany({ where: { id: { in: ids }, messageId } })) as ChatFile[]).length
     },
     async detachFiles(messageId) {
       await chatFile.updateMany({ where: { messageId }, data: { messageId: null } })

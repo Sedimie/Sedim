@@ -3,7 +3,7 @@ import { generateSessionToken, hashSessionToken, generateOtpToken, hashBackupCod
 import { buildSession, validateSession } from '../../core/session.js'
 import { generatePkcePair, buildAuthorizationUrl } from '../../core/pkce.js'
 import { generateTotpSecret, verifyTotpCode, buildTotpUri } from '../../core/totp.js'
-import { decryptTotpSecret, encryptTotpSecret } from '../../core/totp-crypto.js'
+import { decryptTotpSecret, encryptTotpSecret, readPendingMfa } from '../../core/totp-crypto.js'
 import { validateIdToken, extractEmailFromClaims, hasOIDC } from '../../core/oidc.js'
 import { accountLimiter, buildAccountKey, buildEmailKey, buildLoginKey, buildSignupKey, buildTotpKey, emailLimiter, loginLimiter, signupLimiter, totpLimiter } from '../../core/rate-limit.js'
 import { requireRole, hasPermission, hasMinimumRole, type Action, type Resource } from '../../core/rbac.js'
@@ -177,7 +177,7 @@ export async function loginWithPassword(
   // silently rehash if parameters have been upgraded
   if (newHash && current === user.passwordHash) await db.updateUser(user.id, { passwordHash: newHash })
 
-  return { ok: true, data: signedIn }
+  return { ok: true, data: { ...signedIn, user: { ...user, passwordHash: newHash ?? current! } } }
 }
 // #endif
 
@@ -592,6 +592,15 @@ async function consumeBackupCode(db: DatabaseAdapter, userId: string, rawCode: s
   const backupCode = await db.findBackupCode(userId, hashBackupCode(rawCode))
   if (!backupCode || backupCode.usedAt !== null) return 'backup-code-invalid'
   return (await db.markBackupCodeUsed(backupCode.id)) ? null : 'backup-code-invalid'
+}
+
+/** The key of the cookie between password and code. A changed password makes the cookie worthless. */
+export const pendingMfaKey = (authSecret: string, user: User) => `${authSecret}:${user.passwordHash ?? ''}`
+
+/** The id of who may enter a code now, or null. */
+export async function pendingMfaUser(db: DatabaseAdapter, cookie: string | undefined, authSecret: string): Promise<string | null> {
+  const user = await db.findUserById(cookie?.split('.').slice(2).join('.') ?? '')
+  return user && readPendingMfa(cookie, pendingMfaKey(authSecret, user))
 }
 
 export async function completeTotpLogin(

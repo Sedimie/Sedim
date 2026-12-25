@@ -5,11 +5,12 @@ import { generateSQLiteDrizzleJson, generateSQLiteMigration } from 'drizzle-kit/
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { createDrizzleAdapter } from '../adapters/drizzle.js'
 import {
-  completeTotpLogin, confirmPasswordReset, createMagicLink, createPasswordResetToken, enableTotp, loginWithPassword, replacePassword,
+  completeTotpLogin, confirmPasswordReset, createMagicLink, createPasswordResetToken, enableTotp, loginWithPassword, pendingMfaKey, pendingMfaUser, replacePassword,
   signupWithPassword, startTotpSetup, verifyBackupCode, verifyMagicLink,
 } from '../adapters/framework/operations.js'
 import type { DatabaseAdapter } from '../adapters/types.js'
 import { hashPassword } from '../core/hash-password.js'
+import { signPendingMfa } from '../core/totp-crypto.js'
 import { generateTotpCode } from '../core/totp.js'
 import * as schema from '../schema/drizzle-sqlite.js'
 
@@ -134,4 +135,13 @@ it('a login with the old password that is under way during a change does not sta
   }
   expect((await loginWithPassword(db, '1', 'race@example.com', 'the old password')).ok).toBe(false)
   expect(await db.findAllUserSessions(created.data.user.id)).toEqual([])
+})
+
+it('a changed password also ends logins that still wait for a code', async () => {
+  const u = await user()
+  const cookie = signPendingMfa(u.id, pendingMfaKey(SECRET, u))
+  expect(await pendingMfaUser(db, cookie, SECRET)).toBe(u.id)
+  await replacePassword(db, u.id, { passwordHash: await hashPassword('the new password') })
+  expect(await pendingMfaUser(db, cookie, SECRET)).toBeNull()
+  expect(await pendingMfaUser(db, undefined, SECRET)).toBeNull()
 })
