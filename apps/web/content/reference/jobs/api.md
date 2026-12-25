@@ -47,7 +47,7 @@ A job has `run`, and if you want `attempts` (8), `timeoutMs` (10 minutes), `cron
 
 ## Together with other modules
 
-With Sedim auth, login links, invitations and the other emails become jobs, so they are tried again when the mail service is away. They are stored encrypted, because they hold login links. The emails and pushes of the notifications module, and with it the pushes of chat, become jobs too. It does not matter which module you add first.
+With Sedim auth, login links, invitations and the other emails become jobs, so they are tried again when the mail service is away. They are stored encrypted, because they hold login links. The emails and pushes of the notifications module, and with it the pushes of chat, become jobs too. The uploads module removes its leftovers in one. It does not matter which module you add first.
 
 ## Limits
 
