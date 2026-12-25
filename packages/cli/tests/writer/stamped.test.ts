@@ -4,7 +4,7 @@ import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { ModuleManifest } from '../../src/planning/types'
 import { detect } from '../../src/detector/index'
-import { installedFeatures, isInstalled, mergeFeatures, recordFeatures, wouldLoseEdits } from '../../src/writer/stamped'
+import { deletedFiles, installedFeatures, installedModules, isInstalled, mergeFeatures, outdatedFiles, recordFeatures, wouldLoseEdits } from '../../src/writer/stamped'
 import { writeFile } from '../../src/writer/write-file'
 
 let dir: string
@@ -28,6 +28,47 @@ describe('running add again', () => {
     expect(await writeFile(dir, file('v2'), 'overwrite')).toBe('kept-edited')
     expect(await onDisk()).toBe('v1 with my change')
     expect(await onDisk('.sedim/new/src/sedim/auth/a.ts')).toBe('v2')
+  })
+
+  it('merges a newer version into an edited file, and does it once', async () => {
+    const lines = (first: string, last: string) => [first, 'a', 'b', 'c', 'd', last, ''].join('\n')
+    await writeFile(dir, file(lines('v1', 'end')))
+    await write(path.join(dir, 'src/sedim/auth/a.ts'), lines('v1', 'my end'))
+    expect(await writeFile(dir, file(lines('v2', 'end')))).toBe('merged')
+    expect(await onDisk()).toBe(lines('v2', 'my end'))
+    expect(await writeFile(dir, file(lines('v2', 'end')))).toBe('skipped')
+    // still counted as edited, so the next version is merged too
+    expect(await writeFile(dir, file(lines('v3', 'end')))).toBe('merged')
+    expect(await onDisk()).toBe(lines('v3', 'my end'))
+  })
+
+  it('merges into files with Windows line endings and keeps them', async () => {
+    await writeFile(dir, file('v1\na\nb\nc\nend\n'))
+    await write(path.join(dir, 'src/sedim/auth/a.ts'), 'v1\r\na\r\nb\r\nc\r\nmine\r\n')
+    expect(await writeFile(dir, file('v2\na\nb\nc\nend\n'))).toBe('merged')
+    expect(await onDisk()).toBe('v2\r\na\r\nb\r\nc\r\nmine\r\n')
+  })
+
+  it('merges into a file that is normally asked about, such as rules.ts', async () => {
+    const rules = (content: string) => ({ ...file(content), overwriteStrategy: 'ask' as const })
+    await writeFile(dir, rules('v1\na\nb\nc\nend\n'))
+    await write(path.join(dir, 'src/sedim/auth/a.ts'), 'v1\na\nb\nc\nmy rule\n')
+    expect(await writeFile(dir, rules('v2\na\nb\nc\nend\n'), 'skip')).toBe('merged')
+    expect(await onDisk()).toBe('v2\na\nb\nc\nmy rule\n')
+  })
+
+  it('knows what is outdated, what was deleted, and the version of each module', async () => {
+    await writeFile(dir, file('v1'))
+    expect(await outdatedFiles(dir, [file('v1')])).toEqual([])
+    await write(path.join(dir, 'src/sedim/auth/a.ts'), 'mine')
+    expect(await outdatedFiles(dir, [file('v1')])).toEqual([])
+    expect(await outdatedFiles(dir, [file('v2'), { path: 'src/new.ts', content: '' }])).toEqual(['src/sedim/auth/a.ts', 'src/new.ts'])
+    await write(path.join(dir, 'own.ts'), 'their own')
+    expect(await outdatedFiles(dir, [{ path: 'own.ts', content: 'x' }])).toEqual([])
+    await rm(path.join(dir, 'src/sedim/auth/a.ts'))
+    expect([...(await deletedFiles(dir))]).toEqual(['src/sedim/auth/a.ts'])
+    await recordFeatures(dir, 'auth', ['totp'])
+    expect(Object.keys(await installedModules(dir))).toEqual(['auth'])
   })
 
   it('treats files from before it kept track as edited', async () => {

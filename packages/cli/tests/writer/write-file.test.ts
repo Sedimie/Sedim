@@ -85,7 +85,7 @@ describe('writeFile', () => {
     await expect(sedimWriteFile(tmpDir, file)).rejects.toThrow('template was not rendered')
   })
 
-  it("keeps an edited 'skip' file even when told to overwrite (--force)", async () => {
+  it("keeps an edited 'skip' file even when told to overwrite (--force), and has nothing to do without a newer version", async () => {
     const file: FileToCreate = {
       path: 'src/sedim/auth/core/session.ts',
       templateKey: 'auth/core/session',
@@ -95,7 +95,7 @@ describe('writeFile', () => {
     await sedimWriteFile(tmpDir, file)
     await writeFile(path.join(tmpDir, file.path), 'my edit')
 
-    expect(await sedimWriteFile(tmpDir, file, 'overwrite')).toBe('kept-edited')
+    expect(await sedimWriteFile(tmpDir, file, 'overwrite')).toBe('skipped')
     expect(await readFile(path.join(tmpDir, file.path), 'utf-8')).toBe('my edit')
   })
 })
