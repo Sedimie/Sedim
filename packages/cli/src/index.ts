@@ -3,6 +3,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Command } from 'commander'
 import { runAddAll } from './commands/add'
+import { runCheck } from './commands/check'
 import { runContinue } from './commands/continue'
 import { runDiff } from './commands/diff'
 import { runDoctor } from './commands/doctor'
@@ -54,6 +55,13 @@ export function createProgram(): Command {
       await runAddAll(modules, { dryRun: opts.dryRun, force: opts.force, with: opts.with }).catch(
         handleTopLevelError,
       )
+    })
+
+  program
+    .command('check')
+    .description('Start your app and test every feature of the installed modules in it')
+    .action(async () => {
+      await runCheck().catch(handleTopLevelError)
     })
 
   program

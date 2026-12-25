@@ -2,7 +2,7 @@
 
 Chat is installed and wired: the routes are mounted at `{{API_BASE_PATH}}` and use the login of this project. **Your product's rules go into `rules.ts`, the only file here you need to change.** This page states every route, answer and limit, so there is no need to open the other files. They held against all 26 attacks of Sedim's chat benchmark, and 20,000 deliveries to 100 people without a loss.
 
-Work in this order: compare what you need with this page, write `rules.ts`, then test your rules with `startApp` from the auth guide. Open another file only when an answer differs from this page.
+Work in this order: compare what you need with this page, write `rules.ts`, then test your rules with `startApp` from the auth guide, and at the end run its check of the finished app (`npx tsx --test {{SRC_DIR}}/sedim/*/check.ts`). Open another file only when an answer differs from this page.
 
 ## Finish the install
 

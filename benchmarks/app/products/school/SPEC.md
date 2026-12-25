@@ -19,7 +19,7 @@ Status: final. Stack: Express, Drizzle, SQLite, one production server process. T
 
 ## 3. Chat rules
 
-3.1 Teachers may reach everybody. Students may reach teachers and students of their own class, and nobody else. This holds for starting conversations and for adding people.
+3.1 Teachers may reach everybody. Students may reach teachers and students of their own class, and nobody else. This holds for starting conversations and for adding people, and it is about the person who starts or adds: a teacher may put students of several classes into one group.
 3.2 Messages have 1 to 500 characters.
 3.3 Words in `BLOCKED_WORDS` are stored as `***`, in new and in edited messages. Only whole words count, upper and lower case are the same.
 3.4 `members[].name` is the name from signup.

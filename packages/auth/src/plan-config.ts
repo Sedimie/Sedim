@@ -355,6 +355,19 @@ export function createAuthPlanConfig(
       outputPath: () => `${src}/sedim/testing.ts`,
       overwriteStrategy: 'skip',
     })
+    // the checks sign people up, so they need a way to do that with one request
+    if (has('email-password')) {
+      templates.push({
+        templateKey: 'auth/templates/people',
+        outputPath: () => `${src}/sedim/people.ts`,
+        overwriteStrategy: 'ask',
+      })
+      templates.push({
+        templateKey: 'auth/templates/check',
+        outputPath: () => `${authDir}/check.ts`,
+        overwriteStrategy: 'skip',
+      })
+    }
   }
 
   // DB adapter wiring file — one level above sedim/auth

@@ -2,7 +2,7 @@
 
 Auth is installed and wired: the routes are mounted at `{{API_BASE_PATH}}`, and the tables, settings and packages are there. **Your product's rules go into `rules.ts`, the only file here you need to change.** This page states every route, answer, limit and lifetime, so there is no need to open `core/` and `adapters/`. They held against all 21 attacks of Sedim's auth benchmark on a running app.
 
-Work in this order: compare what you need with this page, write `rules.ts`, then test your rules as shown below. Open another file only when an answer differs from this page.
+Work in this order: compare what you need with this page, write `rules.ts`, then test your rules as shown below, and run the check at the end. Open another file only when an answer differs from this page.
 
 ## Finish the install
 
@@ -146,9 +146,15 @@ People without a password (magic link, OAuth) send none: they need to have signe
 **Two-factor and unconfirmed addresses:** until someone has confirmed their address, the owner of that mailbox can take the account back with a password reset or a sign-in link, and that removes its 2FA. So nobody can lock you out of your own address. With `confirmEmailBefore2fa: true` people confirm first (400 `email-unverified`), and 2FA always holds.
 
 // #endif
+// #if email-password
+## Check the finished app
+
+When you are done, run `npx tsx --test {{SRC_DIR}}/sedim/*/check.ts` (or `sedim check`). It starts your app and tests every feature of the installed modules through your own server, in about 15 seconds. It fails when something of yours gets in the way, such as a body check that refuses a request, or a rule that blocks a feature. If your signup needs more than an email and a password, tell it once in `{{SRC_DIR}}/sedim/people.ts`.
+
+// #endif
 ## Test your rules
 
-`{{SRC_DIR}}/sedim/testing.ts` starts the real app, with an empty database if you use SQLite, and handles cookies and CSRF:
+`{{SRC_DIR}}/sedim/testing.ts` starts the real app, with an empty database if you use SQLite, handles cookies and CSRF, and catches the emails of auth (`app.mails('ann@b.io')`):
 
 ```ts
 import assert from 'node:assert/strict'

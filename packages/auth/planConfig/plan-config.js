@@ -4826,6 +4826,18 @@ function createAuthPlanConfig(ctx, selectedFeatures) {
       outputPath: () => `${src}/sedim/testing.ts`,
       overwriteStrategy: "skip"
     });
+    if (has("email-password")) {
+      templates.push({
+        templateKey: "auth/templates/people",
+        outputPath: () => `${src}/sedim/people.ts`,
+        overwriteStrategy: "ask"
+      });
+      templates.push({
+        templateKey: "auth/templates/check",
+        outputPath: () => `${authDir}/check.ts`,
+        overwriteStrategy: "skip"
+      });
+    }
   }
   templates.push({
     templateKey: `auth/templates/adapter/${orm}`,

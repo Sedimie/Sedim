@@ -30,7 +30,9 @@ export function createChatPlanConfig(ctx: DetectedContext, features: string[]): 
     overwriteStrategy,
   })
 
+  const hasPeople = existsSync(path.join(ctx.projectRoot, src, 'sedim/people.ts'))
   const templates = [
+    ...(hasPeople ? [file('templates/check', `${dir}/check.ts`)] : []),
     ...['types', 'bus', 'service', 'handler'].map(name => file(name, `${dir}/${name}.ts`)),
     file(`db-${orm}`, `${dir}/db.ts`),
     orm === 'prisma' ? file('schema.prisma', `${dir}/schema.prisma`) : file(ctx.db.value === 'sqlite' ? 'schema' : 'schema-pg', `${dir}/schema.ts`),

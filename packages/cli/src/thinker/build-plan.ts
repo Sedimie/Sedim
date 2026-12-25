@@ -134,7 +134,8 @@ export async function buildPlan(
   const filePathsToCreate: string[] = []
   for (const f of filesToCreate) {
     if (f.overwriteStrategy === 'skip') continue
-    if (await wouldLoseEdits(ctx.projectRoot, f.path, f.content ?? '')) filePathsToCreate.push(f.path)
+    if (await wouldLoseEdits(ctx.projectRoot, f.path, f.content ?? ''))
+      filePathsToCreate.push(f.path)
   }
   const ownTables = await isInstalled(ctx.projectRoot, ctx.structure.srcDir, config.moduleName)
   const { level, actions: conflictActions } = await classifyConflicts(
