@@ -132,6 +132,15 @@ describe('teams', () => {
     expect((await bob.get('teams/members', teamId)).body.members).toHaveLength(1)
   })
 
+  it('the role someone already has is fine, also where MySQL counts no changed rows', async () => {
+    const [ann, ben] = [await person('ann'), await person('ben')]
+    const teamId = await team(ann)
+    await join(ann, teamId, ben)
+    const unchanged = vi.spyOn(db, 'setTeamRole').mockResolvedValue(false)
+    expect((await ann.post('teams/role', { teamId, userId: ben.id, role: 'member' })).status).toBe(200)
+    unchanged.mockRestore()
+  })
+
   it('two handovers at once leave one owner', async () => {
     const [ann, bob, cat] = [await person('ann'), await person('bob'), await person('cat')]
     const teamId = await team(ann)
