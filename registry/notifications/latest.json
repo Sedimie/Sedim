@@ -1,0 +1,63 @@
+{
+  "name": "notifications",
+  "version": "0.1.0",
+  "layers": {
+    "protocol": ["http", "web-push"],
+    "logic": ["inbox", "email", "push", "preferences", "unsubscribe", "unique-keys"],
+    "persistence": { "tables": ["notification_inbox", "notification_settings", "notification_devices"], "requires": [] },
+    "contract": { "types": "./src/types.ts" },
+    "adapter": { "frameworks": ["nextjs", "express", "hono", "fastify"], "orms": ["drizzle", "prisma"] },
+    "delivery": { "stamps": ["schema", "config", "routes"] },
+    "ui": { "headless": true, "tailwind": false, "themes": [] }
+  },
+  "features": {
+    "users": ["sedim-auth", "own-users"],
+    "email": ["email"],
+    "push": ["push"],
+    "ui": ["styled", "headless"]
+  },
+  "featureMeta": {
+    "users": {
+      "prompt": "Who signs people in?",
+      "type": "select",
+      "options": {
+        "sedim-auth": { "label": "Sedim auth", "hint": "already connected" },
+        "own-users": { "label": "My own login", "hint": "you connect it in one file, notification-users.ts" }
+      }
+    },
+    "email": {
+      "prompt": "Also by email? The inbox in your app is always there",
+      "type": "select",
+      "allowNone": true,
+      "options": {
+        "email": { "label": "Yes, email", "hint": "with a link in each one that stops them" }
+      }
+    },
+    "push": {
+      "prompt": "Also on phones and computers while your app is closed?",
+      "type": "select",
+      "allowNone": true,
+      "options": {
+        "push": { "label": "Yes, web push", "hint": "no account needed" }
+      }
+    },
+    "ui": {
+      "prompt": "Bell, inbox and settings?",
+      "type": "select",
+      "options": {
+        "styled": { "label": "Styled", "hint": "plain CSS with your colors, light and dark, or those of your themed auth" },
+        "headless": { "label": "Unstyled", "hint": "same screens, you write the CSS" }
+      }
+    }
+  },
+  "requires": { "envVars": [], "peerModules": [] },
+  "envVarMeta": {
+    "NOTIFICATIONS_SECRET": {
+      "description": "Random secret for push and for the links in emails",
+      "example": "openssl rand -hex 32",
+      "required": false,
+      "requiredFor": ["own-users"]
+    }
+  },
+  "adapters": { "frameworks": ["nextjs", "express", "hono", "fastify"], "orms": ["drizzle", "prisma"] }
+}
