@@ -3,9 +3,9 @@
   "version": "0.1.0",
   "layers": {
     "protocol": ["http", "server-sent-events"],
-    "logic": ["direct-messages", "groups", "read-marks", "typing", "blocking", "replies", "announcements", "rules"],
+    "logic": ["direct-messages", "groups", "read-marks", "typing", "blocking", "replies", "announcements", "files", "reactions", "search", "rules"],
     "persistence": {
-      "tables": ["chat_conversations", "chat_members", "chat_messages", "chat_blocks"],
+      "tables": ["chat_conversations", "chat_members", "chat_messages", "chat_reactions", "chat_files", "chat_blocks"],
       "requires": ["users", "sessions"]
     },
     "contract": { "types": "./src/types.ts" },

@@ -460,3 +460,73 @@
 .chat .chat-check input {
   width: auto;
 }
+
+.chat .chat-search {
+  margin: 0.5rem 0.75rem;
+}
+
+.chat-list ul[hidden] {
+  display: none;
+}
+
+.chat-found {
+  display: -webkit-box;
+  overflow: hidden;
+  flex-basis: 100%;
+  color: var(--chat-muted);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.chat-list li button time {
+  color: var(--chat-muted);
+  font-size: 0.75rem;
+}
+
+.chat-files,
+.chat-reactions {
+  display: flex;
+  flex-basis: 100%;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  padding-top: 0.25rem;
+}
+
+.chat-message[data-own] :is(.chat-files, .chat-reactions) {
+  justify-content: flex-end;
+}
+
+.chat-files img {
+  display: block;
+  max-width: min(20rem, 100%);
+  max-height: 16rem;
+  border-radius: 10px;
+}
+
+.chat-files a {
+  color: var(--chat-accent);
+}
+
+.chat .chat-reactions button {
+  min-height: 1.75rem;
+  padding: 0 0.5rem;
+  border: 1px solid var(--chat-line);
+}
+
+.chat .chat-reactions button[aria-pressed='true'] {
+  border-color: var(--chat-accent);
+  background: var(--chat-own);
+}
+
+.chat-composer {
+  flex-wrap: wrap;
+}
+
+.chat-composer textarea {
+  flex: 1 1 10rem;
+}
+
+.chat-composer ul {
+  flex-basis: 100%;
+  font-size: 0.875rem;
+}

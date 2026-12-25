@@ -59,6 +59,31 @@ test('edit and delete a message', async () => {
   assert.ok((await read(ben, chat.id)).at(-1).deletedAt)
 })
 
+test('attachments', async () => {
+  const chat = await open(ann, { emails: [emails[1]] })
+  const { file } = await ok(ann.upload(`${CHAT}/conversations/${chat.id}/files`, 'notes.txt', 'some text'), 'upload')
+  const message = await send(ann, chat.id, 'look', { files: [file.id] })
+  assert.equal(message.files[0].name, 'notes.txt')
+  assert.equal((await ben.get(`${CHAT}/files/${file.id}`)).body, 'some text')
+  assert.equal((await cat.get(`${CHAT}/files/${file.id}`)).status, 404)
+})
+
+test('reactions', async () => {
+  const chat = await open(ann, { emails: [emails[1]] })
+  const { id } = await send(ann, chat.id, 'nice')
+  await ok(ben.post(`${CHAT}/messages/${id}/reactions`, { emoji: '👍' }), 'react')
+  assert.equal((await read(ann, chat.id)).at(-1).reactions[0].userIds.length, 1)
+  await ok(ben.delete(`${CHAT}/messages/${id}/reactions/${encodeURIComponent('👍')}`), 'take it back')
+  assert.equal((await read(ann, chat.id)).at(-1).reactions.length, 0)
+})
+
+test('search', async () => {
+  const chat = await open(ann, { emails: [emails[1]] })
+  await send(ann, chat.id, 'the word is zebra')
+  assert.equal((await ok(ben.get(`${CHAT}/search?text=ZEBRA`), 'search')).messages.length, 1)
+  assert.equal((await ok(cat.get(`${CHAT}/search?text=zebra`), 'search')).messages.length, 0)
+})
+
 test('group: add and remove people, leave', async () => {
   const group = await open(ann, { emails: [emails[1]], title: 'Group' })
   await ok(ann.post(`${CHAT}/conversations/${group.id}/members`, { email: emails[2] }), 'add someone')

@@ -1,7 +1,7 @@
 // src/sedim/chat/db.ts
 // The chat queries, written with Prisma.
 
-import type { ChatDb, Conversation, Member, Message } from './types.js'
+import type { ChatDb, ChatFile, Conversation, Member, Message, Reaction } from './types.js'
 
 type Where = Record<string, unknown>
 interface Model {
@@ -19,6 +19,8 @@ export interface ChatPrisma {
   chatMember: Model
   chatMessage: Model
   chatBlock: Model
+  chatReaction: Model
+  chatFile: Model
 }
 
 /** Returns false if the row exists already. */
@@ -34,7 +36,7 @@ async function insert(model: Model, data: object): Promise<boolean> {
 
 // your client is typed by your own schema, so its models are narrowed here once
 export function createChatDb(client: object): ChatDb {
-  const { chatConversation, chatMember, chatMessage, chatBlock } = client as ChatPrisma
+  const { chatConversation, chatMember, chatMessage, chatBlock, chatReaction, chatFile } = client as ChatPrisma
   const conversation = (where: Where) => chatConversation.findUnique({ where }) as Promise<Conversation | null>
 
   async function setRead(conversationId: string, userId: string, seq: number): Promise<void> {
@@ -107,6 +109,62 @@ export function createChatDb(client: object): ChatDb {
     },
     async updateMessage(id, { body, editedAt, deletedAt }) {
       await chatMessage.updateMany({ where: { id, deletedAt: null }, data: { body, editedAt, deletedAt } })
+    },
+
+    // shortcut: reads every message of the user's conversations, add a full-text index at some 100,000 per person
+    async searchMessages(userId, text, { conversationId, before, limit }) {
+      return (await chatMessage.findMany({
+        where: {
+          conversation: { members: { some: { userId } } },
+          deletedAt: null,
+          ...(conversationId !== undefined && { conversationId }),
+          ...(before && { createdAt: { lt: before } }),
+          body: {
+            contains: text,
+            // #if postgres
+            mode: 'insensitive',
+            // #endif
+          },
+        },
+        orderBy: { createdAt: 'desc' },
+        take: limit,
+      })) as Message[]
+    },
+
+    async addReaction(reaction) {
+      await insert(chatReaction, reaction)
+    },
+    async removeReaction({ messageId, userId, emoji }) {
+      await chatReaction.deleteMany({ where: { messageId, userId, emoji } })
+    },
+    async listReactions(messageIds) {
+      return (await chatReaction.findMany({ where: { messageId: { in: messageIds } } })) as Reaction[]
+    },
+
+    async addFile(file) {
+      await chatFile.create({ data: file })
+    },
+    async findFile(id) {
+      return (await chatFile.findUnique({ where: { id } })) as ChatFile | null
+    },
+    async listFiles(messageIds) {
+      return (await chatFile.findMany({ where: { messageId: { in: messageIds } } })) as ChatFile[]
+    },
+    async listUploads(uploaderId, unsentBefore) {
+      const unsent = unsentBefore && { messageId: null, createdAt: { lt: unsentBefore } }
+      return (await chatFile.findMany({ where: { uploaderId, ...unsent } })) as ChatFile[]
+    },
+    async attachFiles(ids, { id: messageId, conversationId, senderId }) {
+      await chatFile.updateMany({ where: { id: { in: ids }, uploaderId: senderId, conversationId, messageId: null }, data: { messageId } })
+    },
+    async removeFiles(ids) {
+      await chatFile.deleteMany({ where: { id: { in: ids } } })
+    },
+
+    async erasePerson(userId) {
+      await chatMessage.updateMany({ where: { senderId: userId, deletedAt: null }, data: { body: '', deletedAt: new Date() } })
+      await chatReaction.deleteMany({ where: { userId } })
+      await chatBlock.deleteMany({ where: { OR: [{ blockerId: userId }, { blockedId: userId }] } })
     },
 
     async block(blockerId, blockedId) {

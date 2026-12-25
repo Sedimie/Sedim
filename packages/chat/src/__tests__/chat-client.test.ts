@@ -8,7 +8,7 @@ const message = (seq: number, change: Partial<ChatMessage> = {}): ChatMessage =>
   senderId: 'ann',
   clientId: `client-${seq}`,
   body: `${seq}`,
-  replyTo: null,
+  replyTo: null, files: [], reactions: [],
   createdAt: new Date(seq * 1000).toISOString(),
   editedAt: null,
   deletedAt: null,

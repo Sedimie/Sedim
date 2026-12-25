@@ -3,12 +3,18 @@
 // signed-in user first and checks it, so the HTTP layer cannot forget to.
 
 import type { Bus } from './bus.js'
-import type { ChatDb, ChatEvent, Conversation, Member, Message, MessageView } from './types.js'
+import type { FileStore } from './files.js'
+import type { ChatDb, ChatEvent, ChatFile, Conversation, Member, Message, MessageView, Reaction } from './types.js'
 
 export const PAGE_SIZE = 50
 const MAX_TITLE_LENGTH = 100
 /** In larger groups nobody sees who read what: every reader would cause one event per member. */
 const MAX_SHARED_READS = 20
+/** Different emoji on one message. */
+const MAX_REACTIONS = 20
+const EMOJI = /^(?=.*[\p{Extended_Pictographic}\p{Regional_Indicator}\u20e3])[\p{Extended_Pictographic}\p{Emoji_Component}]{1,16}$/u
+/** Files that were uploaded but never sent are removed after this time. */
+const UNSENT_MS = 24 * 60 * 60_000
 
 /** Change them in rules.ts. */
 export const defaultLimits = {
@@ -19,6 +25,10 @@ export const defaultLimits = {
   sendsPerMinute: 60,
   /** People added per person and hour. Also slows down testing which addresses have an account. */
   invitesPerHour: 100,
+  /** Size of one attachment. It is held in memory while it is uploaded or read. */
+  fileBytes: 10 * 1024 * 1024,
+  filesPerMessage: 10,
+  uploadsPerHour: 60,
 }
 export type ChatLimits = typeof defaultLimits
 
@@ -33,14 +43,22 @@ export interface ChatRules {
   blocking?: boolean
   /** May `me` start a chat with `other` or add them to a group? If false, it looks as if they have no account. */
   mayTalk?(me: ChatPerson, other: ChatPerson): boolean | Promise<boolean>
-  /** Runs before a message is stored or edited. Return the text to store, or throw a ChatError to refuse it. */
-  beforeSend?(message: { userId: string; conversation: Conversation; body: string }): string | Promise<string>
+  /** May people react to messages with an emoji? Default true. */
+  reactions?: boolean
+  /**
+   * Runs before a message is stored or edited. Return the text to store, or throw a ChatError to refuse it.
+   * With attachments the text may be empty.
+   */
+  beforeSend?(message: { userId: string; conversation: Conversation; body: string; files: ChatFile[] }): string | Promise<string>
+  /** Runs once after each new message, for push notifications or emails. `to` is everyone else in the conversation. */
+  afterSend?(sent: { message: MessageView; conversation: Conversation; to: string[] }): void | Promise<void>
 }
 
 interface SendInput {
   body?: unknown
   clientId?: unknown
   replyTo?: unknown
+  files?: unknown
 }
 
 export interface ChatPerson {
@@ -59,6 +77,8 @@ export interface ChatServiceConfig {
   /** Counts one use and returns false when it is over the limit. */
   limit(key: string, max: number, windowMs: number): Promise<boolean>
   rules?: ChatRules
+  /** Without it there are no attachments. */
+  files?: FileStore
 }
 
 export class ChatError extends Error {
@@ -95,17 +115,25 @@ function cleanText(value: unknown, max: number, code: string): string {
 }
 
 /** What someone who joined at `joinedSeq` may see of a message and of the one it answers. */
-function show({ replyToId, ...message }: Message, answered: Message | undefined, joinedSeq: number): MessageView {
+function show(
+  { replyToId, ...message }: Message,
+  answered: Message | undefined,
+  joinedSeq: number,
+  { files, reactions }: { files: ChatFile[]; reactions: Reaction[] },
+): MessageView {
+  const emojis = [...new Set(reactions.map(r => r.emoji))]
   const readable = answered && !answered.deletedAt && answered.seq > joinedSeq
   return {
     ...message,
     // a deleted message keeps its number, so others see that something was removed, but not what
     body: message.deletedAt ? '' : message.body,
     replyTo: replyToId ? { id: replyToId, senderId: readable ? answered.senderId : null, body: readable ? answered.body : '' } : null,
+    files: message.deletedAt ? [] : files.map(({ id, name, type, size }) => ({ id, name, type, size })),
+    reactions: message.deletedAt ? [] : emojis.map(emoji => ({ emoji, userIds: reactions.filter(r => r.emoji === emoji).map(r => r.userId) })),
   }
 }
 
-export function createChatService({ db, bus, limit, rules = {}, ...users }: ChatServiceConfig) {
+export function createChatService({ db, bus, limit, rules = {}, files: store, ...users }: ChatServiceConfig) {
   const named = async (found: ChatPerson | null) =>
     found && rules.nameOf ? { ...found, name: await rules.nameOf({ id: found.id, email: found.email }) } : found
   const findUserById = async (id: string) => named(await users.findUserById(id))
@@ -136,27 +164,68 @@ export function createChatService({ db, bus, limit, rules = {}, ...users }: Chat
     await bus.publish(members.map(m => m.userId), event)
   }
 
+  async function extras(messageIds: string[]) {
+    if (messageIds.length === 0) return () => ({ files: [], reactions: [] })
+    const [files, reactions] = await Promise.all([db.listFiles(messageIds), db.listReactions(messageIds)])
+    return (id: string) => ({ files: files.filter(f => f.messageId === id), reactions: reactions.filter(r => r.messageId === id) })
+  }
+
   async function views(messages: Message[], joinedSeq: (message: Message) => number): Promise<MessageView[]> {
     const ids = [...new Set(messages.flatMap(m => m.replyToId ?? []))]
     const answered = new Map(ids.length > 0 ? (await db.findMessages(ids)).map(m => [m.id, m]) : [])
-    return messages.map(m => show(m, answered.get(m.replyToId ?? ''), joinedSeq(m)))
+    const of = await extras(messages.map(m => m.id))
+    return messages.map(m => show(m, answered.get(m.replyToId ?? ''), joinedSeq(m), of(m.id)))
   }
   const viewOne = async (message: Message, joinedSeq: number) => (await views([message], () => joinedSeq))[0]!
 
-  async function tellMessage(type: 'message' | 'message-changed', message: Message): Promise<void> {
+  async function tellMessage(type: 'message' | 'message-changed', message: Message, more: { files: ChatFile[]; reactions: Reaction[] }): Promise<string[]> {
     const answered = message.replyToId ? ((await db.findMessage(message.replyToId)) ?? undefined) : undefined
     // people who joined later must not receive an older message when it is edited, nor an older text in an answer
     const readers = (await db.listMembers([message.conversationId])).filter(m => m.joinedSeq < message.seq)
     const seesAll = (m: Member) => !answered || m.joinedSeq < answered.seq
     for (const group of [readers.filter(seesAll), readers.filter(m => !seesAll(m))]) {
-      if (group[0]) await bus.publish(group.map(m => m.userId), { type, message: show(message, answered, group[0].joinedSeq) })
+      if (group[0]) await bus.publish(group.map(m => m.userId), { type, message: show(message, answered, group[0].joinedSeq, more) })
     }
+    return readers.map(m => m.userId)
   }
 
-  async function mayWrite(userId: string, conversation: Conversation, member: Member, body: string): Promise<string> {
+  async function mayWrite(userId: string, conversation: Conversation, member: Member, body: string, files: ChatFile[]): Promise<string> {
     if (conversation.announcement && member.role !== 'owner') throw new ChatError(403, 'not-allowed')
     if (!rules.beforeSend) return body
-    return cleanText(await rules.beforeSend({ userId, conversation, body }), Infinity, 'body-required')
+    const text = await rules.beforeSend({ userId, conversation, body, files })
+    return files.length > 0 && !text.trim() ? '' : cleanText(text, Infinity, 'body-required')
+  }
+
+  /** A message this person may see. */
+  async function readable(userId: string, messageId: string) {
+    const message = await db.findMessage(messageId)
+    if (!message) throw notFound()
+    const { member, conversation } = await memberOf(userId, message.conversationId)
+    if (message.seq <= member.joinedSeq || message.deletedAt) throw notFound()
+    return { message, conversation }
+  }
+
+  async function notBlocked({ directKey }: Conversation): Promise<void> {
+    if (!directKey) return
+    const [a, b] = directKey.split(':') as [string, string]
+    if (await db.isBlocked(a, b)) throw new ChatError(403, 'blocked')
+  }
+
+  async function removeFiles(files: ChatFile[]): Promise<void> {
+    if (files.length === 0) return
+    for (const { id } of files) await store?.remove(id)
+    await db.removeFiles(files.map(f => f.id))
+  }
+
+  /** The uploads named in a new message. They have to be the sender's own, for this conversation, and not sent yet. */
+  async function uploads(userId: string, conversationId: string, ids: unknown): Promise<ChatFile[]> {
+    if (ids == null) return []
+    if (!Array.isArray(ids) || ids.length > limits.filesPerMessage) throw new ChatError(400, 'too-many-files')
+    const files = await Promise.all([...new Set(ids)].map(id => (typeof id === 'string' ? db.findFile(id) : null)))
+    return files.map(file => {
+      if (file?.uploaderId !== userId || file.conversationId !== conversationId || file.messageId) throw new ChatError(404, 'file-not-found')
+      return file
+    })
   }
 
   async function person(userId: string): Promise<ChatPerson> {
@@ -202,8 +271,9 @@ export function createChatService({ db, bus, limit, rules = {}, ...users }: Chat
   }
 
   async function send(userId: string, conversationId: string, input: SendInput): Promise<MessageView> {
-    const text = cleanText(input.body, limits.messageLength, 'body-required')
     const { clientId, replyTo } = input
+    const wordless = Array.isArray(input.files) && input.files.length > 0 && (input.body == null || (typeof input.body === 'string' && !input.body.trim()))
+    const text = wordless ? '' : cleanText(input.body, limits.messageLength, 'body-required')
     if (typeof clientId !== 'string' || !/^[\w-]{1,64}$/.test(clientId)) throw new ChatError(400, 'client-id-required')
     const { conversation, member } = await memberOf(userId, conversationId)
 
@@ -212,11 +282,9 @@ export function createChatService({ db, bus, limit, rules = {}, ...users }: Chat
     if (earlier) return viewOne(earlier, member.joinedSeq)
 
     await limited(`send:${userId}`, limits.sendsPerMinute, MINUTE)
-    if (conversation.directKey) {
-      const [a, b] = conversation.directKey.split(':') as [string, string]
-      if (await db.isBlocked(a, b)) throw new ChatError(403, 'blocked')
-    }
-    const body = await mayWrite(userId, conversation, member, text)
+    await notBlocked(conversation)
+    const files = await uploads(userId, conversationId, input.files)
+    const body = await mayWrite(userId, conversation, member, text, files)
     const answered = typeof replyTo === 'string' ? await db.findMessage(replyTo) : null
     // the same answer for a message of another conversation, from before they joined, or that never was
     if (replyTo != null && (answered?.conversationId !== conversationId || answered.seq <= member.joinedSeq)) {
@@ -236,8 +304,25 @@ export function createChatService({ db, bus, limit, rules = {}, ...users }: Chat
     const seq = await db.addMessage(draft)
     if (seq === null) return viewOne((await db.findSent(conversationId, userId, clientId))!, member.joinedSeq)
     const message: Message = { ...draft, seq }
-    await tellMessage('message', message)
-    return viewOne(message, member.joinedSeq)
+    if (files.length > 0) await db.attachFiles(files.map(f => f.id), message)
+    const more = { files, reactions: [] }
+    const readers = await tellMessage('message', message, more)
+    const shown = show(message, answered ?? undefined, member.joinedSeq, more)
+    // the message is stored, so a failing notification must not look like a failed send
+    void (async () => rules.afterSend?.({ message: shown, conversation, to: readers.filter(id => id !== userId) }))().catch(err =>
+      console.error('[sedim/chat] afterSend failed:', err),
+    )
+    return shown
+  }
+
+  async function leave(conversationId: string, userId: string): Promise<void> {
+    await db.removeMember(conversationId, userId)
+    const [conversation, rest] = await Promise.all([db.findConversation(conversationId), db.listMembers([conversationId])])
+    // a group without an owner could never change its members again
+    const ownerless = !conversation?.directKey && !rest.some(m => m.role === 'owner')
+    if (rest[0] && ownerless) await db.setOwner(conversationId, rest[0].userId)
+    await bus.publish([userId], { type: 'left', conversationId })
+    await bus.publish(rest.map(m => m.userId), { type: 'conversation', conversationId })
   }
 
   // shortcut: copies on two servers at the same moment still use up two numbers, needs a transaction to change
@@ -307,12 +392,7 @@ export function createChatService({ db, bus, limit, rules = {}, ...users }: Chat
     async removeMember(userId: string, conversationId: string, targetId: string): Promise<void> {
       const { member, conversation } = await memberOf(userId, conversationId)
       if (conversation.directKey || (targetId !== userId && member.role !== 'owner')) throw new ChatError(403, 'not-allowed')
-      await db.removeMember(conversationId, targetId)
-      const rest = await db.listMembers([conversationId])
-      // a group without an owner could never change its members again
-      if (rest.length > 0 && !rest.some(m => m.role === 'owner')) await db.setOwner(conversationId, rest[0]!.userId)
-      await bus.publish([targetId], { type: 'left', conversationId })
-      await bus.publish(rest.map(m => m.userId), { type: 'conversation', conversationId })
+      await leave(conversationId, targetId)
     },
 
     async listMessages(userId: string, conversationId: string, range: { after?: number | undefined; before?: number | undefined }): Promise<MessageView[]> {
@@ -340,11 +420,12 @@ export function createChatService({ db, bus, limit, rules = {}, ...users }: Chat
       const { conversation, member } = await memberOf(userId, message.conversationId)
       if (message.senderId !== userId || message.deletedAt) throw new ChatError(403, 'not-allowed')
       await limited(`send:${userId}`, limits.sendsPerMinute, MINUTE)
-      const changed = { ...message, body: await mayWrite(userId, conversation, member, text), editedAt: new Date() }
+      const more = (await extras([messageId]))(messageId)
+      const changed = { ...message, body: await mayWrite(userId, conversation, member, text, more.files), editedAt: new Date() }
       await db.updateMessage(messageId, changed)
       // deleted in the meantime
       if ((await db.findMessage(messageId))?.deletedAt !== null) throw new ChatError(403, 'not-allowed')
-      await tellMessage('message-changed', changed)
+      await tellMessage('message-changed', changed, more)
       return viewOne(changed, member.joinedSeq)
     },
 
@@ -357,7 +438,8 @@ export function createChatService({ db, bus, limit, rules = {}, ...users }: Chat
       if (!mayDelete) throw new ChatError(403, 'not-allowed')
       const changed = { ...message, body: '', deletedAt: message.deletedAt ?? new Date() }
       await db.updateMessage(messageId, changed)
-      await tellMessage('message-changed', changed)
+      await removeFiles(await db.listFiles([messageId]))
+      await tellMessage('message-changed', changed, { files: [], reactions: [] })
       return viewOne(changed, member.joinedSeq)
     },
 
@@ -377,6 +459,80 @@ export function createChatService({ db, bus, limit, rules = {}, ...users }: Chat
       await memberOf(userId, conversationId)
       // over the limit it is dropped without an error, because nobody misses it
       if (await limit(`typing:${userId}`, 40, MINUTE)) await tell(conversationId, { type: 'typing', conversationId, userId })
+    },
+
+    async react(userId: string, messageId: string, emoji: unknown, on: boolean): Promise<void> {
+      if (rules.reactions === false) throw notFound()
+      if (typeof emoji !== 'string' || !EMOJI.test(emoji)) throw new ChatError(400, 'emoji-required')
+      const { message, conversation } = await readable(userId, messageId)
+      await limited(`react:${userId}`, limits.sendsPerMinute, MINUTE)
+      const reaction = { messageId, userId, emoji }
+      if (on) {
+        await notBlocked(conversation)
+        const used = new Set((await db.listReactions([messageId])).map(r => r.emoji))
+        if (!used.has(emoji) && used.size >= MAX_REACTIONS) throw new ChatError(409, 'too-many-reactions')
+        await db.addReaction(reaction)
+      } else await db.removeReaction(reaction)
+      const readers = (await db.listMembers([conversation.id])).filter(m => m.joinedSeq < message.seq)
+      await bus.publish(readers.map(m => m.userId), { type: 'reaction', conversationId: conversation.id, ...reaction, on })
+    },
+
+    /** Pass the `next` of an answer as `before` to get older ones. */
+    async search(
+      userId: string,
+      input: { text: unknown; conversationId?: string | undefined; before?: Date | undefined },
+    ): Promise<{ messages: MessageView[]; next: Date | null }> {
+      const text = cleanText(input.text, 100, 'text-required')
+      await limited(`search:${userId}`, 60, MINUTE)
+      const { conversationId, before } = input
+      const found = await db.searchMessages(userId, text, { conversationId, before, limit: PAGE_SIZE })
+      const members = new Map<string, Member | null>()
+      for (const { conversationId: id } of found) if (!members.has(id)) members.set(id, await db.findMember(id, userId))
+      const joined = (m: Message) => members.get(m.conversationId)?.joinedSeq ?? Infinity
+      return {
+        messages: await views(found.filter(m => m.seq > joined(m)), joined),
+        next: found.length === PAGE_SIZE ? found.at(-1)!.createdAt : null,
+      }
+    },
+
+    /** Stores a file for a message that is sent next, with its id in `files`. */
+    async upload(userId: string, conversationId: string, input: { name: string; type: string; bytes: () => Promise<Uint8Array> }): Promise<MessageView['files'][number]> {
+      if (!store) throw notFound()
+      const { conversation, member } = await memberOf(userId, conversationId)
+      if (conversation.announcement && member.role !== 'owner') throw new ChatError(403, 'not-allowed')
+      await notBlocked(conversation)
+      await limited(`upload:${userId}`, limits.uploadsPerHour, 60 * MINUTE)
+      // biome-ignore lint/suspicious/noControlCharactersInRegex: they have no place in a file name
+      const cleaned = input.name.replace(/[\u0000-\u001f\u007f/\\]/g, '').trim()
+      if (!cleaned) throw new ChatError(400, 'file-name-required')
+      const name = [...cleaned].slice(0, 200).join('') // by character, so no emoji is cut in half
+      const type = /^[\w.+-]{1,50}\/[\w.+-]{1,100}$/.test(input.type) ? input.type.toLowerCase() : 'application/octet-stream'
+      const bytes = await input.bytes()
+      if (bytes.byteLength === 0) throw new ChatError(400, 'file-empty')
+      await removeFiles(await db.listUploads(userId, new Date(Date.now() - UNSENT_MS)))
+      const file = { id: crypto.randomUUID(), conversationId, uploaderId: userId, messageId: null, name, type, size: bytes.byteLength, createdAt: new Date() }
+      await db.addFile(file)
+      await store.save(file.id, bytes)
+      return { id: file.id, name, type, size: file.size }
+    },
+
+    async download(userId: string, fileId: string): Promise<{ file: ChatFile; bytes: Uint8Array }> {
+      const file = store && (await db.findFile(fileId))
+      if (!file) throw notFound()
+      if (file.messageId) await readable(userId, file.messageId)
+      else if (file.uploaderId !== userId) throw notFound()
+      const bytes = await store.read(file.id)
+      if (!bytes) throw notFound()
+      return { file, bytes }
+    },
+
+    /** For deleted accounts: leaves every conversation, empties their messages, and removes their files. */
+    async removeUser(userId: string): Promise<void> {
+      await removeFiles(await db.listUploads(userId))
+      await db.erasePerson(userId)
+      for (let page = await db.listConversations(userId, undefined, PAGE_SIZE); page.length > 0; page = await db.listConversations(userId, undefined, PAGE_SIZE)) {
+        for (const { id } of page) await leave(id, userId)
+      }
     },
 
     listBlocked: (userId: string) => db.listBlocked(userId),

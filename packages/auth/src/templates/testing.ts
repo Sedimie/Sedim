@@ -34,7 +34,7 @@ export class Person {
 
   constructor(private base: string) {}
 
-  async request(method: string, url: string, body?: unknown): Promise<Answer> {
+  async request(method: string, url: string, body?: unknown, headers?: Record<string, string>): Promise<Answer> {
     if (url.startsWith(AUTH) && method !== 'GET' && !this.csrf) this.csrf = (await this.get(`${AUTH}/csrf-token`)).body.token
     // as in a browser: a DELETE without a body has no content type
     const sends = method !== 'GET' && (method !== 'DELETE' || body !== undefined)
@@ -45,8 +45,9 @@ export class Person {
         cookie: [...this.cookies].map(([name, value]) => `${name}=${value}`).join('; '),
         ...(sends && { 'content-type': 'application/json' }),
         'x-csrf-token': this.csrf,
+        ...headers,
       },
-      ...(sends && { body: JSON.stringify(body ?? {}) }),
+      ...(sends && { body: headers ? String(body) : JSON.stringify(body ?? {}) }),
     })
     for (const cookie of res.headers.getSetCookie()) {
       const [, name, value] = /^([^=]+)=([^;]*)/.exec(cookie) ?? []
@@ -64,6 +65,10 @@ export class Person {
   post = (url: string, body?: unknown) => this.request('POST', url, body)
   patch = (url: string, body?: unknown) => this.request('PATCH', url, body)
   delete = (url: string) => this.request('DELETE', url)
+
+  /** Sends the bytes of a file, as chat takes them. */
+  upload = (url: string, name: string, content: string) =>
+    this.request('POST', url, content, { 'content-type': 'application/octet-stream', 'x-file-name': encodeURIComponent(name) })
 
   /** Opens a stream of server-sent events. What arrives is added to the list it returns. */
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- events have every shape
@@ -110,6 +115,7 @@ export async function startApp({ env = {}, command = START }: { env?: Record<str
     ...env,
     PORT: String(port),
     SEDIM_TEST_OUTBOX: outbox,
+    CHAT_FILES_DIR: path.join(dir, 'chat-files'),
   }
   // #if drizzle
   execSync('npx drizzle-kit push --force', { env: all, stdio: ['ignore', 'ignore', 'pipe'] })

@@ -10,8 +10,10 @@ import { authConfig } from '../auth/config.js'
 import { createRateLimiter } from '../auth/core/rate-limit.js'
 import { chatDb } from '../chat-adapter.js'
 import { type Bus, MemoryBus, RedisBus } from './bus.js'
-import { createChatHandler } from './handler.js'
+import { DiskFiles } from './files.js'
+import { type ChatConfig, createChatHandler } from './handler.js'
 import { chatRules } from './rules.js'
+import { createChatService } from './service.js'
 
 const auth = resolveConfig(authConfig)
 
@@ -40,10 +42,12 @@ function readCookie(request: Request, name: string): string | null {
   return pair ? decodeURIComponent(pair.slice(name.length + 1)) : null
 }
 
-export const chatHandler = createChatHandler({
+const chatConfig: ChatConfig = {
   db: chatDb,
   rules: chatRules,
   bus: shared.sedimChatBus,
+  // Attachments. A folder is right for one server. For several or serverless, see AGENTS.md. Remove it for no attachments
+  files: new DiskFiles(process.env['CHAT_FILES_DIR'] ?? 'chat-files'),
   // Must be the path where the routes are mounted.
   basePath: '{{API_BASE_PATH}}',
   getUserId: async request => (await validateRequest(auth.db, readCookie(request, auth.cookieName)))?.user.id ?? null,
@@ -51,4 +55,9 @@ export const chatHandler = createChatHandler({
   findUserByEmail: async email => toPerson(await auth.db.findUserByEmail(email)),
   // counted where auth counts, so a Redis store there covers chat too
   limit: (key, maxAttempts, windowMs) => createRateLimiter({ maxAttempts, windowMs }).take(`chat:${key}`),
-})
+}
+
+export const chatHandler = createChatHandler(chatConfig)
+
+/** For your own code. Every function takes the id of the signed-in user first. */
+export const chat = createChatService(chatConfig)

@@ -33,7 +33,7 @@ export function createChatPlanConfig(ctx: DetectedContext, features: string[]): 
   const hasPeople = existsSync(path.join(ctx.projectRoot, src, 'sedim/people.ts'))
   const templates = [
     ...(hasPeople ? [file('templates/check', `${dir}/check.ts`)] : []),
-    ...['types', 'bus', 'service', 'handler'].map(name => file(name, `${dir}/${name}.ts`)),
+    ...['types', 'bus', 'files', 'service', 'handler'].map(name => file(name, `${dir}/${name}.ts`)),
     file(`db-${orm}`, `${dir}/db.ts`),
     orm === 'prisma' ? file('schema.prisma', `${dir}/schema.prisma`) : file(ctx.db.value === 'sqlite' ? 'schema' : 'schema-pg', `${dir}/schema.ts`),
     file(`templates/adapter/${orm}`, `${src}/sedim/chat-adapter.ts`, 'ask'),
@@ -79,7 +79,7 @@ export function createChatPlanConfig(ctx: DetectedContext, features: string[]): 
     envVars: features.includes('redis')
       ? [{ key: 'REDIS_URL', description: 'Redis that carries messages between your servers', example: 'redis://localhost:6379', required: true }]
       : [],
-    schemaTables: ['chat_conversations', 'chat_members', 'chat_messages', 'chat_blocks'],
+    schemaTables: ['chat_conversations', 'chat_members', 'chat_messages', 'chat_reactions', 'chat_files', 'chat_blocks'],
     peerContracts: [{ module: 'auth', provides: ['users', 'sessions'], required: true }],
     ...(problems.length > 0 && { _unsupportedReasons: problems }),
   }

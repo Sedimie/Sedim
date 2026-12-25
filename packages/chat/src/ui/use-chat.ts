@@ -4,7 +4,7 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { type ChatConversation, type ChatEvent, type ChatMessage, chatApi, ChatRequestError, mergeMessages, newClientId, withMessage, withRead } from './chat-client'
+import { type ChatConversation, type ChatEvent, type ChatMessage, chatApi, ChatRequestError, mergeMessages, newClientId, withMessage, withReaction, withRead } from './chat-client'
 
 const PAGE_SIZE = 50
 const TYPING_MS = 4000
@@ -17,6 +17,7 @@ export interface OutgoingMessage {
   conversationId: string
   body: string
   replyTo?: string | undefined
+  files?: File[] | undefined
   /** Why it was not sent. Undefined while sending. */
   error?: string
 }
@@ -85,6 +86,13 @@ export function useChat() {
         if (isNew) stopTyping(id, message.senderId)
         if (!now.current.conversations.some(c => c.id === id)) return void chatApi.conversation(id).then(put, () => {})
         setConversations(list => newestFirst(list.map(c => (c.id === id ? withMessage(c, now.current.me, message, isNew) : c))))
+      } else if (event.type === 'reaction') {
+        const { conversationId, messageId, userId, emoji, on } = event
+        setMessages(all => {
+          const known = all[conversationId]
+          if (!known) return all
+          return { ...all, [conversationId]: known.map(m => (m.id === messageId ? withReaction(m, userId, emoji, on) : m)) }
+        })
       } else if (event.type === 'read') {
         setConversations(list =>
           list.map(c => (c.id === event.conversationId ? withRead(c, now.current.me, event.userId, event.seq) : c)),
@@ -172,10 +180,12 @@ export function useChat() {
   )
 
   const deliver = useCallback(
-    async ({ clientId, conversationId, body, replyTo }: OutgoingMessage) => {
-      setOutgoing(list => [...list.filter(o => o.clientId !== clientId), { clientId, conversationId, body, replyTo }])
+    async ({ clientId, conversationId, body, replyTo, files }: OutgoingMessage) => {
+      setOutgoing(list => [...list.filter(o => o.clientId !== clientId), { clientId, conversationId, body, replyTo, files }])
       try {
-        add(conversationId, [await chatApi.send(conversationId, body, clientId, replyTo)])
+        const ids: string[] = []
+        for (const file of files ?? []) ids.push((await chatApi.upload(conversationId, file)).id)
+        add(conversationId, [await chatApi.send(conversationId, body, clientId, replyTo, ids)])
       } catch (err) {
         const error = err instanceof ChatRequestError ? err.code : 'server-error'
         setOutgoing(list => list.map(o => (o.clientId === clientId ? { ...o, error } : o)))
@@ -220,8 +230,9 @@ export function useChat() {
     },
 
     /** `replyTo` is the id of the message it answers. */
-    send(body: string, replyTo?: string) {
-      if (activeId && body.trim()) void deliver({ clientId: newClientId(), conversationId: activeId, body: body.trim(), replyTo })
+    send(body: string, replyTo?: string, files: File[] = []) {
+      if (!activeId || (!body.trim() && files.length === 0)) return
+      void deliver({ clientId: newClientId(), conversationId: activeId, body: body.trim(), replyTo, files })
     },
     /** Sends a failed message again. It cannot arrive twice. */
     resend: deliver,
@@ -234,6 +245,12 @@ export function useChat() {
     async remove(messageId: string) {
       const message = await chatApi.remove(messageId)
       add(message.conversationId, [message])
+    },
+
+    /** Adds your reaction, or takes it back. The event that follows updates the screen. */
+    react(message: ChatMessage, emoji: string) {
+      const isOn = message.reactions.some(r => r.emoji === emoji && r.userIds.includes(me))
+      return chatApi.react(message.id, emoji, !isOn)
     },
 
     /** Call on every key press. It tells the others at most every three seconds. */

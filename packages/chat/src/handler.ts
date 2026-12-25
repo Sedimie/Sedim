@@ -1,8 +1,8 @@
 // src/sedim/chat/handler.ts
 // The HTTP API of chat as one function from Request to Response, so every framework can use it.
 
-import { ChatError, createChatService, type ChatServiceConfig } from './service.js'
-import type { ChatEvent } from './types.js'
+import { ChatError, createChatService, defaultLimits, type ChatServiceConfig } from './service.js'
+import type { ChatEvent, ChatFile } from './types.js'
 
 const MAX_BODY_BYTES = 64 * 1024
 const MAX_STREAMS_PER_USER = 20
@@ -114,17 +114,14 @@ export function createChatHandler(config: ChatConfig): ChatHandler {
     const path = url.pathname.slice(url.pathname.indexOf(config.basePath) + config.basePath.length)
     const [area, id, action, target] = path.split('/').filter(Boolean).map(decodePart)
     const at = `${request.method} ${[area, id && ':id', action, target && ':target'].filter(Boolean).join('/')}`
-    const input = request.method === 'GET' ? {} : await readJson(request)
+    const isUpload = at === 'POST conversations/:id/files'
+    const input = request.method === 'GET' || isUpload ? {} : await readJson(request)
 
     if (area === 'blocks' && config.rules?.blocking === false) throw new ChatError(404, 'not-found')
 
     switch (at) {
-      case 'GET conversations': {
-        const before = url.searchParams.get('before')
-        const date = before === null ? undefined : new Date(before)
-        if (date && Number.isNaN(date.getTime())) throw new ChatError(400, 'bad-request')
-        return { me: userId, conversations: await chat.listConversations(userId, date) }
-      }
+      case 'GET conversations':
+        return { me: userId, conversations: await chat.listConversations(userId, readDate(url)) }
       case 'POST conversations':
         return { conversation: await chat.startConversation(userId, input) }
       case 'GET conversations/:id':
@@ -147,6 +144,24 @@ export function createChatHandler(config: ChatConfig): ChatHandler {
         return { message: await chat.editMessage(userId, id!, input['body']) }
       case 'DELETE messages/:id':
         return { message: await chat.deleteMessage(userId, id!) }
+      case 'POST messages/:id/reactions':
+        return chat.react(userId, id!, input['emoji'], true)
+      case 'DELETE messages/:id/reactions/:target':
+        return chat.react(userId, id!, target, false)
+      case 'GET search': {
+        const conversationId = url.searchParams.get('conversation') ?? undefined
+        return chat.search(userId, { text: url.searchParams.get('text'), conversationId, before: readDate(url) })
+      }
+      case 'POST conversations/:id/files': {
+        // the body is the file itself. No other website can send this header, which keeps forged requests out (CSRF)
+        const name = request.headers.get('x-file-name')
+        if (name === null) throw new ChatError(400, 'file-name-required')
+        const max = config.rules?.limits?.fileBytes ?? defaultLimits.fileBytes
+        const type = request.headers.get('x-file-type') ?? ''
+        return { file: await chat.upload(userId, id!, { name: decodePart(name), type, bytes: () => readBytes(request, max) }) }
+      }
+      case 'GET files/:id':
+        return fileResponse(await chat.download(userId, id!))
       case 'GET blocks':
         return { blocked: await chat.listBlocked(userId) }
       case 'POST blocks':
@@ -165,7 +180,8 @@ export function createChatHandler(config: ChatConfig): ChatHandler {
       if (request.method === 'GET' && new URL(request.url).pathname.endsWith(`${config.basePath}/events`)) {
         return await events(request, userId)
       }
-      return json(200, (await route(request, userId)) ?? { ok: true })
+      const answer = await route(request, userId)
+      return answer instanceof Response ? answer : json(200, answer ?? { ok: true })
     } catch (err) {
       if (err instanceof ChatError) return json(err.status, { error: err.code })
       console.error('[sedim/chat]', err)
@@ -185,6 +201,52 @@ function decodePart(part: string): string {
   }
 }
 
+// Only these open in the browser. A page or an SVG from a stranger could run scripts with the reader's login.
+const SHOWN = ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif']
+
+// shortcut: no range requests, needed to seek in long videos
+function fileResponse({ file, bytes }: { file: ChatFile; bytes: Uint8Array }): Response {
+  const isShown = SHOWN.includes(file.type)
+  return new Response(bytes as Uint8Array<ArrayBuffer>, {
+    headers: {
+      'content-type': isShown ? file.type : 'application/octet-stream',
+      'content-disposition': `${isShown ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(file.name).replace(/['()*]/g, c => `%${c.charCodeAt(0).toString(16)}`)}`,
+      'content-length': String(bytes.byteLength),
+      'content-security-policy': "default-src 'none'; sandbox",
+      'x-content-type-options': 'nosniff',
+      'cache-control': 'private, max-age=3600',
+    },
+  })
+}
+
+function readDate(url: URL): Date | undefined {
+  const before = url.searchParams.get('before')
+  const date = before === null ? undefined : new Date(before)
+  if (date && Number.isNaN(date.getTime())) throw new ChatError(400, 'bad-request')
+  return date
+}
+
+async function readBytes(request: Request, max: number): Promise<Uint8Array> {
+  const parts: Uint8Array[] = []
+  let size = 0
+  const reader = request.body?.getReader()
+  for (let part = await reader?.read(); part && !part.done; part = await reader?.read()) {
+    size += part.value.byteLength
+    if (size > max) {
+      await reader?.cancel()
+      throw new ChatError(413, 'too-long')
+    }
+    parts.push(part.value)
+  }
+  const bytes = new Uint8Array(size)
+  let at = 0
+  for (const part of parts) {
+    bytes.set(part, at)
+    at += part.byteLength
+  }
+  return bytes
+}
+
 function readSeq(url: URL, name: string): number | undefined {
   const text = url.searchParams.get(name)
   if (text === null) return undefined
@@ -196,17 +258,7 @@ async function readJson(request: Request): Promise<Record<string, unknown>> {
   // A form on another website cannot send this type, which keeps forged requests out (CSRF).
   // It cannot send DELETE at all, and that has no body to give a type to.
   if (request.method !== 'DELETE' && !request.headers.get('content-type')?.startsWith('application/json')) throw new ChatError(415, 'json-required')
-  const decoder = new TextDecoder()
-  let [text, size] = ['', 0]
-  const reader = request.body?.getReader()
-  for (let part = await reader?.read(); part && !part.done; part = await reader?.read()) {
-    size += part.value.byteLength
-    if (size > MAX_BODY_BYTES) {
-      await reader?.cancel()
-      throw new ChatError(413, 'too-long')
-    }
-    text += decoder.decode(part.value, { stream: true })
-  }
+  const text = new TextDecoder().decode(await readBytes(request, MAX_BODY_BYTES))
   try {
     const value: unknown = JSON.parse(text || '{}')
     if (typeof value === 'object' && value !== null && !Array.isArray(value)) return value as Record<string, unknown>
