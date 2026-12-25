@@ -152,6 +152,70 @@ describe.each(['sqlite', 'postgres'] as const)('jobs on %s', dialect => {
     expect((await db.find(row!.id))?.runAt.getUTCMinutes()).toBe(30)
   })
 
+  it('brings back a schedule that was removed, and does not wait past its next time', async () => {
+    const { server, db, makeDue } = await setUp()
+    const run = () => { throw new Error('no') }
+    await server({ tick: { cron: '* * * * *', run } }).runDue()
+    const { id } = (await db.list('waiting', 1))[0]!
+    await db.change((await db.find(id))!, { attempts: 6, maxAttempts: 8 }, { states: ['waiting'] })
+    await makeDue(id)
+    await server({ tick: { cron: '* * * * *', run } }).runDue()
+    expect((await db.find(id))!.runAt.getTime()).toBeLessThanOrEqual(Date.now() + 60_000)
+    await db.change((await db.find(id))!, { state: 'done', endedAt: new Date() }, { states: ['waiting'] })
+    await server({ tick: { cron: '* * * * *', run } }).runDue()
+    expect(await db.find(id)).toMatchObject({ state: 'waiting', endedAt: null })
+  })
+
+  it('aborts a job when the database hangs without an error', async () => {
+    const { client, connect } = await makeDb(dialect)
+    let isHanging = false
+    const hangs = (c: object): JobsDb => {
+      const db = connect(c)
+      return { ...db, change: (...input) => (isHanging ? new Promise(() => {}) : db.change(...input)) }
+    }
+    let reason: unknown
+    const jobs = createJobs({ client, connect: hangs, leaseMs: 150, definitions: { a: { run: (_: null, job) => {
+      isHanging = true
+      return new Promise(() => job.signal.addEventListener('abort', () => (reason = job.signal.reason)))
+    } } } })
+    await jobs.add('a', null)
+    void jobs.runDue()
+    await vi.waitFor(() => expect(String(reason)).toContain('did not answer'))
+  })
+
+  it('takes jobs that are added while a serverless run is ending', async () => {
+    const { client, connect } = await makeDb(dialect)
+    const seen: number[] = []
+    const waits: Promise<unknown>[] = []
+    const key = Symbol.for('@vercel/request-context')
+    Object.assign(globalThis, { [key]: { get: () => ({ waitUntil: (work: Promise<unknown>) => waits.push(work) }) } })
+    try {
+      const jobs = createJobs({ client, connect, serverless: true, definitions: { a: { run: (n: number) => void seen.push(n) } } })
+      for (let n = 0; n < 40; n++) {
+        void jobs.add('a', n)
+        await sleep(n % 5)
+      }
+      await sleep(50)
+      await Promise.all(waits)
+      expect(seen).toHaveLength(40)
+    } finally {
+      Object.assign(globalThis, { [key]: undefined })
+    }
+  })
+
+  it('starts again while the last run is still ending', async () => {
+    const { server } = await setUp()
+    const jobs = server({ slow: { run: () => sleep(200) }, a: { run: () => {} } })
+    jobs.start()
+    stop = jobs.stop
+    const slow = await jobs.add('slow', null)
+    await vi.waitFor(async () => expect((await jobs.find(slow))?.state).toBe('running'))
+    void jobs.stop()
+    jobs.start()
+    const id = await jobs.add('a', null)
+    await vi.waitFor(async () => expect((await jobs.find(id))?.state).toBe('done'))
+  })
+
   it('leaves jobs it does not know to newer servers', async () => {
     const { server } = await setUp()
     const id = await server({ later: { run: () => {} } }).add('later', null)

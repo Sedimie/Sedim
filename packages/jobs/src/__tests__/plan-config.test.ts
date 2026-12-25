@@ -39,6 +39,8 @@ describe('createJobsPlanConfig', () => {
     expect(plan._unsupportedReasons).toBeUndefined()
     expect(plan.injections[0]?.variants.nextjs?.anchor).toBe('function register(): Promise<void> {')
     expect(files(context('nextjs'), [])).not.toContain('src/instrumentation.ts')
+    writeFileSync(file, "export function register() {\n  void import('./sedim/jobs')\n}\n")
+    expect(createJobsPlanConfig(context('nextjs'), ['serverless'])._unsupportedReasons?.join()).toContain('Remove that line')
     rmSync(file)
   })
 

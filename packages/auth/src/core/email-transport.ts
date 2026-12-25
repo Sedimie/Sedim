@@ -188,7 +188,8 @@ function keepAlive(work: Promise<unknown>): void {
 
 /** The answer to the visitor does not wait for this, so its time does not tell whether an address has an account. */
 export function sendEmail(opts: EmailOptions, config: EmailTransportConfig): Promise<unknown> {
-  const sent = config.queue ? config.queue(opts) : deliver(opts, config)
+  // in tests the app sends its own emails, because another app on the same database could take the job
+  const sent = config.queue && !process.env['SEDIM_TEST_OUTBOX'] ? config.queue(opts) : deliver(opts, config)
   keepAlive(sent)
   return sent
 }

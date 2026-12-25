@@ -94,6 +94,8 @@ export function install(dir: string, database: Database, orm: Orm, modules: stri
   change('auth/core/rate-limit.ts', /maxAttempts: \d+/g, 'maxAttempts: 1e9')
   change('chat/rules.ts', /ChatRules = \{/, 'ChatRules = {\n  limits: { sendsPerMinute: 1e9, invitesPerHour: 1e9, uploadsPerHour: 1e9 },')
   change('jobs/engine.ts', /const waitAfter = .*/, 'const waitAfter = (_: number) => 200')
+  // here the emails do go through the jobs
+  if (modules.includes('jobs')) change('auth/core/email-transport.ts', / && !process\.env\['SEDIM_TEST_OUTBOX'\]/, '')
   if (modules.length === 1 && modules[0] === 'chat') {
     writeFileSync(
       path.join(dir, 'src/sedim/chat-users.ts'),

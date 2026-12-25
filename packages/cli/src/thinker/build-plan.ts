@@ -84,13 +84,15 @@ export async function buildPlan(
   const injectionActions: InjectionAction[] = []
   const filesToModify: FileToModify[] = []
   const unresolvableInjections: string[] = []
+  const manualSteps: string[] = []
 
   for (const injection of config.injections) {
     // resolve which file to inject into
     const targetFile = injection.target(ctx)
     if (!targetFile) {
-      // target function returned null — this injection doesn't apply
-      // to this project's framework/structure, skip it
+      // the project's entry file has a name we do not know
+      const payload = injection.variants[framework]?.payload
+      if (payload) manualSteps.push(payload)
       continue
     }
 
@@ -101,6 +103,7 @@ export async function buildPlan(
     // 4. null → can't inject safely, add as conflict for user to resolve
     const resolvedVariant = resolveVariant(
       ctx,
+      targetFile,
       injection.type,
       framework,
       injection.variants,
@@ -201,6 +204,7 @@ export async function buildPlan(
     injectionActions,
     conflictActions,
     rollbackHints,
+    ...(manualSteps.length > 0 && { manualSteps }),
   }
 }
 
@@ -216,6 +220,7 @@ interface ResolvedVariant {
 
 function resolveVariant(
   ctx: DetectedContext,
+  targetFile: string,
   injectionType: InjectionType,
   framework: DetectedContext['framework']['value'],
   variants: PlanConfig['injections'][number]['variants'],
@@ -224,7 +229,7 @@ function resolveVariant(
   // priority 1 — AST-found anchor from detect-code-architecture
   // most precise because it was found by actually reading the code
   const astAnchor = ctx.codeArchitecture.injectionAnchors[injectionType]
-  if (astAnchor && astAnchor.anchorText) {
+  if (astAnchor?.anchorText && astAnchor.file === targetFile) {
     // we have an AST anchor — but we still need the payload from the variant
     // the AST anchor tells us WHERE, the variant tells us WHAT
     const variant = variants[framework] ?? fallback

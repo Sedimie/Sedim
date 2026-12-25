@@ -104,25 +104,32 @@ export function createJobs<const D extends Definitions>(config: JobsConfig<D>) {
   let isPlanned = false
   async function planSchedules(): Promise<void> {
     if (isPlanned) return
+    let isUpToDate = true
     for (const name of names) {
       const next = schedule(name)
       if (!next) continue
       await db.add({ ...next, name, state: 'waiting', attempts: 0, maxAttempts: attemptsOf(name), error: null, createdAt: new Date(), endedAt: null })
       const known = await db.find(next.id)
       const planOf = (input: string) => JSON.stringify({ ...JSON.parse(input), at: 0 })
-      if (known && planOf(known.input) !== planOf(next.input)) await db.change(known, { runAt: next.runAt, input: next.input }, { states: ['waiting'] })
+      const isOpen = known?.state === 'waiting' || known?.state === 'running'
+      if (!known || (isOpen && planOf(known.input) === planOf(next.input))) continue
+      // changed, or put back after it was removed. One that runs now is changed when it is done
+      const change = { ...next, state: 'waiting' as const, maxAttempts: known.attempts + attemptsOf(name), error: null, endedAt: null }
+      if (!(await db.change(known, change, { states: ['waiting', 'done', 'failed'] }))) isUpToDate = false
     }
-    isPlanned = true
+    isPlanned = isUpToDate
   }
 
   /** What to store when a job has ended, well or not. */
   function ending(job: Job, failure?: unknown): Partial<Job> {
     const error = failure === undefined ? null : String((failure as Error)?.message ?? failure).replaceAll('\0', '').slice(0, 2000)
     const all = attemptsOf(job.name)
-    if (error !== null && job.attempts < job.maxAttempts) {
-      return { state: 'waiting', runAt: new Date(Date.now() + waitAfter(Math.max(1, all - (job.maxAttempts - job.attempts)))), error }
-    }
     const next = job.id === idOf('cron', job.name) ? schedule(job.name) : null
+    if (error !== null && job.attempts < job.maxAttempts) {
+      const runAt = new Date(Date.now() + waitAfter(Math.max(1, all - (job.maxAttempts - job.attempts))))
+      // a schedule does not wait longer than until its next time
+      if (!next || runAt < next.runAt) return { state: 'waiting', runAt, error }
+    }
     if (next) return { state: 'waiting', runAt: next.runAt, input: next.input, maxAttempts: job.attempts + all, error }
     return { state: error === null ? 'done' : 'failed', error, endedAt: new Date() }
   }
@@ -131,13 +138,21 @@ export function createJobs<const D extends Definitions>(config: JobsConfig<D>) {
     const { run, timeoutMs = 600 * SECOND } = definitions[job.name]!
     const abort = new AbortController()
     let mineUntil = job.runAt.getTime()
+    // a clock of its own, because a query can also hang without an error
+    const expire = () => setTimeout(() => abort.abort(new Error('The database did not answer, so another server may have this job')), mineUntil - Date.now())
+    let expiry = expire()
+    let isOver = false
     const beat = setInterval(async () => {
       const runAt = new Date(Date.now() + leaseMs)
       try {
-        if (await db.change(job, { runAt }, { states: ['running'] })) mineUntil = runAt.getTime()
-        else abort.abort(new Error('Another server has taken over this job'))
+        const isMine = await db.change(job, { runAt }, { states: ['running'] })
+        if (isOver) return
+        if (!isMine) return abort.abort(new Error('Another server has taken over this job'))
+        mineUntil = runAt.getTime()
+        clearTimeout(expiry)
+        expiry = expire()
       } catch {
-        if (Date.now() > mineUntil) abort.abort(new Error('The database did not answer, so another server may have this job'))
+        // tried again until the time is up
       }
     }, leaseMs / 3)
     const timer = setTimeout(() => abort.abort(new Error(`It took longer than ${timeoutMs / SECOND} seconds`)), timeoutMs)
@@ -159,7 +174,9 @@ export function createJobs<const D extends Definitions>(config: JobsConfig<D>) {
       end = ending(job, err ?? 'Failed')
       report(`${job.name} ${job.id}, attempt ${job.attempts} of ${job.maxAttempts}`, err)
     } finally {
+      isOver = true
       clearInterval(beat)
+      clearTimeout(expiry)
       clearTimeout(timer)
     }
     // the work is done, so a database that is away for a moment must not make it run again
@@ -220,10 +237,11 @@ export function createJobs<const D extends Definitions>(config: JobsConfig<D>) {
     await db.removeEnded('failed', new Date(Date.now() - keepFailedDays * DAY))
   }
 
-  let current: Promise<void> | undefined
-  /** Until `isOver`, or until nothing is left if there is an end to it. */
-  function work(isOver: () => boolean, stopsWhenEmpty: boolean): Promise<void> {
-    current ??= (async () => {
+  /** Set while this process takes jobs. */
+  let taking: Promise<void> | undefined
+  /** Until `isOver`, or until nothing is left if there is an end to it. Then waits for the jobs that run. */
+  async function work(isOver: () => boolean, stopsWhenEmpty: boolean): Promise<void> {
+    taking ??= (async () => {
       while (!isOver()) {
         let more = false
         // set before looking, so a job that is added meanwhile is not missed
@@ -239,20 +257,32 @@ export function createJobs<const D extends Definitions>(config: JobsConfig<D>) {
         if (more && running.size < atOnce) wake()
         await rest
       }
-      await Promise.all(running)
     })().finally(() => {
       wake()
-      current = undefined
+      taking = undefined
     })
-    return current
+    await taking
+    await Promise.all(running)
   }
 
   let isStarted = false
   /** Runs what is due, then returns. Takes nothing new after `forMs`. */
-  function runDue({ forMs = 30 * SECOND } = {}): Promise<void> {
-    if (isStarted) return Promise.resolve(wake())
+  async function runDue({ forMs = 30 * SECOND } = {}): Promise<void> {
+    wake()
+    if (isStarted) return
+    // one that is about to end may have looked too early, so look once more after it
+    await taking
     const end = Date.now() + forMs
-    return work(() => Date.now() > end, true)
+    await work(() => Date.now() > end, true)
+  }
+
+  /** Starts with a job right away. In a transaction nobody sees it before that is stored. */
+  async function runSoon(id: string, isInTransaction: boolean): Promise<void> {
+    for (let i = 0; isInTransaction && i < 10; i++) {
+      await new Promise(resolve => setTimeout(resolve, 500))
+      if (await db.find(id)) break
+    }
+    await runDue()
   }
 
   return {
@@ -266,7 +296,7 @@ export function createJobs<const D extends Definitions>(config: JobsConfig<D>) {
       await (tx ? connect(tx) : db).add({ id, name, input: text, state: 'waiting', runAt: at ?? now, attempts: 0, maxAttempts: attemptsOf(name), error: null, createdAt: now, endedAt: null })
       wake()
       shared.sedimJobs?.wake()
-      if (serverless) keepAlive(runDue())
+      if (serverless) keepAlive(runSoon(id, !!tx).catch(err => report('the timer has to start the job', err)))
       return id
     },
     find: db.find,
@@ -292,7 +322,10 @@ export function createJobs<const D extends Definitions>(config: JobsConfig<D>) {
       // a development server loads the file again after a change
       void shared.sedimJobs?.stop()
       let isOver = false
-      const loop = work(() => isOver, false)
+      const loop = (async () => {
+        await taking // the last one may still be ending
+        await work(() => isOver, false)
+      })()
       shared.sedimJobs = {
         wake: () => wake(),
         stop: () => {

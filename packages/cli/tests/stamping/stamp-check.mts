@@ -130,6 +130,8 @@ async function checkChat(dir: string): Promise<void> {
 // Jobs go on top of auth, which then sends its emails through them.
 async function checkJobs(dir: string, stack: string): Promise<void> {
   for (const selected of stack === 'nextjs' ? [['always-on'], ['serverless']] : [['always-on']]) {
+    // the other setup of Next.js, which does not go together with it
+    await rm(path.join(dir, 'src/instrumentation.ts'), { force: true })
     const ctx = { ...(await detect(dir)), supports: ['feature-blocks' as const] }
     const config = createJobsPlanConfig(ctx, selected)
     if (config._unsupportedReasons) throw new Error(config._unsupportedReasons.join('\n'))

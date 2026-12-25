@@ -26,7 +26,7 @@ Work in this order: write the job in `jobs.ts`, call `jobs.add` where the work c
 4. For a clean end on deploys, call `await jobs.stop()` on SIGTERM before the process exits: it waits for what is running. Without it nothing is lost either, but a job that was cut off starts again after a minute.
 // #endif
 // #if serverless
-2. Jobs start right after `jobs.add` on Vercel. Retries, schedules and `at` need a timer that calls `GET /api/jobs/run` every minute. On Vercel, add to `vercel.json`: `{ "crons": [{ "path": "/api/jobs/run", "schedule": "* * * * *" }] }`. Vercel sends `CRON_SECRET` along by itself, set it in the project settings. Its free plan calls only once a day. Any other timer works too, with the header `Authorization: Bearer <CRON_SECRET>`.
+2. Jobs start right after `jobs.add` on Vercel, and with `tx` within a second after your transaction, if that takes less than 5 seconds. Retries, schedules and `at` need a timer that calls `GET /api/jobs/run` every minute. On Vercel, add to `vercel.json`: `{ "crons": [{ "path": "/api/jobs/run", "schedule": "* * * * *" }] }`. Vercel sends `CRON_SECRET` along by itself, set it in the project settings. Its free plan calls only once a day. Any other timer works too, with the header `Authorization: Bearer <CRON_SECRET>`.
 3. One call takes jobs for 30 seconds and then waits for those that run. A job has to end within `maxDuration` in the route, or it is cut off and tried again.
 // #endif
 
@@ -106,7 +106,7 @@ A job is never lost, but it can start twice: if the server stops after the work 
 
 - A job that throws is tried again after about 10 seconds, 40 seconds, 3, 11 and 43 minutes, 3 hours, then every 6 hours. After its last attempt it is `failed`, and kept for 30 days. Every failure is logged with `[sedim/jobs]`.
 - `jobs.list('failed')` shows them with their `error`, `jobs.retry(id)` gives one all its attempts again. `jobs.find(id)` shows one job, `jobs.cancel(id)` takes one back before it runs. There are no routes for this: put them behind your own admin check.
-- A schedule runs once per time it is due, however many servers there are. Times missed while everything was off are made up for once. It never overlaps itself: a run that takes too long makes it skip. When it fails for good it waits for its next time, with the error in the log only.
+- A schedule runs once per time it is due, however many servers there are. Times missed while everything was off are made up for once. It never overlaps itself: a run that takes too long makes it skip. After a failure it is tried again until its next time comes, with the error in the log only.
 - Around clock changes, times between 1 and 3 at night can be skipped for a day in time zones that have them. Pick another hour, or UTC.
 - A job whose name is not in `jobs.ts` waits until it is there. So during a deploy, old servers leave new jobs alone.
 

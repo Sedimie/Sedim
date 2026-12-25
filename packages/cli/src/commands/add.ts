@@ -20,6 +20,7 @@ import {
   deletedFiles,
   editedFilesNote,
   installedFeatures,
+  manualStepsNote,
   mergeFeatures,
   outdatedFiles,
   recordFeatures,
@@ -402,6 +403,7 @@ export async function runAdd(
   await clearSession(projectRoot)
 
   for (const note of notes) ui.logInfo(note)
+  if (plan.manualSteps && !options.upgrade) ui.logWarn(manualStepsNote(plan.manualSteps))
   if (merged.length > 0)
     ui.logInfo(`Merged the new version into files you had changed:\n${merged.join('\n')}`)
   if (edited.length > 0) ui.logWarn(editedFilesNote(edited))

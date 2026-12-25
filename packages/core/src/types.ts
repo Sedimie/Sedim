@@ -154,6 +154,8 @@ export interface InstallPlan {
   injectionActions: InjectionAction[]
   conflictActions: ConflictAction[]
   rollbackHints: string[]
+  /** Lines the user has to add, because the file that starts the app was not found. */
+  manualSteps?: string[]
 }
 
 // ── InstalledModuleState ──────────────────────────────────────

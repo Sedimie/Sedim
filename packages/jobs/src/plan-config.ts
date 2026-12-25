@@ -15,8 +15,8 @@ export function createJobsPlanConfig(ctx: DetectedContext, features: string[]): 
 
   // Next.js has one file for what runs at the start, and the project may have it already
   const instrumentation = `${src}/instrumentation.ts`
-  const own = framework === 'nextjs' && !serverless && existsSync(path.join(ctx.projectRoot, instrumentation)) ? readFileSync(path.join(ctx.projectRoot, instrumentation), 'utf8') : ''
-  const hasOwn = own !== '' && !own.includes("(await import('./sedim/jobs')).jobs.start()")
+  const own = framework === 'nextjs' && existsSync(path.join(ctx.projectRoot, instrumentation)) ? readFileSync(path.join(ctx.projectRoot, instrumentation), 'utf8') : ''
+  const hasOwn = !serverless && own !== '' && !own.includes("(await import('./sedim/jobs')).jobs.start()")
   const register = own.match(/function register\s*\([^)]*\)[^{]*\{/)?.[0]
 
   const problems = [
@@ -25,6 +25,7 @@ export function createJobsPlanConfig(ctx: DetectedContext, features: string[]): 
     ctx.language.value === 'javascript' && 'JavaScript projects are not supported yet. Background jobs need TypeScript.',
     framework !== 'nextjs' && !anchor && 'Background jobs work with Next.js, Express, Hono and Fastify.',
     serverless && framework !== 'nextjs' && 'The serverless setup is for Next.js. Elsewhere choose always-on, or call `jobs.runDue()` in a route of your own.',
+    serverless && own.includes('./sedim/jobs') && `${instrumentation} still starts the jobs in every function. Remove that line first, or the file if nothing else is in it.`,
     hasOwn && !register && `Sedim starts the jobs in ${instrumentation}. Add this there first: export function register() {}`,
     orm !== 'drizzle' && orm !== 'prisma' && !isMongo && 'Background jobs need Drizzle or Prisma, or MongoDB.',
     orm === 'drizzle' && ctx.db.value === 'mongodb' && "Found both Drizzle and MongoDB. Say which database Drizzle uses in sedim.config.ts: overrides: { db: 'postgres' }",
