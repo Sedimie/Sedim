@@ -17,16 +17,19 @@ import type { Passkey } from './types.js'
 //   export const dbAdapter = createPrismaAdapter(prisma)
 
 interface PrismaClient {
+  // #if teams
+  $transaction<T>(work: (tx: Pick<PrismaClient, 'teamMember' | 'teamInvite'>) => Promise<T>): Promise<T>
+  // #endif
   user: PrismaModel<User, { id: string } | { email: string }, { id: string }, Partial<User>>
   session: PrismaModel<Session, { id: string }, { id?: string; userId?: string }, { expiresAt: Date }>
   otpToken: PrismaModel<OtpToken, { id: string }, { id?: string; userId?: string; tokenHash?: string; type?: string; expiresAt?: { lt: Date } }, { expiresAt: Date }>
   oAuthAccount: PrismaModel<OAuthAccount, { providerId_providerUserId: { providerId: string; providerUserId: string } }, { userId: string }, { userId: string }>
   totpCredential: PrismaModel<TotpCredential, { userId: string }, { userId: string; OR?: { lastUsedCounter: null | { lt: number } }[] }, { lastUsedCounter: number }>
-  backupCode: PrismaModel<BackupCode, { id: string }, { id?: string; userId?: string; codeHash?: string; usedAt?: null }, { usedAt: Date }>
+  backupCode: PrismaModel<BackupCode, { id: string }, { id?: string | { notIn: string[] }; userId?: string; codeHash?: string; usedAt?: null }, { usedAt: Date }>
   // #if teams
-  team: PrismaModel<Team, { id: string }, { id?: string | { in: string[] } }, { name: string }>
+  team: PrismaModel<Team, { id: string }, { id?: string | { in: string[] }; ownerId?: string }, { name?: string; ownerId?: string }>
   teamMember: PrismaModel<TeamMember, { teamId_userId: { teamId: string; userId: string } }, { teamId?: string; userId?: string; role?: string }, { role: string }>
-  teamInvite: PrismaModel<TeamInvite, { id: string } | { tokenHash: string }, { id?: string; teamId?: string }, { expiresAt: Date }>
+  teamInvite: PrismaModel<TeamInvite, { id: string } | { tokenHash: string }, { id?: string; teamId?: string }, { teamId: string }>
   // #endif
   // #if passkeys
   passkey: PrismaModel<Passkey, { id: string }, { id?: string; userId?: string }, { counter: number }>
@@ -198,8 +201,8 @@ export function createPrismaAdapter(prisma: PrismaClient): DatabaseAdapter {
       return (await prisma.backupCode.updateMany({ where: { id, usedAt: null }, data: { usedAt: new Date() } })).count > 0
     },
 
-    async deleteAllBackupCodes(userId) {
-      await prisma.backupCode.deleteMany({ where: { userId } })
+    async deleteAllBackupCodes(userId, exceptIds = []) {
+      await prisma.backupCode.deleteMany({ where: { userId, id: { notIn: exceptIds } } })
     },
 
     // ── refresh tokens ───────────────────────────────────────
@@ -208,12 +211,15 @@ export function createPrismaAdapter(prisma: PrismaClient): DatabaseAdapter {
 
     // ── teams ───────────────────────────────────────────────
 
-    async createTeam(team, owner) {
+    async createTeam(team, member) {
       await prisma.team.create({ data: team })
-      await prisma.teamMember.create({ data: owner })
+      await prisma.teamMember.create({ data: member })
     },
-    async findTeams(ids) {
-      return (await prisma.team.findMany({ where: { id: { in: ids } } })) as Team[]
+    async findTeams(by) {
+      return (await prisma.team.findMany({ where: Array.isArray(by) ? { id: { in: by } } : by })) as Team[]
+    },
+    async setTeamOwner(id, from, to) {
+      return (await prisma.team.updateMany({ where: { id, ownerId: from }, data: { ownerId: to } })).count > 0
     },
     async renameTeam(id, name) {
       await prisma.team.updateMany({ where: { id }, data: { name } })
@@ -228,13 +234,18 @@ export function createPrismaAdapter(prisma: PrismaClient): DatabaseAdapter {
     async listTeamMembers(by) {
       return (await prisma.teamMember.findMany({ where: by })) as TeamMember[]
     },
-    async addTeamMember(member) {
-      await prisma.teamMember.create({ data: member }).catch((err: { code?: string }) => {
-        if (err.code !== 'P2002') throw err // they are a member already
+    async addTeamMember(member, inviteId) {
+      const { teamId, userId } = member
+      return prisma.$transaction(async tx => {
+        // changes nothing, but holds the invitation, so a copy of the request that comes late cannot add someone who has left again
+        const held = await tx.teamInvite.updateMany({ where: { id: inviteId }, data: { teamId } })
+        const isMember = (await tx.teamMember.findUnique({ where: { teamId_userId: { teamId, userId } } })) !== null
+        if (held.count > 0 && !isMember) await tx.teamMember.create({ data: member })
+        return held.count > 0 || isMember
       })
     },
-    async setTeamRole(teamId, userId, from, to) {
-      return (await prisma.teamMember.updateMany({ where: { teamId, userId, role: from }, data: { role: to } })).count > 0
+    async setTeamRole(teamId, userId, role) {
+      return (await prisma.teamMember.updateMany({ where: { teamId, userId }, data: { role } })).count > 0
     },
     async removeTeamMember(teamId, userId) {
       await prisma.teamMember.deleteMany({ where: { teamId, userId } })

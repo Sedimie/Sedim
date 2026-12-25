@@ -2721,8 +2721,9 @@ var backupCodes = pgTable("backup_codes", {
 var teams = pgTable("teams", {
   id: text("id").primaryKey(),
   name: text("name").notNull(),
+  ownerId: text("owner_id").notNull(),
   createdAt: timestamp("created_at").notNull()
-});
+}, (t) => ({ byOwner: index("teams_owner").on(t.ownerId) }));
 var teamMembers = pgTable(
   "team_members",
   {
@@ -4779,8 +4780,9 @@ var backupCodes3 = sqliteTable("backup_codes", {
 var teams2 = sqliteTable("teams", {
   id: text3("id").primaryKey(),
   name: text3("name").notNull(),
+  ownerId: text3("owner_id").notNull(),
   createdAt: integer2("created_at", { mode: "timestamp_ms" }).notNull()
-});
+}, (t) => ({ byOwner: index2("teams_owner").on(t.ownerId) }));
 var teamMembers2 = sqliteTable(
   "team_members",
   {

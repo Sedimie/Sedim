@@ -9,6 +9,7 @@ import { buildEmailChangeEmail, buildNoticeEmail, sendEmail } from '../../core/e
 import { confirmLimiter, emailLimiter } from '../../core/rate-limit.js'
 // #if email-password
 import { hashPassword, verifyPassword } from '../../core/hash-password.js'
+import { replacePassword } from './operations.js'
 // #endif
 import type { Session } from '../../core/session.js'
 import type { User } from '../types.js'
@@ -130,11 +131,9 @@ export async function handleAccount(
     if (!isPasswordLength(newPassword as string, rc.rules)) return refuse(400, 'password-length')
     const problem = await notThem(user, session, body['password'])
     if (problem) return problem
-    await rc.db.updateUser(user.id, { passwordHash: await hashPassword(newPassword as string) })
+    const passwordHash = await hashPassword(newPassword as string)
     await rc.db.deleteOtpTokensOfType(user.id, 'password-reset')
-    for (const other of await rc.db.findAllUserSessions(user.id)) {
-      if (other.id !== session.id) await rc.db.deleteSessionById(other.id)
-    }
+    await replacePassword(rc.db, user.id, { passwordHash }, session.id)
     void notify('The password of your account was changed.')
     return done
   }

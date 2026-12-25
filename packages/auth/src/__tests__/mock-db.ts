@@ -156,11 +156,14 @@ export function createMockDb() {
       code.usedAt = new Date()
       return true
     },
-    async deleteAllBackupCodes(userId: string) {
-      backupCodes = backupCodes.filter(c => c.userId !== userId)
+    async deleteAllBackupCodes(userId: string, exceptIds: string[] = []) {
+      backupCodes = backupCodes.filter(c => c.userId !== userId || exceptIds.includes(c.id))
     },
 
     // teams and passkeys are tested on a real database
+    async findTeams() {
+      return []
+    },
     async listTeamMembers() {
       return []
     },

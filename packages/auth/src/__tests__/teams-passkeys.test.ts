@@ -65,8 +65,10 @@ describe('teams', () => {
     await ann.post('teams/invite', { teamId, email: bob.email })
     const token = inviteToken(bob.email)
     expect(await eve.post('teams/join', { token })).toMatchObject({ status: 403, body: { error: 'invite-for-another-email' } })
+    // copies of one request may all succeed, but they let one person in, and afterwards the link is used up
     const tries = await Promise.all([1, 2, 3].map(() => bob.post('teams/join', { token })))
-    expect(tries.filter(t => t.status === 200)).toHaveLength(1)
+    expect(tries.some(t => t.status === 200)).toBe(true)
+    expect((await bob.post('teams/join', { token })).status).toBe(400)
     expect((await bob.get('teams')).body.teams).toMatchObject([{ id: teamId, name: 'Acme', role: 'member' }])
     expect((await ann.get('teams/members', teamId)).body.members).toHaveLength(2)
     expect((await ann.post('teams/invite', { teamId, email: bob.email })).status).toBe(409)
@@ -136,7 +138,7 @@ describe('teams', () => {
     for (const p of [bob, cat]) await join(ann, teamId, p)
     const tries = await Promise.all([bob, cat].map(p => ann.post('teams/role', { teamId, userId: p.id, role: 'owner' })))
     expect(tries.map(t => t.status).sort()).toEqual([200, 403])
-    expect((await db.listTeamMembers({ teamId })).filter(m => m.role === 'owner')).toHaveLength(1)
+    expect((await bob.get('teams/members', teamId)).body.members.filter((m: { role: string }) => m.role === 'owner')).toHaveLength(1)
   })
 
   it('keeps the teams when your beforeDelete rule fails', async () => {

@@ -88,10 +88,13 @@ model BackupCode {
 model Team {
   id        String   @id
   name      String
+  ownerId   String
   createdAt DateTime
 
   members TeamMember[]
   invites TeamInvite[]
+
+  @@index([ownerId])
 }
 
 model TeamMember {

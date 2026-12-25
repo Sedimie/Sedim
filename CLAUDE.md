@@ -157,6 +157,10 @@ cd packages/auth && pnpm test
 cd packages/cli && pnpm test
 ```
 
+### Correctness tests
+
+`pnpm test:correctness` runs a real app while servers crash and connections break, then checks the rules of every module. Each new module adds its own rules, see `packages/cli/tests/correctness/README.md`.
+
 ### Playground fixtures
 
 Test stamping against real projects:

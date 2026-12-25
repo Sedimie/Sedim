@@ -75,8 +75,9 @@ export const backupCodes = pgTable('backup_codes', {
 export const teams = pgTable('teams', {
   id: text('id').primaryKey(),
   name: text('name').notNull(),
+  ownerId: text('owner_id').notNull(),
   createdAt: timestamp('created_at').notNull(),
-})
+}, t => ({ byOwner: index('teams_owner').on(t.ownerId) }))
 
 export const teamMembers = pgTable(
   'team_members',

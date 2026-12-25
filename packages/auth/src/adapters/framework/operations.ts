@@ -165,13 +165,19 @@ export async function loginWithPassword(
     await db.updateUser(user.id, { failedLoginAttempts: 0, lockedAt: null })
   }
 
-  // silently rehash if parameters have been upgraded
-  if (needsRehash(user.passwordHash)) {
-    const newHash = await hashPassword(password)
-    await db.updateUser(user.id, { passwordHash: newHash })
-  }
+  const newHash = needsRehash(user.passwordHash) ? await hashPassword(password) : null
+  const signedIn = await signIn(db, user)
 
-  return { ok: true, data: await signIn(db, user) }
+  // the password may have been changed while this checked the old one, and that has to keep the old one out
+  const current = (await db.findUserById(user.id))?.passwordHash
+  if (current !== user.passwordHash && !(current && (await verifyPassword(current, password)))) {
+    if (!signedIn.needsTotp) await db.deleteSession(signedIn.session.id)
+    return { ok: false, error: 'invalid-credentials' }
+  }
+  // silently rehash if parameters have been upgraded
+  if (newHash && current === user.passwordHash) await db.updateUser(user.id, { passwordHash: newHash })
+
+  return { ok: true, data: signedIn }
 }
 // #endif
 
@@ -235,6 +241,27 @@ export async function validateRequest(
   return { user, session: result.session }
 }
 
+/**
+ * Changes the password and ends the sessions of the old one. They end before and after: if the server
+ * stops in between, nobody with the old password stays signed in to an account that has a new one.
+ * shortcut: except who signs in within the same few milliseconds as that stop, needs a transaction to change
+ */
+export async function replacePassword(
+  db: DatabaseAdapter,
+  userId: string,
+  change: Partial<Pick<User, 'passwordHash' | 'emailVerified' | 'failedLoginAttempts' | 'lockedAt'>>,
+  keepSessionId?: string,
+): Promise<User> {
+  const endSessions = async () => {
+    if (!keepSessionId) return db.deleteAllUserSessions(userId)
+    for (const { id } of await db.findAllUserSessions(userId)) if (id !== keepSessionId) await db.deleteSessionById(id)
+  }
+  await endSessions()
+  const user = await db.updateUser(userId, change)
+  await endSessions()
+  return user
+}
+
 // #if magic-link | oauth-*
 /**
  * Call when a sign-in proves the user owns the email address. If the account never proved
@@ -243,13 +270,12 @@ export async function validateRequest(
  */
 async function confirmEmail(db: DatabaseAdapter, user: User): Promise<User> {
   if (user.emailVerified) return user
-  await db.deleteAllUserSessions(user.id)
   await db.deleteTotpCredential(user.id)
   await db.deleteAllBackupCodes(user.id)
   // #if passkeys
   await db.deletePasskeysOf(user.id)
   // #endif
-  return db.updateUser(user.id, { emailVerified: true, passwordHash: null })
+  return replacePassword(db, user.id, { emailVerified: true, passwordHash: null })
 }
 // #endif
 
@@ -509,11 +535,16 @@ export async function enableTotp(
 
   // Codes first: if saving stops halfway, 2FA is off instead of on without backup codes.
   const backupCodes = generateBackupCodes(10)
-  await db.deleteAllBackupCodes(userId)
-  await db.createBackupCodes(
-    backupCodes.map(c => ({ codeHash: hashBackupCode(c), userId, id: crypto.randomUUID(), usedAt: null })),
-  )
-  await db.createTotpCredential({ userId, secret: encryptTotpSecret(secret, authSecret), lastUsedCounter: usedCounter })
+  const stored = backupCodes.map(c => ({ codeHash: hashBackupCode(c), userId, id: crypto.randomUUID(), usedAt: null }))
+  await db.createBackupCodes(stored)
+  try {
+    await db.createTotpCredential({ userId, secret: encryptTotpSecret(secret, authSecret), lastUsedCounter: usedCounter })
+  } catch (err) {
+    // another tab was faster, and its codes are the ones that count
+    if (await db.findTotpCredential(userId)) return { ok: false, error: 'totp-already-enabled' }
+    throw err
+  }
+  await db.deleteAllBackupCodes(userId, stored.map(c => c.id))
 
   return { ok: true, data: { backupCodes } }
 }
@@ -704,18 +735,17 @@ export async function confirmPasswordReset(
     await db.deletePasskeysOf(otp.userId)
     // #endif
   }
-  const user = await db.updateUser(otp.userId, {
-    passwordHash: await hashPassword(newPassword),
+  // whoever had the old password, or an older link, is out
+  const passwordHash = await hashPassword(newPassword)
+  await db.deleteOtpTokensOfType(otp.userId, 'password-reset')
+  const user = await replacePassword(db, otp.userId, {
+    passwordHash,
     emailVerified: true,
     failedLoginAttempts: 0,
     lockedAt: null,
   })
   await accountLimiter.clear(buildAccountKey(user.email))
   if (ip) await loginLimiter.clear(buildLoginKey(ip, user.email))
-
-  // whoever had the old password, or an older link, is out
-  await db.deleteOtpTokensOfType(otp.userId, 'password-reset')
-  await db.deleteAllUserSessions(otp.userId)
 
   return { ok: true, data: { user } }
 }

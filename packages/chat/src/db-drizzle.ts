@@ -79,7 +79,8 @@ export function createChatDb(db: Db): ChatDb {
         .where(eq(chatConversations.id, conversationId))
         .returning({ seq: chatConversations.lastSeq })
 
-      if (!batch) {
+      // better-sqlite3, one process on one file
+      if (!batch && 'run' in db) {
         const seq = (await number)[0]?.seq
         if (seq === undefined) throw new Error('Conversation is gone')
         const added = await db.insert(chatMessages).values({ ...draft, seq }).onConflictDoNothing().returning({ id: chatMessages.id })
@@ -89,6 +90,13 @@ export function createChatDb(db: Db): ChatDb {
       }
       const seq = sql<number>`(select ${chatConversations.lastSeq} from ${chatConversations} where ${chatConversations.id} = ${conversationId})`
       try {
+        if (!batch) {
+          // Postgres: number and message in one statement, so a crash or a copy never leaves a number without a message
+          const next = db.$with('next').as(number as never) // only the types of Postgres allow an update here
+          const added = await db.with(next).insert(chatMessages).values({ ...draft, seq: sql`(select last_seq from next)` }).returning({ seq: chatMessages.seq })
+          await readUpTo(conversationId, senderId, added[0]!.seq)
+          return added[0]!.seq
+        }
         const [rows] = await batch([number, db.insert(chatMessages).values({ ...draft, seq }), readUpTo(conversationId, senderId, seq)])
         return (rows as { seq: number }[])[0]!.seq
       } catch (err) {
@@ -172,7 +180,7 @@ export function createChatDb(db: Db): ChatDb {
       return db.select().from(chatFiles).where(and(eq(chatFiles.uploaderId, uploaderId), unsent))
     },
     async attachFiles(ids, { id: messageId, conversationId, senderId }) {
-      const own = and(eq(chatFiles.uploaderId, senderId), eq(chatFiles.conversationId, conversationId), isNull(chatFiles.messageId))
+      const own = and(eq(chatFiles.uploaderId, senderId), eq(chatFiles.conversationId, conversationId), or(isNull(chatFiles.messageId), eq(chatFiles.messageId, messageId)))
       return (await db.update(chatFiles).set({ messageId }).where(and(inArray(chatFiles.id, ids), own)).returning({ id: chatFiles.id })).length
     },
     async detachFiles(messageId) {

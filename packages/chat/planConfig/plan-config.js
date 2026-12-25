@@ -51,6 +51,9 @@ function createChatPlanConfig(ctx, features) {
         (name) => ({ templateKey: `auth/core/${name}`, outputPath: () => `${dir}/${name}.ts`, overwriteStrategy: "skip" })
       )
     );
+    const dbFile = `${src}/db/index.ts`;
+    if (orm === "prisma") templates.push({ templateKey: "auth/templates/db/prisma-client", outputPath: () => `${src}/lib/prisma.ts`, overwriteStrategy: "skip" });
+    else if ((ctx.structure.dbFile ?? dbFile) === dbFile) templates.push({ templateKey: "auth/db/client", outputPath: () => dbFile, overwriteStrategy: "skip" });
   }
   if (push) templates.push(file("push", `${dir}/push.ts`));
   if (framework === "express" || framework === "fastify") templates.push(file("node", `${dir}/node.ts`));
@@ -88,7 +91,10 @@ function createChatPlanConfig(ctx, features) {
     ] : [],
     dependencies: [...features.includes("redis") ? ["ioredis"] : [], ...push ? ["web-push@3"] : []],
     devDependencies: push ? ["@types/web-push@3"] : [],
-    envVars: features.includes("redis") ? [{ key: "REDIS_URL", description: "Redis that carries messages between your servers", example: "redis://localhost:6379", required: true }] : [],
+    envVars: [
+      ...ownUsers ? [{ key: "DATABASE_URL", description: "Database connection string.", example: "postgresql://user:password@localhost:5432/mydb", required: true }] : [],
+      ...features.includes("redis") ? [{ key: "REDIS_URL", description: "Redis that carries messages between your servers", example: "redis://localhost:6379", required: true }] : []
+    ],
     schemaTables: ["chat_conversations", "chat_members", "chat_messages", "chat_reactions", "chat_files", "chat_blocks", ...push ? ["chat_push_devices"] : []],
     peerContracts: ownUsers ? [] : [{ module: "auth", provides: ["users", "sessions"], required: true }],
     ...problems.length > 0 && { _unsupportedReasons: problems }

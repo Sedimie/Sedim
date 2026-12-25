@@ -209,3 +209,31 @@ it('a message that cannot be stored gives its files back, and one file goes into
   const both = await Promise.all([send('two', other.id), send('three', other.id)])
   expect(both.map(r => r.status).sort()).toEqual([200, 404])
 })
+
+// what is left behind when a server stops halfway. Found by packages/cli/tests/correctness
+describe.each(['sqlite', 'postgres'] as const)('after a crash on %s', dialect => {
+  it('a group whose owner left gets a new one', async () => {
+    const db = await makeDb(dialect)
+    const app = makeApp(db)
+    const group = await app.start('ann', ['ben', 'cat'], 'Trip')
+    await db.removeMember(group.id, 'ann') // and nothing more happened
+    const { conversations } = (await app.call('cat', 'GET', '/conversations')).body
+    expect(conversations[0].members.filter((m: { role: string }) => m.role === 'owner')).toHaveLength(1)
+    expect((await app.call('ben', 'POST', `/conversations/${group.id}/members`, { email: 'dan@x.io' })).status).toBe(200)
+  })
+
+  it('copies on two servers use one number and one file', async () => {
+    const db = await makeDb(dialect)
+    const { store } = memoryFiles()
+    const servers = [makeApp(db, { files: store }), makeApp(db, { files: store })]
+    const group = await servers[0]!.start('ann', ['ben'], 'Twice')
+    const file = await servers[0]!.chat.upload('ann', group.id, { name: 'a.txt', type: 'text/plain', bytes: async () => new Uint8Array([1]) })
+    const body = { clientId: 'same', body: 'hi', files: [file.id] }
+    const answers = await Promise.all(servers.map(s => s.call('ann', 'POST', `/conversations/${group.id}/messages`, body)))
+    expect(answers.map(a => a.status)).toEqual([200, 200])
+    expect(answers[0]!.body.message.id).toBe(answers[1]!.body.message.id)
+    expect((await db.findConversation(group.id))!.lastSeq).toBe(1)
+    const [message] = (await servers[1]!.call('ben', 'GET', `/conversations/${group.id}/messages`)).body.messages
+    expect(message.files).toHaveLength(1)
+  })
+})

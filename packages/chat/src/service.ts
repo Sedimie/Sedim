@@ -120,6 +120,12 @@ function cleanText(value: unknown, max: number, code: string): string {
   return text
 }
 
+/** The same for every copy of a message, so copies on two servers and tries after a crash find the same files. */
+async function idOf(conversationId: string, senderId: string, clientId: string): Promise<string> {
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify([conversationId, senderId, clientId])))
+  return [...new Uint8Array(hash).subarray(0, 16)].map(byte => byte.toString(16).padStart(2, '0')).join('')
+}
+
 /** What someone who joined at `joinedSeq` may see of a message and of the one it answers. */
 function show(
   { replyToId, ...message }: Message,
@@ -224,13 +230,13 @@ export function createChatService(config: ChatServiceConfig) {
     await db.removeFiles(files.map(f => f.id))
   }
 
-  /** The uploads named in a new message. They have to be the sender's own, for this conversation, and not sent yet. */
-  async function uploads(userId: string, conversationId: string, ids: unknown): Promise<ChatFile[]> {
+  /** The uploads named in a new message. They have to be the sender's own, for this conversation, and not sent with another one. */
+  async function uploads(userId: string, conversationId: string, messageId: string, ids: unknown): Promise<ChatFile[]> {
     if (ids == null) return []
     if (!Array.isArray(ids) || ids.length > limits.filesPerMessage) throw new ChatError(400, 'too-many-files')
     const files = await Promise.all([...new Set(ids)].map(id => (typeof id === 'string' ? db.findFile(id) : null)))
     return files.map(file => {
-      if (file?.uploaderId !== userId || file.conversationId !== conversationId || file.messageId) throw new ChatError(404, 'file-not-found')
+      if (file?.uploaderId !== userId || file.conversationId !== conversationId || (file.messageId ?? messageId) !== messageId) throw new ChatError(404, 'file-not-found')
       return file
     })
   }
@@ -251,12 +257,22 @@ export function createChatService(config: ChatServiceConfig) {
     return other
   }
 
+  /** A group without an owner could never change its members again. The one who is in it the longest takes over. */
+  async function ensureOwner({ id, directKey }: Conversation, members: Member[]): Promise<void> {
+    if (directKey || members.length === 0 || members.some(m => m.role === 'owner')) return
+    const next = members.reduce((a, b) => (b.joinedSeq - a.joinedSeq || (b.userId < a.userId ? -1 : 1)) < 0 ? b : a)
+    await db.setOwner(id, next.userId)
+    next.role = 'owner'
+  }
+
   async function view(userId: string, conversations: Conversation[]): Promise<ConversationView[]> {
     if (conversations.length === 0) return []
     const [members, messages] = await Promise.all([
       db.listMembers(conversations.map(c => c.id)),
       db.listLastMessages(conversations),
     ])
+    // the server may have stopped right after the owner left
+    for (const c of conversations) await ensureOwner(c, members.filter(m => m.conversationId === c.id))
     const joined = new Map(members.filter(m => m.userId === userId).map(m => [m.conversationId, m.joinedSeq]))
     const shown = await views(messages, m => joined.get(m.conversationId) ?? 0)
     return conversations.map(c => {
@@ -290,7 +306,8 @@ export function createChatService(config: ChatServiceConfig) {
 
     await limited(`send:${userId}`, limits.sendsPerMinute, MINUTE)
     await notBlocked(conversation)
-    const files = await uploads(userId, conversationId, input.files)
+    const id = await idOf(conversationId, userId, clientId)
+    const files = await uploads(userId, conversationId, id, input.files)
     const body = await mayWrite(userId, conversation, member, text, files)
     const answered = typeof replyTo === 'string' ? await db.findMessage(replyTo) : null
     // the same answer for a message of another conversation, from before they joined, or that never was
@@ -298,7 +315,7 @@ export function createChatService(config: ChatServiceConfig) {
       throw new ChatError(404, 'reply-not-found')
     }
     const draft = {
-      id: crypto.randomUUID(),
+      id,
       conversationId,
       senderId: userId,
       clientId,
@@ -309,16 +326,12 @@ export function createChatService(config: ChatServiceConfig) {
       deletedAt: null,
     }
     // before the message, so it is never stored without its files, and two messages cannot share one
-    const detach = () => (files.length > 0 ? db.detachFiles(draft.id) : undefined)
     if (files.length > 0 && (await db.attachFiles(files.map(f => f.id), draft)) < files.length) {
-      await detach()
+      await db.detachFiles(id)
       throw new ChatError(404, 'file-not-found')
     }
-    const seq = await db.addMessage(draft).catch(async err => {
-      await detach()
-      throw err
-    })
-    if (seq === null) await detach()
+    // if this fails, the next try has the same id and finds its files
+    const seq = await db.addMessage(draft)
     if (seq === null) return viewOne((await db.findSent(conversationId, userId, clientId))!, member.joinedSeq)
     const message: Message = { ...draft, seq }
     const more = { files, reactions: [] }
@@ -342,14 +355,11 @@ export function createChatService(config: ChatServiceConfig) {
   async function leave(conversationId: string, userId: string): Promise<void> {
     await db.removeMember(conversationId, userId)
     const [conversation, rest] = await Promise.all([db.findConversation(conversationId), db.listMembers([conversationId])])
-    // a group without an owner could never change its members again
-    const ownerless = !conversation?.directKey && !rest.some(m => m.role === 'owner')
-    if (rest[0] && ownerless) await db.setOwner(conversationId, rest[0].userId)
+    if (conversation) await ensureOwner(conversation, rest)
     await bus.publish([userId], { type: 'left', conversationId })
     await bus.publish(rest.map(m => m.userId), { type: 'conversation', conversationId })
   }
 
-  // shortcut: copies on two servers at the same moment still use up two numbers, needs a transaction to change
   const sending = new Map<string, Promise<MessageView>>()
 
   return {

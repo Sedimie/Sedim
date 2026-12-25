@@ -550,6 +550,8 @@ function buildDbClientFile(ctx: DetectedContext): string {
       `import { drizzle } from 'drizzle-orm/node-postgres'`,
       ``,
       `const pool = new Pool({ connectionString: process.env['DATABASE_URL']! })`,
+      `// without this, a lost connection to the database ends the whole app`,
+      `pool.on('error', err => console.error('Database connection lost:', err.message))`,
       `export const db = drizzle(pool)`,
     ].join('\n')
   }

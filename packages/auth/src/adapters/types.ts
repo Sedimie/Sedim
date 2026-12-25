@@ -62,13 +62,15 @@ export type TeamRole = 'owner' | 'admin' | 'member'
 export interface Team {
   id: string
   name: string
+  ownerId: string
   createdAt: Date
 }
 
 export interface TeamMember {
   teamId: string
   userId: string
-  role: TeamRole
+  /** For the owner, what they are after handing the team over. */
+  role: 'admin' | 'member'
   joinedAt: Date
 }
 
@@ -76,7 +78,7 @@ export interface TeamInvite {
   id: string
   teamId: string
   email: string
-  role: TeamRole
+  role: TeamMember['role']
   tokenHash: string
   expiresAt: Date
 }
@@ -146,22 +148,24 @@ export interface DatabaseAdapter {
   findBackupCode(userId: string, codeHash: string): Promise<BackupCode | null>
   /** Returns false if it was used already. */
   markBackupCodeUsed(id: string): Promise<boolean>
-  deleteAllBackupCodes(userId: string): Promise<void>
+  deleteAllBackupCodes(userId: string, exceptIds?: string[]): Promise<void>
 
   // #if teams
 
   // teams
-  createTeam(team: Team, owner: TeamMember): Promise<void>
-  findTeams(ids: string[]): Promise<Team[]>
+  createTeam(team: Team, member: TeamMember): Promise<void>
+  findTeams(by: string[] | { ownerId: string }): Promise<Team[]>
   renameTeam(id: string, name: string): Promise<void>
   /** With its members and invitations. */
   deleteTeam(id: string): Promise<void>
   findTeamMember(teamId: string, userId: string): Promise<TeamMember | null>
   listTeamMembers(by: { teamId: string } | { userId: string }): Promise<TeamMember[]>
-  /** Does nothing if they are a member already. */
-  addTeamMember(member: TeamMember): Promise<void>
-  /** Changes `from` to `to`. Returns false if they do not have that role any more. */
-  setTeamRole(teamId: string, userId: string, from: TeamRole, to: TeamRole): Promise<boolean>
+  /** Returns false if the invitation is gone. Does nothing if they are a member already. */
+  addTeamMember(member: TeamMember, inviteId: string): Promise<boolean>
+  /** Returns false if they are not a member any more. */
+  setTeamRole(teamId: string, userId: string, role: TeamMember['role']): Promise<boolean>
+  /** Returns false if `from` is not the owner any more. */
+  setTeamOwner(teamId: string, from: string, to: string): Promise<boolean>
   removeTeamMember(teamId: string, userId: string): Promise<void>
   createTeamInvite(invite: TeamInvite): Promise<void>
   findTeamInvite(by: { id: string } | { tokenHash: string }): Promise<TeamInvite | null>

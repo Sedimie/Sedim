@@ -1,4 +1,4 @@
-import { inArray, isNull, or, type SQL } from 'drizzle-orm'
+import { inArray, isNull, notInArray, or, sql, type SQL } from 'drizzle-orm'
 import type { Session } from '../core/session.js'
 import type { DatabaseAdapter, User, OtpToken, OAuthAccount, TotpCredential, BackupCode } from './types.js'
 // #if teams
@@ -345,8 +345,9 @@ export function createDrizzleAdapter(
       return updated.length > 0
     },
 
-    async deleteAllBackupCodes(userId) {
-      await db.delete(schema.backupCodes).where(eq(schema.backupCodes['userId'], userId))
+    async deleteAllBackupCodes(userId, exceptIds) {
+      const others = exceptIds && notInArray(schema.backupCodes['id'], exceptIds)
+      await db.delete(schema.backupCodes).where(and(eq(schema.backupCodes['userId'], userId), others))
     },
 
     // ── refresh tokens ───────────────────────────────────────
@@ -355,12 +356,18 @@ export function createDrizzleAdapter(
 
     // ── teams ───────────────────────────────────────────────
 
-    async createTeam(team, owner) {
+    async createTeam(team, member) {
       await db.insert(teams).values(team).returning()
-      await db.insert(teamMembers).values(owner).returning()
+      await db.insert(teamMembers).values(member).returning()
     },
-    async findTeams(ids) {
-      return ids.length > 0 ? ((await db.select().from(teams).where(inArray(teams['id'], ids))) as Team[]) : []
+    async findTeams(by) {
+      if (Array.isArray(by) && by.length === 0) return []
+      const where = Array.isArray(by) ? inArray(teams['id'], by) : eq(teams['ownerId'], by.ownerId)
+      return (await db.select().from(teams).where(where)) as Team[]
+    },
+    async setTeamOwner(id, from, to) {
+      const where = and(eq(teams['id'], id), eq(teams['ownerId'], from))
+      return (await db.update(teams).set({ ownerId: to }).where(where).returning()).length > 0
     },
     async renameTeam(id, name) {
       await db.update(teams).set({ name }).where(eq(teams['id'], id))
@@ -377,18 +384,22 @@ export function createDrizzleAdapter(
       const where = 'teamId' in by ? eq(teamMembers['teamId'], by.teamId) : eq(teamMembers['userId'], by.userId)
       return (await db.select().from(teamMembers).where(where)) as TeamMember[]
     },
-    async addTeamMember(member) {
+    async addTeamMember(member, inviteId) {
       const isMember = async () => (await db.select().from(teamMembers).where(memberIs(member.teamId, member.userId))).length > 0
-      if (await isMember()) return
+      if (await isMember()) return true
+      // empty once the invitation is used, so a copy of the request that comes late cannot add someone who has left again
+      const teamId = sql`(select ${teamInvites['teamId']} from ${teamInvites} where ${teamInvites['id']} = ${inviteId})`
       try {
-        await db.insert(teamMembers).values(member).returning()
+        await db.insert(teamMembers).values({ ...member, teamId }).returning()
+        return true
       } catch (err) {
-        if (!(await isMember())) throw err // else another request was faster
+        if (await isMember()) return true // another request was faster
+        if ((await db.select().from(teamInvites).where(eq(teamInvites['id'], inviteId))).length === 0) return false
+        throw err
       }
     },
-    async setTeamRole(teamId, userId, from, to) {
-      const where = and(memberIs(teamId, userId), eq(teamMembers['role'], from))
-      return (await db.update(teamMembers).set({ role: to }).where(where).returning()).length > 0
+    async setTeamRole(teamId, userId, role) {
+      return (await db.update(teamMembers).set({ role }).where(memberIs(teamId, userId)).returning()).length > 0
     },
     async removeTeamMember(teamId, userId) {
       await db.delete(teamMembers).where(memberIs(teamId, userId))

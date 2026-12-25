@@ -5,10 +5,11 @@ import { generateSQLiteDrizzleJson, generateSQLiteMigration } from 'drizzle-kit/
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { createDrizzleAdapter } from '../adapters/drizzle.js'
 import {
-  completeTotpLogin, confirmPasswordReset, createMagicLink, createPasswordResetToken, enableTotp, loginWithPassword,
+  completeTotpLogin, confirmPasswordReset, createMagicLink, createPasswordResetToken, enableTotp, loginWithPassword, replacePassword,
   signupWithPassword, startTotpSetup, verifyBackupCode, verifyMagicLink,
 } from '../adapters/framework/operations.js'
 import type { DatabaseAdapter } from '../adapters/types.js'
+import { hashPassword } from '../core/hash-password.js'
 import { generateTotpCode } from '../core/totp.js'
 import * as schema from '../schema/drizzle-sqlite.js'
 
@@ -118,4 +119,19 @@ describe('signup', () => {
     for (const bad of ['nope', 'a@b@c.io', 'a b@c.io', `${'a'.repeat(250)}@c.io`]) expect(await attempt(bad, PASSWORD)).toMatchObject({ status: 400, error: 'email-invalid' })
     for (const bad of ['1234567', 'x'.repeat(129)]) expect(await attempt('len@example.com', bad)).toMatchObject({ status: 400, error: 'password-length' })
   })
+})
+
+it('a login with the old password that is under way during a change does not stay signed in', async () => {
+  const created = await signupWithPassword(db, '1', 'race@example.com', 'the old password')
+  if (!created.ok) throw new Error(created.error)
+  const passwordHash = await hashPassword('the new password')
+  const { createSession } = db
+  // the password changes after the login checked the old one
+  db.createSession = async session => {
+    db.createSession = createSession
+    await replacePassword(db, created.data.user.id, { passwordHash })
+    await createSession(session)
+  }
+  expect((await loginWithPassword(db, '1', 'race@example.com', 'the old password')).ok).toBe(false)
+  expect(await db.findAllUserSessions(created.data.user.id)).toEqual([])
 })

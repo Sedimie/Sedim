@@ -124,9 +124,9 @@ export interface ChatDb {
   listFiles(messageIds: string[]): Promise<ChatFile[]>
   /** Everything one person uploaded, or only what was uploaded before a time and never sent. */
   listUploads(uploaderId: string, unsentBefore?: Date): Promise<ChatFile[]>
-  /** Ties the user's own unsent uploads to a message, and says how many. A file belongs to one message only. */
+  /** Ties the user's own unsent uploads to a message, and says how many are tied to it now. A file belongs to one message only. */
   attachFiles(ids: string[], message: Pick<Message, 'id' | 'conversationId' | 'senderId'>): Promise<number>
-  /** Makes them unsent again, after a message that could not be stored. */
+  /** Makes them unsent again. */
   detachFiles(messageId: string): Promise<void>
   removeFiles(ids: string[]): Promise<void>
 

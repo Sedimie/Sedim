@@ -64,8 +64,9 @@ export const backupCodes = sqliteTable('backup_codes', {
 export const teams = sqliteTable('teams', {
   id: text('id').primaryKey(),
   name: text('name').notNull(),
+  ownerId: text('owner_id').notNull(),
   createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
-})
+}, t => ({ byOwner: index('teams_owner').on(t.ownerId) }))
 
 export const teamMembers = sqliteTable(
   'team_members',

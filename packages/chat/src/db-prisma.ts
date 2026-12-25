@@ -18,6 +18,7 @@ interface Model {
 
 /** The part of your Prisma client used here. */
 export interface ChatPrisma {
+  $transaction<T>(work: (tx: Omit<ChatPrisma, '$transaction'>) => Promise<T>): Promise<T>
   chatConversation: Model
   chatMember: Model
   chatMessage: Model
@@ -28,6 +29,9 @@ export interface ChatPrisma {
   chatPushDevice: Model
   // #endif
 }
+
+/** Undoes the transaction. */
+class SentBefore extends Error {}
 
 /** Returns false if the row exists already. */
 async function insert(model: Model, data: object): Promise<boolean> {
@@ -83,12 +87,20 @@ export function createChatDb(client: object): ChatDb {
     },
     setRead,
     async addMessage(draft) {
-      const updated = await chatConversation.update({
-        where: { id: draft.conversationId },
-        data: { lastSeq: { increment: 1 }, updatedAt: new Date() },
+      // together, so a crash or a copy never leaves a number without a message
+      const seq = await (client as ChatPrisma).$transaction(async tx => {
+        const updated = await tx.chatConversation.update({
+          where: { id: draft.conversationId },
+          data: { lastSeq: { increment: 1 }, updatedAt: new Date() },
+        })
+        const { lastSeq } = updated as Conversation
+        if (!(await insert(tx.chatMessage, { ...draft, seq: lastSeq }))) throw new SentBefore()
+        return lastSeq
+      }).catch(err => {
+        if (err instanceof SentBefore) return null
+        throw err
       })
-      const seq = (updated as Conversation).lastSeq
-      if (!(await insert(chatMessage, { ...draft, seq }))) return null
+      if (seq === null) return null
       await setRead(draft.conversationId, draft.senderId, seq)
       return seq
     },
@@ -164,7 +176,7 @@ export function createChatDb(client: object): ChatDb {
       return (await chatFile.findMany({ where: { uploaderId, ...unsent } })) as ChatFile[]
     },
     async attachFiles(ids, { id: messageId, conversationId, senderId }) {
-      const { count } = (await chatFile.updateMany({ where: { id: { in: ids }, uploaderId: senderId, conversationId, messageId: null }, data: { messageId } })) as { count: number }
+      const { count } = (await chatFile.updateMany({ where: { id: { in: ids }, uploaderId: senderId, conversationId, OR: [{ messageId: null }, { messageId }] }, data: { messageId } })) as { count: number }
       return count
     },
     async detachFiles(messageId) {
