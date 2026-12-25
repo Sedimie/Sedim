@@ -114,7 +114,8 @@ const resetPassword = (world: World) =>
     const lost = unclear(tries) as { password: string; answer: Answer }[]
     world.note('password reset', { email, tries: tries.map(t => [t.password, t.answer.status]), old: old.answer.status })
     if (winners.length > 1) world.broken('a reset link works once', email)
-    if (winners.length + lost.length === 0) world.broken('a reset link works', { email, tries })
+    // with jobs, the email of an older request can come late, and then the right one still follows
+    if (winners.length + lost.length === 0 && !(await world.token(email, known + 1))) world.broken('a reset link works', { email, tries })
     const ended = winners.length > 0 || 'maybe'
     if (ok(old.answer)) account.logins.push({ browser: old.browser, password, ended })
     for (const l of account.logins) if (l.ended === false) l.ended = ended

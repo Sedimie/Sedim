@@ -34,6 +34,8 @@ Write `<module>.mts` with a `Rules` object, and name it in `run.mts` and in `FEA
 
 An answer with status 0 means that nobody knows if it happened. Never count it as refused: either repeat it with `world.insist`, as a browser does, or accept both results in `check`.
 
+`S3_BUCKET_URL`, `S3_KEY` and `S3_SECRET` let uploads and the attachments of chat go into a bucket, such as one of MinIO. Without them, files go into a folder.
+
 `DATABASE_SERVER` and `REDIS_SERVER` name servers that run already, for example `mysql://root:test@db:3306` and `redis://redis:6379`. Each run makes its own database there. MySQL and MongoDB always need this.
 
 After the database drops its connections, Prisma 6 answers with P1017 for up to 15 seconds. That is Prisma, and the tests wait for it.

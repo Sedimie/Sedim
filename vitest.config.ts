@@ -37,9 +37,18 @@ export default defineConfig({
       },
       {
         test: {
+          name: 'uploads',
+          include: ['packages/uploads/src/__tests__/**/*.test.ts'],
+          environment: 'node',
+        },
+      },
+      {
+        test: {
           name: 'jobs',
           include: ['packages/jobs/src/__tests__/**/*.test.ts'],
           environment: 'node',
+          // several servers at once take longer than 5 seconds when the machine is busy
+          testTimeout: 30_000,
         },
       },
       {

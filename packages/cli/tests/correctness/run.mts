@@ -9,9 +9,10 @@ import { auth } from './auth.mts'
 import { chat } from './chat.mts'
 import { jobs } from './jobs.mts'
 import { notifications } from './notifications.mts'
+import { uploads } from './uploads.mts'
 import { type Rules, World } from './world.mts'
 
-const ALL: Record<string, Rules> = { auth, chat, jobs, notifications }
+const ALL: Record<string, Rules> = { auth, chat, jobs, notifications, uploads }
 
 const { values } = parseArgs({
   options: {
