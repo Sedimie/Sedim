@@ -1,6 +1,6 @@
 // What must always be true for auth. The numbers at the actions say how often each one is picked.
 import path from 'node:path'
-import { type Answer, type Browser, ok, type Person, type Rules, sleepUntil, type World } from './world.mts'
+import { type Answer, type Browser, ok, type Person, type Rules, type World } from './world.mts'
 
 interface Login {
   browser: Browser
@@ -194,14 +194,19 @@ async function changeEmail(world: World): Promise<void> {
 type Member = { userId: string; role: string }
 const myTeams = async (person: Person): Promise<{ id: string; name: string; role: string }[]> => (await person.browser.get('/auth/teams')).body?.teams ?? []
 
-async function alone(keys: string[], work: () => Promise<void>): Promise<void> {
+/** `work` returns false if a request got no answer. The app may still finish it much later, so these keys are left alone from then on. */
+async function alone(keys: string[], work: () => Promise<boolean>): Promise<void> {
   if (keys.some(key => locks.has(key))) return
   for (const key of keys) locks.add(key)
-  await work().finally(() => keys.forEach(key => locks.delete(key)))
+  if (await work()) keys.forEach(key => locks.delete(key))
 }
 
 async function createTeam(world: World): Promise<void> {
-  const answer = await world.pick(world.cast).browser.post('/auth/teams/create', { name: `${world.unique('team ')}.` })
+  const person = world.pick(world.cast)
+  const name = `${world.unique('team ')}.`
+  world.note('creating a team', { name, person: person.id })
+  const answer = await person.browser.post('/auth/teams/create', { name })
+  world.note('created a team', { name, person: person.id, status: answer.status })
   if (ok(answer)) teams.push(answer.body.team.id)
 }
 
@@ -212,19 +217,22 @@ async function join(world: World): Promise<void> {
   if (!team) return
   await alone([`${team.id}:${guest.id}`], async () => {
     const known = world.tokens(guest.email, team.name).length
-    // without an answer the email may still come, and it must not be taken for the next one
-    if (!ok(await boss.browser.post('/auth/teams/invite', { teamId: team.id, email: guest.email }))) return sleepUntil(() => false, 500)
+    // without an answer it may still happen, and then it replaces the next invitation
+    const invited = await boss.browser.post('/auth/teams/invite', { teamId: team.id, email: guest.email })
+    if (!ok(invited)) return invited.status !== 0
     const token = await world.token(guest.email, known, team.name)
-    if (!token) return
+    if (!token) return true
     const enter = () => world.insist(() => guest.browser.copy().post('/auth/teams/join', { token }))
     const answers = await Promise.all([enter(), enter()])
+    world.note('join team', { team: team.id, person: guest.id, answers: answers.map(x => x.status) })
     const joined = answers.find(ok)?.body.teamId
-    if (joined && joined !== team.id) return
+    if (joined && joined !== team.id) return true
     const list = await world.insist(() => guest.browser.get('/auth/teams'))
-    if (!ok(list)) return
+    if (!ok(list)) return false
     const isIn = list.body.teams.some((t: { id: string }) => t.id === team.id)
     if (joined && !isIn) world.broken('who joined a team is in it', { team, guest: guest.email, answers })
     if (!joined && !isIn && answers.some(a => a.body?.error === 'token-invalid')) world.broken('an invitation is not lost', { team, guest: guest.email, answers })
+    return true
   })
 }
 
@@ -242,6 +250,7 @@ async function handOver(world: World): Promise<void> {
   await alone([`${team.id}:${a.userId}`], async () => {
     const answers = await Promise.all([give(a), give(b), leaver?.browser.copy().post('/auth/teams/remove', { teamId: team.id, userId: leaver.id })])
     world.note('hand over', { team: team.id, from: owner.id, to: [a.userId, b.userId], leaver: leaver?.id, answers: answers.map(x => [x?.status, x?.body?.error]) })
+    return answers.every(x => x?.status !== 0)
   })
 }
 
@@ -251,9 +260,15 @@ async function leaveTeam(world: World): Promise<void> {
   if (!team) return
   await alone([`${team.id}:${person.id}`], async () => {
     const answer = await person.browser.copy().post('/auth/teams/remove', { teamId: team.id, userId: person.id })
-    if (!ok(answer)) return
+    world.note('leave team', { team: team.id, role: team.role, person: person.id, status: answer.status })
+    if (!ok(answer)) return answer.status !== 0
     const list = await world.insist(() => person.browser.get('/auth/teams'))
-    if (ok(list) && list.body.teams.some((t: { id: string }) => t.id === team.id)) world.broken('who left a team is out', { team, person: person.id })
+    const still = ok(list) && list.body.teams.find((t: { id: string }) => t.id === team.id)
+    if (!still) return true
+    // when the new owner leaves at the same moment and nobody else is in it, the team stays with the old one
+    const members: Member[] = (await world.insist(() => person.browser.get(`/auth/teams/members?teamId=${team.id}`))).body?.members ?? []
+    if (still.role !== 'owner' || members.some(m => m.userId !== person.id)) world.broken('who left a team is out', { before: team, still, members, person: person.id })
+    return true
   })
 }
 

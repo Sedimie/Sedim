@@ -165,7 +165,7 @@ export async function handleTeams(rc: ResolvedAuthConfig, route: string, user: U
       await db.setTeamRole(team.id, target.userId, 'admin')
       if (await db.findTeamMember(team.id, target.userId)) return done
       // they left at the same moment
-      await db.setTeamOwner(team.id, target.userId, user.id)
+      await passOn(db, team.id, target.userId, user.id)
       return refuse(409, 'try-again')
     }
 
@@ -189,11 +189,22 @@ async function memberOf(db: DatabaseAdapter, team: Team, userId: unknown): Promi
 export async function passOnTeams(db: DatabaseAdapter, userId: string, onlyTeamId?: string): Promise<void> {
   for (const team of await db.findTeams({ ownerId: userId })) {
     if (onlyTeamId && team.id !== onlyTeamId) continue
-    const members = await db.listTeamMembers({ teamId: team.id })
-    const next = members.find(m => m.role === 'admin') ?? members[0]
-    if (next) await db.setTeamOwner(team.id, userId, next.userId)
     // when they only left, the handover gives it back to an owner who is not in the list, see membersOf
-    else if (!onlyTeamId) await db.deleteTeam(team.id)
+    if (!(await passOn(db, team.id, userId)) && !onlyTeamId) await db.deleteTeam(team.id)
+  }
+}
+
+/** Gives a team to someone who is in it, to `back` if possible. False if nobody is left. */
+async function passOn(db: DatabaseAdapter, teamId: string, from: string, back?: string): Promise<boolean> {
+  for (let owner = from; ; ) {
+    const members = (await db.listTeamMembers({ teamId })).filter(m => m.userId !== owner)
+    const next = members.find(m => m.userId === back) ?? members.find(m => m.role === 'admin') ?? members[0]
+    if (!next) return back !== undefined && back !== owner && (await db.setTeamOwner(teamId, owner, back))
+    // if another request was faster, that one does the rest
+    if (!(await db.setTeamOwner(teamId, owner, next.userId))) return true
+    if (await db.findTeamMember(teamId, next.userId)) return true
+    // they left as well, after the list was read
+    owner = next.userId
   }
 }
 

@@ -174,6 +174,29 @@ describe('teams', () => {
     expect((await ann.get('teams/members', teamId)).body.members).toMatchObject([{ userId: ann.id, role: 'owner' }])
   })
 
+  it('a team does not come back to an owner who has left as well', async () => {
+    const [ann, bob, cat] = [await person('ann'), await person('bob'), await person('cat')]
+    const teamId = await team(ann)
+    for (const p of [bob, cat]) await join(ann, teamId, p)
+    const { setTeamOwner, listTeamMembers } = db
+    db.setTeamOwner = async (...input) => {
+      db.setTeamOwner = setTeamOwner
+      const isDone = await setTeamOwner(...input)
+      await db.removeTeamMember(teamId, bob.id)
+      // ann leaves right after the list was read that still has her
+      db.listTeamMembers = async by => {
+        db.listTeamMembers = listTeamMembers
+        const members = await listTeamMembers(by)
+        await db.removeTeamMember(teamId, ann.id)
+        return members
+      }
+      return isDone
+    }
+    expect((await ann.post('teams/role', { teamId, userId: bob.id, role: 'owner' })).status).toBe(409)
+    expect((await ann.get('teams/members', teamId)).status).toBe(404)
+    expect((await cat.get('teams/members', teamId)).body.members).toMatchObject([{ userId: cat.id, role: 'owner' }])
+  })
+
   it('two handovers at once leave one owner', async () => {
     const [ann, bob, cat] = [await person('ann'), await person('bob'), await person('cat')]
     const teamId = await team(ann)

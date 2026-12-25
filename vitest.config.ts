@@ -17,6 +17,8 @@ export default defineConfig({
           name: 'cli',
           include: ['packages/cli/tests/**/*.test.ts'],
           environment: 'node',
+          // some start real programs, and the machines of GitHub can be slow
+          testTimeout: 30_000,
         },
       },
       {
