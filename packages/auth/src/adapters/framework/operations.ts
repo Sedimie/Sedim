@@ -1,5 +1,5 @@
-import { hashPassword, verifyPassword, needsRehash } from '../../core/hash-password.js'
-import { generateSessionToken, hashSessionToken, generateOtpToken, hashBackupCode, generateBackupCodes } from '../../core/generate-token.js'
+import { hashPassword, verifyPassword, needsRehash, rehashPassword } from '../../core/hash-password.js'
+import { generateSessionToken, passwordTag, hashSessionToken, generateOtpToken, hashBackupCode, generateBackupCodes } from '../../core/generate-token.js'
 import { buildSession, validateSession } from '../../core/session.js'
 import { generatePkcePair, buildAuthorizationUrl } from '../../core/pkce.js'
 import { generateTotpSecret, verifyTotpCode, buildTotpUri } from '../../core/totp.js'
@@ -65,8 +65,10 @@ async function createUserOnce(
   } catch (err) {
     // two requests can both see that an email is free, and the slower one gets the first one's account
     const existing = await db.findUserByEmail(signup.email)
-    if (existing) return { ok: true, data: { user: existing, isNew: false } }
-    throw err
+    if (!existing) throw err
+    // every hash is unique, so with the same one it is ours, and only the answer of the database was lost
+    if (!passwordHash || existing.passwordHash !== passwordHash) return { ok: true, data: { user: existing, isNew: false } }
+    user = existing
   }
   await rules?.afterSignup?.(user, signup)
   return { ok: true, data: { user, isNew: true } }
@@ -115,7 +117,7 @@ export async function signupWithPassword(
   const { user, isNew } = created.data
   if (!isNew) return { ok: false, error: 'email-taken' }
 
-  const token = generateSessionToken()
+  const token = generateSessionToken(passwordTag(user.passwordHash))
   const session = buildSession(hashSessionToken(token), user.id)
   await db.createSession(session)
 
@@ -165,19 +167,13 @@ export async function loginWithPassword(
     await db.updateUser(user.id, { failedLoginAttempts: 0, lockedAt: null })
   }
 
-  const newHash = needsRehash(user.passwordHash) ? await hashPassword(password) : null
-  const signedIn = await signIn(db, user)
-
-  // the password may have been changed while this checked the old one, and that has to keep the old one out
-  const current = (await db.findUserById(user.id))?.passwordHash
-  if (current !== user.passwordHash && !(current && (await verifyPassword(current, password)))) {
-    if (!signedIn.needsTotp) await db.deleteSession(signedIn.session.id)
-    return { ok: false, error: 'invalid-credentials' }
+  // silently rehash if parameters have been upgraded, unless the password was changed meanwhile
+  if (needsRehash(user.passwordHash)) {
+    const passwordHash = await rehashPassword(user.passwordHash, password)
+    if ((await db.findUserById(user.id))?.passwordHash === user.passwordHash) await db.updateUser(user.id, { passwordHash })
   }
-  // silently rehash if parameters have been upgraded
-  if (newHash && current === user.passwordHash) await db.updateUser(user.id, { passwordHash: newHash })
 
-  return { ok: true, data: { ...signedIn, user: { ...user, passwordHash: newHash ?? current! } } }
+  return { ok: true, data: await signIn(db, user) }
 }
 // #endif
 
@@ -200,7 +196,7 @@ async function signIn(db: DatabaseAdapter, user: User): Promise<SignIn> {
 }
 
 export async function startSession(db: DatabaseAdapter, user: User): Promise<{ user: User; token: string; session: Session }> {
-  const token = generateSessionToken()
+  const token = generateSessionToken(passwordTag(user.passwordHash))
   const session = buildSession(hashSessionToken(token), user.id)
   await db.createSession(session)
   return { user, token, session }
@@ -233,7 +229,9 @@ export async function validateRequest(
   }
 
   const user = await db.findUserById(result.session.userId)
-  if (!user) {
+  // tokens from before Sedim 1.1 have no tag
+  const tag = rawToken.split('.')[1]
+  if (!user || (tag !== undefined && tag !== passwordTag(user.passwordHash))) {
     await db.deleteSession(tokenHash)
     return null
   }
@@ -242,23 +240,17 @@ export async function validateRequest(
 }
 
 /**
- * Changes the password and ends the sessions of the old one. They end before and after: if the server
- * stops in between, nobody with the old password stays signed in to an account that has a new one.
- * shortcut: except who signs in within the same few milliseconds as that stop, needs a transaction to change
+ * Changes the password. Sessions of the old one stop working with it, because their token carries its tag.
+ * Their rows go too, so they are not listed any more and get no notifications.
  */
 export async function replacePassword(
   db: DatabaseAdapter,
   userId: string,
   change: Partial<Pick<User, 'passwordHash' | 'emailVerified' | 'failedLoginAttempts' | 'lockedAt'>>,
-  keepSessionId?: string,
 ): Promise<User> {
-  const endSessions = async () => {
-    if (!keepSessionId) return db.deleteAllUserSessions(userId)
-    for (const { id } of await db.findAllUserSessions(userId)) if (id !== keepSessionId) await db.deleteSessionById(id)
-  }
-  await endSessions()
+  await db.deleteAllUserSessions(userId)
   const user = await db.updateUser(userId, change)
-  await endSessions()
+  await db.deleteAllUserSessions(userId)
   return user
 }
 
@@ -595,48 +587,42 @@ async function consumeBackupCode(db: DatabaseAdapter, userId: string, rawCode: s
 }
 
 /** The key of the cookie between password and code. A changed password makes the cookie worthless. */
-export const pendingMfaKey = (authSecret: string, user: User) => `${authSecret}:${user.passwordHash ?? ''}`
+export const pendingMfaKey = (authSecret: string, user: User) => `${authSecret}:${passwordTag(user.passwordHash)}`
 
-/** The id of who may enter a code now, or null. */
-export async function pendingMfaUser(db: DatabaseAdapter, cookie: string | undefined, authSecret: string): Promise<string | null> {
+/** Who may enter a code now, or null. */
+export async function pendingMfaUser(db: DatabaseAdapter, cookie: string | undefined, authSecret: string): Promise<User | null> {
   const user = await db.findUserById(cookie?.split('.').slice(2).join('.') ?? '')
-  return user && readPendingMfa(cookie, pendingMfaKey(authSecret, user))
+  return user && readPendingMfa(cookie, pendingMfaKey(authSecret, user)) ? user : null
 }
 
 export async function completeTotpLogin(
   db: DatabaseAdapter,
   authSecret: string,
-  userId: string,
+  user: User,
   code: string,
   ip?: string,
 ): Promise<AuthResult<{ user: User; token: string; session: Session }>> {
-  if (ip && !(await totpLimiter.take(buildTotpKey(userId)))) {
+  if (ip && !(await totpLimiter.take(buildTotpKey(user.id)))) {
     return { ok: false, error: 'rate-limited' }
   }
 
-  const error = await consumeTotpCode(db, authSecret, userId, code)
+  const error = await consumeTotpCode(db, authSecret, user.id, code)
   if (error) return { ok: false, error }
 
-  if (ip) await totpLimiter.clear(buildTotpKey(userId))
-  const user = await db.findUserById(userId)
-  if (!user) return { ok: false, error: 'user-not-found' }
-
+  if (ip) await totpLimiter.clear(buildTotpKey(user.id))
   return { ok: true, data: await startSession(db, user) }
 }
 
 export async function verifyBackupCode(
   db: DatabaseAdapter,
-  userId: string,
+  user: User,
   rawCode: string,
 ): Promise<AuthResult<{ user: User; token: string; session: Session }>> {
-  if (!(await totpLimiter.take(buildTotpKey(userId)))) return { ok: false, error: 'rate-limited' }
+  if (!(await totpLimiter.take(buildTotpKey(user.id)))) return { ok: false, error: 'rate-limited' }
 
-  const error = await consumeBackupCode(db, userId, rawCode)
+  const error = await consumeBackupCode(db, user.id, rawCode)
   if (error) return { ok: false, error }
-  await totpLimiter.clear(buildTotpKey(userId))
-
-  const user = await db.findUserById(userId)
-  if (!user) return { ok: false, error: 'user-not-found' }
+  await totpLimiter.clear(buildTotpKey(user.id))
 
   return { ok: true, data: await startSession(db, user) }
 }

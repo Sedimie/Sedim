@@ -357,13 +357,13 @@ export function createNextjsAuthHandlers(config: AuthConfig): {
     // #if totp
     // POST /api/auth/totp/verify
     if (path === 'totp/verify') {
-      const userId = await pendingMfaUser(resolved.db, req.cookies.get('auth_pending_mfa')?.value, resolved.secret)
+      const pending = await pendingMfaUser(resolved.db, req.cookies.get('auth_pending_mfa')?.value, resolved.secret)
       const { code } = body as { code: string }
-      if (!userId || !isText(code)) {
-        return NextResponse.json({ error: 'invalid request' }, { status: userId ? 400 : 401 })
+      if (!pending || !isText(code)) {
+        return NextResponse.json({ error: 'invalid request' }, { status: pending ? 400 : 401 })
       }
       const ip = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? 'unknown'
-      const result = await completeTotpLogin(resolved.db, resolved.secret, userId, code, ip)
+      const result = await completeTotpLogin(resolved.db, resolved.secret, pending, code, ip)
       if (!result.ok) {
         const status = result.error === 'rate-limited' ? 429 : 401
         return NextResponse.json({ error: result.error }, { status })
@@ -380,12 +380,12 @@ export function createNextjsAuthHandlers(config: AuthConfig): {
 
     // POST /api/auth/totp/backup
     if (path === 'totp/backup') {
-      const userId = await pendingMfaUser(resolved.db, req.cookies.get('auth_pending_mfa')?.value, resolved.secret)
+      const pending = await pendingMfaUser(resolved.db, req.cookies.get('auth_pending_mfa')?.value, resolved.secret)
       const { code } = body as { code: string }
-      if (!userId || !isText(code)) {
-        return NextResponse.json({ error: 'invalid request' }, { status: userId ? 400 : 401 })
+      if (!pending || !isText(code)) {
+        return NextResponse.json({ error: 'invalid request' }, { status: pending ? 400 : 401 })
       }
-      const result = await verifyBackupCode(resolved.db, userId, code)
+      const result = await verifyBackupCode(resolved.db, pending, code)
       if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.error === 'rate-limited' ? 429 : 401 })
 
       const response = NextResponse.json({ user: sanitizeUser(result.data.user) })
@@ -473,7 +473,7 @@ export function createNextjsAuthHandlers(config: AuthConfig): {
     if (account) {
       const r = await handleAccount(resolved, account, await getSessionToken(resolved), body)
       if (r.signedOut) await clearSessionCookie(resolved)
-      // #if passkeys
+      // #if passkeys | email-password
       if (r.session) await setSessionCookie(r.session.token, r.session.expiresAt, resolved)
       // #endif
       return NextResponse.json(r.body, { status: r.status })

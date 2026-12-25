@@ -9,7 +9,7 @@ import { buildEmailChangeEmail, buildNoticeEmail, sendEmail } from '../../core/e
 import { confirmLimiter, emailLimiter } from '../../core/rate-limit.js'
 // #if email-password
 import { hashPassword, verifyPassword } from '../../core/hash-password.js'
-import { replacePassword } from './operations.js'
+import { replacePassword, startSession } from './operations.js'
 // #endif
 import type { Session } from '../../core/session.js'
 import type { User } from '../types.js'
@@ -68,7 +68,7 @@ export interface AccountReply {
   body: Record<string, unknown>
   /** The session is gone, so its cookie has to go too. */
   signedOut?: boolean
-  // #if passkeys
+  // #if passkeys | email-password
   /** They signed in with this answer. */
   session?: { token: string; expiresAt: Date }
   // #endif
@@ -133,9 +133,9 @@ export async function handleAccount(
     if (problem) return problem
     const passwordHash = await hashPassword(newPassword as string)
     await rc.db.deleteOtpTokensOfType(user.id, 'password-reset')
-    await replacePassword(rc.db, user.id, { passwordHash }, session.id)
+    const signedIn = await startSession(rc.db, await replacePassword(rc.db, user.id, { passwordHash }))
     void notify('The password of your account was changed.')
-    return done
+    return { ...done, session: { token: signedIn.token, expiresAt: signedIn.session.expiresAt } }
   }
   // #endif
 

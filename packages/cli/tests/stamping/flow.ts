@@ -20,8 +20,8 @@ async function flow(db: DatabaseAdapter) {
   const setup = ok(await startTotpSetup(db, u.user, S, 'app'), 'totp setup'); const now = Date.now()
   const t = ok(await enableTotp(db, S, u.user.id, setup.setupToken, generateTotpCode(setup.secret, now)), 'totp on')
   const again = ok(await createMagicLink(db, 'b@example.com'), 'magic link with 2fa'); is(ok(await verifyMagicLink(db, again.token), 'magic verify with 2fa').needsTotp, 'magic link asks for a code')
-  ok(await completeTotpLogin(db, S, u.user.id, generateTotpCode(setup.secret, now + 30_000), '1'), 'totp'); ok(await verifyBackupCode(db, u.user.id, t.backupCodes[0]!), 'backup code')
-  is(!(await verifyBackupCode(db, u.user.id, t.backupCodes[0]!)).ok, 'backup code once')
+  ok(await completeTotpLogin(db, S, u.user, generateTotpCode(setup.secret, now + 30_000), '1'), 'totp'); ok(await verifyBackupCode(db, u.user, t.backupCodes[0]!), 'backup code')
+  is(!(await verifyBackupCode(db, u.user, t.backupCodes[0]!)).ok, 'backup code once')
   ok(await disableTotp(db, S, u.user.id, t.backupCodes[1]!), 'totp off'); is(!(await db.findTotpCredential(u.user.id)), 'totp gone')
   globalThis.fetch = (async (url: string) => Response.json(String(url).includes('token') ? { access_token: 't' } : { id: '9', email: 'c@example.com', verified: true })) as typeof fetch
   const c = resolveConfig({ db, secret: S, providers: [discordProvider('i', 's')] })

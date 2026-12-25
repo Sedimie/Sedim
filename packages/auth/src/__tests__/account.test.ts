@@ -3,6 +3,7 @@ import { confirmEmailChange, handleAccount } from '../adapters/framework/account
 import { resolveConfig, type AuthRules } from '../adapters/framework/framework-config.js'
 import {
   confirmPasswordReset, createPasswordResetToken, enableTotp, loginWithPassword, signupWithPassword, startTotpSetup, validateRequest,
+  startSession,
 } from '../adapters/framework/operations.js'
 import type { DatabaseAdapter } from '../adapters/types.js'
 import { verifyAccessToken } from '../core/jwt.js'
@@ -47,8 +48,10 @@ describe('password/change', () => {
     expect(await change('wrong password')).toMatchObject({ status: 403, body: { error: 'password-wrong' } })
     expect(await change(undefined)).toMatchObject({ status: 400 })
     expect(await change(PASSWORD, 'short')).toMatchObject({ status: 400, body: { error: 'password-length' } })
-    expect(await change(PASSWORD)).toMatchObject({ status: 200 })
-    expect(await validateRequest(db, u.token)).not.toBeNull()
+    const changed = await change(PASSWORD)
+    expect(changed).toMatchObject({ status: 200 })
+    expect(await validateRequest(db, changed.session!.token)).not.toBeNull()
+    expect(await validateRequest(db, u.token)).toBeNull()
     expect(await validateRequest(db, other.data.token)).toBeNull()
     expect((await loginWithPassword(db, 'x', email, 'a brand new one')).ok).toBe(true)
   })
@@ -116,11 +119,11 @@ describe('account/delete', () => {
   it('asks people without a password to have signed in just now', async () => {
     const rc = setup()
     const u = await person()
-    await db.updateUser(u.id, { passwordHash: null })
+    const { token } = await startSession(db, await db.updateUser(u.id, { passwordHash: null }))
     for (const [id, s] of mock.sessions) mock.sessions.set(id, { ...s, createdAt: new Date(Date.now() - 11 * 60_000) })
-    expect(await handleAccount(rc, 'account/delete', u.token, {})).toMatchObject({ status: 403, body: { error: 'sign-in-again' } })
+    expect(await handleAccount(rc, 'account/delete', token, {})).toMatchObject({ status: 403, body: { error: 'sign-in-again' } })
     for (const [id, s] of mock.sessions) mock.sessions.set(id, { ...s, createdAt: new Date() })
-    expect((await handleAccount(rc, 'account/delete', u.token, {})).status).toBe(200)
+    expect((await handleAccount(rc, 'account/delete', token, {})).status).toBe(200)
   })
 })
 

@@ -6,8 +6,8 @@ interface Login {
   browser: Browser
   /** The password it came from. */
   password: string
-  /** 'maybe': the answer to ending it was lost. 'during': and it began while that was going on, so it may live. */
-  ended: boolean | 'maybe' | 'during'
+  /** 'maybe': the answer to ending it was lost. */
+  ended: boolean | 'maybe'
 }
 interface Account {
   email: string
@@ -85,7 +85,7 @@ const changePassword = (world: World) =>
       tryLogin(world, account.email, password),
     ])
     world.note('password change', { email: account.email, next, answer: answer.status, others: others.map(o => o.answer.status) })
-    for (const { browser } of won(others)) account.logins.push({ browser, password, ended: ok(answer) || 'during' })
+    for (const { browser } of won(others)) account.logins.push({ browser, password, ended: ok(answer) || 'maybe' })
     for (const l of account.logins) if (l !== own && l.ended === false) l.ended = ok(answer) || 'maybe'
     if (ok(answer)) {
       account.passwords = [next]
@@ -93,7 +93,6 @@ const changePassword = (world: World) =>
     } else if (answer.status === 0) {
       account.passwords = [password, next]
       own.ended = 'maybe'
-      own.password = 'any' // it stays signed in either way
     } else world.broken('the password can be changed', { email: account.email, answer })
   })
 
@@ -117,7 +116,7 @@ const resetPassword = (world: World) =>
     if (winners.length > 1) world.broken('a reset link works once', email)
     if (winners.length + lost.length === 0) world.broken('a reset link works', { email, tries })
     const ended = winners.length > 0 || 'maybe'
-    if (ok(old.answer)) account.logins.push({ browser: old.browser, password, ended: winners.length > 0 || 'during' })
+    if (ok(old.answer)) account.logins.push({ browser: old.browser, password, ended })
     for (const l of account.logins) if (l.ended === false) l.ended = ended
     account.passwords = winners.length > 0 ? [winners[0]!.password] : [password, ...lost.map(l => l.password)]
     if (winners.length > 0 && ok(await world.visitor().post('/auth/password-reset/confirm', { token, password: 'used it twice' }))) {
@@ -267,7 +266,7 @@ async function check(world: World): Promise<void> {
       const isOpen = ok(await browser.get('/auth/session'))
       if (isOpen && ended === true) world.broken('an ended session stays ended', { email, password, works })
       if (!isOpen && ended === false) world.broken('nobody is signed out without a reason', { email, password, works })
-      if (isOpen && ended === 'maybe' && password !== 'any' && !works.includes(password)) world.broken('a new password ends the sessions of the old one', { email, password, works })
+      if (isOpen && ended === 'maybe' && !works.includes(password)) world.broken('a new password ends the sessions of the old one', { email, password, works })
     }
   }
   for (const { email, ids } of magic) if (ids.size > 1) world.broken('one address gets one account', { email, ids: [...ids] })

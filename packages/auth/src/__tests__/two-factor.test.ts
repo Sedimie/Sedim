@@ -99,8 +99,8 @@ describe('turning 2FA on', () => {
   it('does not accept the setup code again at sign-in', async () => {
     const u = await verifiedUser()
     const { secret } = await turnOn(u)
-    expect(await completeTotpLogin(db, SECRET, u.id, generateTotpCode(secret), 'x')).toMatchObject({ error: 'totp-invalid' })
-    expect(await completeTotpLogin(db, SECRET, u.id, generateTotpCode(secret, Date.now() + 30_000), 'x')).toMatchObject({ ok: true })
+    expect(await completeTotpLogin(db, SECRET, u, generateTotpCode(secret), 'x')).toMatchObject({ error: 'totp-invalid' })
+    expect(await completeTotpLogin(db, SECRET, u, generateTotpCode(secret, Date.now() + 30_000), 'x')).toMatchObject({ ok: true })
   })
 })
 
@@ -111,7 +111,7 @@ describe('turning 2FA off', () => {
     expect(await disableTotp(db, SECRET, u.id, '000000')).toMatchObject({ error: 'totp-invalid' })
     expect(await disableTotp(db, SECRET, u.id, backupCodes[0]!)).toMatchObject({ ok: true })
     expect(await db.findTotpCredential(u.id)).toBeNull()
-    expect(await verifyBackupCode(db, u.id, backupCodes[1]!)).toMatchObject({ error: 'backup-code-invalid' })
+    expect(await verifyBackupCode(db, u, backupCodes[1]!)).toMatchObject({ error: 'backup-code-invalid' })
   })
 })
 

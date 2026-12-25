@@ -261,7 +261,7 @@ export function createFastifyAuthPlugin(config: AuthConfig): FastifyPluginAsync 
       fastify.post(`/${route}`, async (req: FastifyRequest, reply: FastifyReply) => {
         const r = await handleAccount(rc, route, getToken(req, rc), (req.body ?? {}) as Record<string, unknown>)
         if (r.signedOut) clearSessionCookie(reply, rc)
-        // #if passkeys
+        // #if passkeys | email-password
         if (r.session) setSessionCookie(reply, r.session.token, r.session.expiresAt, rc)
         // #endif
         return reply.status(r.status).send(r.body)
@@ -381,14 +381,14 @@ export function createFastifyAuthPlugin(config: AuthConfig): FastifyPluginAsync 
 
     // #if totp
     fastify.post('/totp/verify', async (req: FastifyRequest, reply: FastifyReply) => {
-      const userId = await pendingMfaUser(rc.db, getCookie(req, 'auth_pending_mfa') ?? undefined, rc.secret)
+      const pending = await pendingMfaUser(rc.db, getCookie(req, 'auth_pending_mfa') ?? undefined, rc.secret)
       const { code } = (req.body ?? {}) as { code: string }
-      if (!userId || !isText(code)) {
-        reply.status(userId ? 400 : 401).send({ error: 'invalid request' })
+      if (!pending || !isText(code)) {
+        reply.status(pending ? 400 : 401).send({ error: 'invalid request' })
         return
       }
       const ip = req.ip
-      const r = await completeTotpLogin(rc.db, rc.secret, userId, code, ip)
+      const r = await completeTotpLogin(rc.db, rc.secret, pending, code, ip)
       if (!r.ok) {
         reply.status(r.error === 'rate-limited' ? 429 : 401).send({ error: r.error })
         return
@@ -399,13 +399,13 @@ export function createFastifyAuthPlugin(config: AuthConfig): FastifyPluginAsync 
     })
 
     fastify.post('/totp/backup', async (req: FastifyRequest, reply: FastifyReply) => {
-      const userId = await pendingMfaUser(rc.db, getCookie(req, 'auth_pending_mfa') ?? undefined, rc.secret)
+      const pending = await pendingMfaUser(rc.db, getCookie(req, 'auth_pending_mfa') ?? undefined, rc.secret)
       const { code } = (req.body ?? {}) as { code: string }
-      if (!userId || !isText(code)) {
-        reply.status(userId ? 400 : 401).send({ error: 'invalid request' })
+      if (!pending || !isText(code)) {
+        reply.status(pending ? 400 : 401).send({ error: 'invalid request' })
         return
       }
-      const r = await verifyBackupCode(rc.db, userId, code)
+      const r = await verifyBackupCode(rc.db, pending, code)
       if (!r.ok) {
         reply.status(r.error === 'rate-limited' ? 429 : 401).send({ error: r.error })
         return

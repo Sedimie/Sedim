@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { parseArgs } from 'node:util'
-import { type Database, install, sleep, start } from './app.mts'
+import { type Database, install, type Orm, sleep, start } from './app.mts'
 import { auth } from './auth.mts'
 import { chat } from './chat.mts'
 import { type Rules, World } from './world.mts'
@@ -14,6 +14,7 @@ const ALL: Record<string, Rules> = { auth, chat }
 const { values } = parseArgs({
   options: {
     db: { type: 'string', default: 'sqlite' },
+    orm: { type: 'string', default: 'drizzle' },
     modules: { type: 'string', default: Object.keys(ALL).join(',') },
     seconds: { type: 'string', default: '20' },
     seed: { type: 'string', default: String(Date.now() % 1_000_000) },
@@ -22,6 +23,7 @@ const { values } = parseArgs({
   },
 })
 const database = values.db as Database
+const orm = values.orm as Orm
 const modules = values.modules.split(',')
 const seed = Number(values.seed)
 
@@ -38,10 +40,10 @@ const random = numbers(seed)
 
 const dir = path.resolve(values.app ?? mkdtempSync(path.join(tmpdir(), 'sedim-correctness-')))
 mkdirSync(dir, { recursive: true })
-if (readdirSync(dir).length === 0) install(dir, database, modules)
-const app = await start(dir, database, random)
+if (readdirSync(dir).length === 0) install(dir, database, orm, modules)
+const app = await start(dir, database, orm, random)
 const world = new World(app, random, modules)
-console.log(`${modules.join(' + ')} on ${database}, seed ${seed}, ${values.seconds} seconds, app in ${dir}`)
+console.log(`${modules.join(' + ')} on ${database} with ${orm}, seed ${seed}, ${values.seconds} seconds, app in ${dir}`)
 
 const done: Record<string, number> = {}
 const faults = { crashes: 0, cuts: 0 }

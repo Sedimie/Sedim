@@ -12,7 +12,8 @@ npx tsx tests/correctness/run.mts --modules chat --seed 7             # one modu
 
 | Option | |
 |---|---|
-| `--db` | `sqlite` or `postgres`. Postgres and Redis are started for the test, from `PATH`, `PG_BIN` and `REDIS_BIN` |
+| `--db` | `sqlite`, `postgres`, or `mysql` with Prisma. Postgres and Redis are started for the test, from `PATH`, `PG_BIN` and `REDIS_BIN` |
+| `--orm` | `drizzle` or `prisma` |
 | `--modules` | names with commas, installed in this order |
 | `--seconds` | how long things break. Long runs find rarer problems |
 | `--seed` | the same random choices again. The moment of a crash is never exactly the same, so repeat a seed a few times |
@@ -31,4 +32,6 @@ Write `<module>.mts` with a `Rules` object, and name it in `run.mts` and in `FEA
 
 An answer with status 0 means that nobody knows if it happened. Never count it as refused: either repeat it with `world.insist`, as a browser does, or accept both results in `check`.
 
-Not covered: Prisma, frameworks other than Express, a power cut of the database itself.
+`DATABASE_SERVER` and `REDIS_SERVER` name servers that run already, for example `mysql://root:test@db:3306` and `redis://redis:6379`. Each run makes its own database there. MySQL always needs this.
+
+Not covered: frameworks other than Express, a power cut of the database itself.

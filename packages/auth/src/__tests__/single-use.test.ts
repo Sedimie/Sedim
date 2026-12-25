@@ -6,10 +6,10 @@ import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { createDrizzleAdapter } from '../adapters/drizzle.js'
 import {
   completeTotpLogin, confirmPasswordReset, createMagicLink, createPasswordResetToken, enableTotp, loginWithPassword, pendingMfaKey, pendingMfaUser, replacePassword,
-  signupWithPassword, startTotpSetup, verifyBackupCode, verifyMagicLink,
+  signupWithPassword, startTotpSetup, validateRequest, verifyBackupCode, verifyMagicLink,
 } from '../adapters/framework/operations.js'
 import type { DatabaseAdapter } from '../adapters/types.js'
-import { hashPassword } from '../core/hash-password.js'
+import { hashPassword, rehashPassword } from '../core/hash-password.js'
 import { signPendingMfa } from '../core/totp-crypto.js'
 import { generateTotpCode } from '../core/totp.js'
 import * as schema from '../schema/drizzle-sqlite.js'
@@ -62,8 +62,8 @@ describe('codes and links work once, also at the same moment', () => {
     const code = (step: number) => generateTotpCode(setup.data.secret, Date.now() + step * 30_000)
     const on = await enableTotp(db, SECRET, u.id, setup.data.setupToken, code(-1))
     if (!on.ok) throw new Error(on.error)
-    expect(await wins(() => completeTotpLogin(db, SECRET, u.id, code(1)))).toBe(1)
-    expect(await wins(() => verifyBackupCode(db, u.id, on.data.backupCodes[0]!))).toBe(1)
+    expect(await wins(() => completeTotpLogin(db, SECRET, u, code(1)))).toBe(1)
+    expect(await wins(() => verifyBackupCode(db, u, on.data.backupCodes[0]!))).toBe(1)
   })
 })
 
@@ -127,21 +127,38 @@ it('a login with the old password that is under way during a change does not sta
   if (!created.ok) throw new Error(created.error)
   const passwordHash = await hashPassword('the new password')
   const { createSession } = db
-  // the password changes after the login checked the old one
+  // the password changes after the login checked the old one, and the server stops before it ends the sessions
   db.createSession = async session => {
     db.createSession = createSession
-    await replacePassword(db, created.data.user.id, { passwordHash })
     await createSession(session)
+    await db.updateUser(created.data.user.id, { passwordHash })
   }
-  expect((await loginWithPassword(db, '1', 'race@example.com', 'the old password')).ok).toBe(false)
-  expect(await db.findAllUserSessions(created.data.user.id)).toEqual([])
+  const late = await loginWithPassword(db, '1', 'race@example.com', 'the old password')
+  expect(late.ok && (await validateRequest(db, late.data.token))).toBeNull()
+  const next = await loginWithPassword(db, '1', 'race@example.com', 'the new password')
+  expect(next.ok && (await validateRequest(db, next.data.token))).toBeTruthy()
+
+  // the same password with newer parameters keeps everyone signed in
+  await db.updateUser(created.data.user.id, { passwordHash: await rehashPassword(passwordHash, 'the new password') })
+  expect(next.ok && (await validateRequest(db, next.data.token))).toBeTruthy()
 })
 
 it('a changed password also ends logins that still wait for a code', async () => {
   const u = await user()
   const cookie = signPendingMfa(u.id, pendingMfaKey(SECRET, u))
-  expect(await pendingMfaUser(db, cookie, SECRET)).toBe(u.id)
+  expect((await pendingMfaUser(db, cookie, SECRET))?.id).toBe(u.id)
   await replacePassword(db, u.id, { passwordHash: await hashPassword('the new password') })
   expect(await pendingMfaUser(db, cookie, SECRET)).toBeNull()
   expect(await pendingMfaUser(db, undefined, SECRET)).toBeNull()
+})
+
+it('a signup works when only the answer of the database was lost', async () => {
+  const { createUser } = db
+  db.createUser = async data => {
+    db.createUser = createUser
+    await createUser(data)
+    throw new Error('connection lost')
+  }
+  expect((await signupWithPassword(db, 'ip', 'lost@example.com', PASSWORD)).ok).toBe(true)
+  expect(await signupWithPassword(db, 'ip', 'lost@example.com', PASSWORD)).toMatchObject({ error: 'email-taken' })
 })

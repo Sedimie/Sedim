@@ -5,7 +5,8 @@ import { connect, createServer, type Socket } from 'node:net'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-export type Database = 'sqlite' | 'postgres'
+export type Database = 'sqlite' | 'postgres' | 'mysql'
+export type Orm = 'drizzle' | 'prisma'
 export type Random = () => number
 export const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 
@@ -39,18 +40,25 @@ for (const name of ['execute', 'batch']) {
 `,
 }
 
-export function install(dir: string, database: Database, modules: string[]): void {
+export function install(dir: string, database: Database, orm: Orm, modules: string[]): void {
+  const isPrisma = orm === 'prisma'
   const files: Record<string, string> = {
     ...PROJECT,
+    ...(isPrisma && {
+      'prisma/schema.prisma': `generator client {\n  provider = "prisma-client-js"\n}\n\ndatasource db {\n  provider = "${database === 'postgres' ? 'postgresql' : database}"\n  url = env("DATABASE_URL")\n}\n`,
+    }),
     'package.json': JSON.stringify({
       name: 'correctness',
       private: true,
       type: 'module',
       scripts: { start: 'tsx src/index.ts' },
-      dependencies: { express: '^5.2.1', 'drizzle-orm': '^0.45.2', ...(database === 'sqlite' ? { '@libsql/client': '^0.15.0' } : { pg: '^8.16.0' }) },
-      devDependencies: { typescript: '^5.9.0', tsx: '^4.20.0', 'drizzle-kit': '^0.31.0', '@types/express': '^5.0.6', '@types/node': '^22.0.0', '@types/pg': '^8.15.0' },
+      dependencies: {
+        express: '^5.2.1',
+        ...(isPrisma ? { '@prisma/client': '^6.19.0' } : { 'drizzle-orm': '^0.45.2', ...(database === 'sqlite' ? { '@libsql/client': '^0.15.0' } : { pg: '^8.16.0' }) }),
+      },
+      devDependencies: { typescript: '^5.9.0', tsx: '^4.20.0', ...(isPrisma ? { prisma: '^6.19.0' } : { 'drizzle-kit': '^0.31.0' }), '@types/express': '^5.0.6', '@types/node': '^22.0.0', '@types/pg': '^8.15.0' },
     }),
-    ...(database === 'sqlite' && { 'src/db/index.ts': "import { drizzle } from 'drizzle-orm/libsql'\n\nexport const db = drizzle(process.env.DATABASE_URL!)\n" }),
+    ...(database === 'sqlite' && !isPrisma && { 'src/db/index.ts': "import { drizzle } from 'drizzle-orm/libsql'\n\nexport const db = drizzle(process.env.DATABASE_URL!)\n" }),
   }
   for (const [name, content] of Object.entries(files)) {
     mkdirSync(path.dirname(path.join(dir, name)), { recursive: true })
@@ -61,6 +69,12 @@ export function install(dir: string, database: Database, modules: string[]): voi
   run('npm', 'install', '--no-audit', '--no-fund', '--prefer-offline', '--silent')
   // one after the other, as people add them
   for (const name of modules) run(process.execPath, CLI, 'add', name, '--with', FEATURES[name]!(database, modules.length === 1).join(','), '-y')
+  if (isPrisma) {
+    // as the comments in the stamped models say
+    const schema = path.join(dir, 'prisma/schema.prisma')
+    if (database === 'mysql') writeFileSync(schema, readFileSync(schema, 'utf8').replace(/\/\/\/? On MySQL add (@db\.\S+)/g, '$1'))
+    run('npx', 'prisma', 'generate')
+  }
   run('npx', 'tsc', '--noEmit')
 
   // the limits have tests of their own. Here they would only stop the work
@@ -106,11 +120,11 @@ function find(program: string, variable: string): string {
 }
 
 /** Sits between the app and the database: makes it slow, so crashes land between two writes, and cuts connections. */
-async function slowProxy(target: number, random: Random) {
+async function slowProxy(host: string, target: number, random: Random) {
   const open = new Set<Socket>()
   const port = await freePort()
   const server = createServer(client => {
-    const upstream = connect(target, '127.0.0.1')
+    const upstream = connect(target, host)
     for (const [from, to] of [[client, upstream], [upstream, client]] as const) {
       open.add(from)
       from.on('data', data => {
@@ -139,41 +153,50 @@ async function slowProxy(target: number, random: Random) {
 
 export type Running = Awaited<ReturnType<typeof start>>
 
-export async function start(dir: string, database: Database, random: Random) {
+export async function start(dir: string, database: Database, orm: Orm, random: Random) {
   const data = mkdtempSync(path.join(dir, 'run-'))
   const outbox = path.join(data, 'mail')
   mkdirSync(outbox)
   const helpers: ChildProcess[] = []
   const stopHelpers = () => helpers.forEach(helper => helper.kill('SIGKILL'))
   process.on('exit', stopHelpers)
+  const { DATABASE_SERVER, REDIS_SERVER } = process.env
   let url = `file:${path.join(data, 'app.db')}`
   let direct = url
-  let redis = ''
+  let redis = REDIS_SERVER ?? ''
   let proxy: Awaited<ReturnType<typeof slowProxy>> | undefined
-  if (database === 'postgres') {
+  if (database !== 'sqlite' && DATABASE_SERVER) {
+    // a new database on a server that runs already, such as in Docker
+    const server = new URL(`/run${Date.now()}`, DATABASE_SERVER)
+    direct = server.href
+    proxy = await slowProxy(server.hostname, Number(server.port), random)
+    server.host = `127.0.0.1:${proxy.port}`
+    url = server.href
+  } else if (database === 'mysql') throw new Error('Set DATABASE_SERVER and REDIS_SERVER, see README.md')
+  else if (database === 'postgres') {
     const cluster = path.join(data, 'pg')
     execFileSync(find('initdb', 'PG_BIN'), ['-D', cluster, '-U', 'postgres', '-A', 'trust'], { stdio: 'ignore' })
     const [port, redisPort] = [await freePort(), await freePort()]
     helpers.push(spawn(find('postgres', 'PG_BIN'), ['-D', cluster, '-p', String(port), '-c', 'listen_addresses=127.0.0.1', '-c', 'unix_socket_directories=', '-c', 'fsync=off'], { stdio: 'ignore' }))
     helpers.push(spawn(find('redis-server', 'REDIS_BIN'), ['--port', String(redisPort), '--save', '', '--bind', '127.0.0.1'], { cwd: data, stdio: 'ignore' }))
-    proxy = await slowProxy(port, random)
+    proxy = await slowProxy('127.0.0.1', port, random)
     direct = `postgres://postgres@127.0.0.1:${port}/postgres`
     url = `postgres://postgres@127.0.0.1:${proxy.port}/postgres`
     redis = `redis://127.0.0.1:${redisPort}`
     await sleep(1500)
   }
   const base = { ...process.env, AUTH_SECRET: 'only-for-tests-only-for-tests-only-for-tests', SEDIM_TEST_OUTBOX: outbox, CHAT_FILES_DIR: path.join(data, 'files'), REDIS_URL: redis }
-  execFileSync('npx', ['drizzle-kit', 'push', '--force'], { cwd: dir, env: { ...base, DATABASE_URL: direct }, stdio: ['ignore', 'ignore', 'inherit'] })
+  execFileSync('npx', orm === 'prisma' ? ['prisma', 'db', 'push', '--skip-generate'] : ['drizzle-kit', 'push', '--force'], { cwd: dir, env: { ...base, DATABASE_URL: direct }, stdio: ['ignore', 'ignore', 'inherit'] })
 
   let log = ''
   let stopping = false
   const crashes: string[] = []
   const servers = await Promise.all(
-    (database === 'postgres' ? [0, 1] : [0]).map(async () => ({ port: await freePort(), child: undefined as ChildProcess | undefined, up: false })),
+    (database === 'sqlite' ? [0] : [0, 1]).map(async () => ({ port: await freePort(), child: undefined as ChildProcess | undefined, up: false })),
   )
   type Server = (typeof servers)[number]
   async function boot(server: Server): Promise<void> {
-    const input = ['--import', 'tsx', ...(database === 'sqlite' ? ['--import', './slow.mjs'] : []), 'src/index.ts']
+    const input = ['--import', 'tsx', ...(database === 'sqlite' && orm === 'drizzle' ? ['--import', './slow.mjs'] : []), 'src/index.ts']
     const child = spawn(process.execPath, input, {
       cwd: dir,
       env: { ...base, DATABASE_URL: url, PORT: String(server.port), APP_URL: `http://127.0.0.1:${server.port}` },

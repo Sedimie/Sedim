@@ -1,6 +1,7 @@
 import path from 'node:path'
 import type { DBType, Detected } from '../planning/types'
 import { exists, readJSON, readText } from '../shared/fs'
+import { prismaFiles } from '../writer/own-tables'
 
 type PkgJSON = {
   dependencies?: Record<string, string>
@@ -92,6 +93,12 @@ export async function detectDB(projectRoot: string): Promise<Detected<DBType>> {
         /* unreadable */
       }
     }
+  }
+
+  for (const file of (await prismaFiles(projectRoot))?.files ?? []) {
+    const [, provider] = (await readText(path.join(projectRoot, file))).match(/datasource\s+\w+\s*{[^}]*?provider\s*=\s*"(\w+)"/) ?? []
+    const value = ({ postgresql: 'postgres', postgres: 'postgres', mysql: 'mysql', sqlite: 'sqlite', mongodb: 'mongodb' } as const)[provider ?? '']
+    if (value) return { value, confidence: 'high', evidence: [`provider = "${provider}" in ${file}`] }
   }
 
   // .env / .env.local DATABASE_URL parsing — weakest signal

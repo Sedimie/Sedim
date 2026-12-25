@@ -161,7 +161,7 @@ const MODEL = /^model (\w+) \{\r?\n([\s\S]*?)^\}/gm
 const models = (schema: string) => new Map([...schema.matchAll(MODEL)].map(m => [m[1]!, m[2]!]))
 
 /** The project's schema files. `add` takes the models that are new. */
-async function prismaFiles(root: string): Promise<{ files: string[]; add: string } | null> {
+export async function prismaFiles(root: string): Promise<{ files: string[]; add: string } | null> {
   const pkg = await readJSON<{ prisma?: { schema?: string } }>(path.join(root, 'package.json')).catch(() => null)
   for (const place of [pkg?.prisma?.schema, 'prisma/schema.prisma', 'prisma/schema', 'prisma'].filter(p => p !== undefined)) {
     if (!(await exists(path.join(root, place)))) continue

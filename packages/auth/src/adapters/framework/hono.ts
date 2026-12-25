@@ -227,7 +227,7 @@ export function createHonoAuthRoutes(config: AuthConfig) {
     app.post(`/${route}`, async (c) => {
       const r = await handleAccount(resolved, route, getCookie(c, resolved.cookieName) ?? null, await readJson<Record<string, unknown>>(c.req))
       if (r.signedOut) deleteCookie(c, resolved.cookieName, { path: '/' })
-      // #if passkeys
+      // #if passkeys | email-password
       if (r.session) setSessionCookie(c, r.session.token, r.session.expiresAt, resolved)
       // #endif
       return c.json(r.body, r.status as 200)
@@ -335,12 +335,12 @@ export function createHonoAuthRoutes(config: AuthConfig) {
   // #if totp
   // POST /totp/verify
   app.post('/totp/verify', async (c) => {
-    const userId = await pendingMfaUser(resolved.db, getCookie(c, 'auth_pending_mfa'), resolved.secret)
+    const pending = await pendingMfaUser(resolved.db, getCookie(c, 'auth_pending_mfa'), resolved.secret)
     const { code } = await readJson<{ code: string }>(c.req)
-    if (!userId || !isText(code)) return c.json({ error: 'invalid request' }, userId ? 400 : 401)
+    if (!pending || !isText(code)) return c.json({ error: 'invalid request' }, pending ? 400 : 401)
 
     const ip = c.req.header('x-forwarded-for')?.split(',')[0]?.trim() ?? 'unknown'
-    const result = await completeTotpLogin(resolved.db, resolved.secret, userId, code, ip)
+    const result = await completeTotpLogin(resolved.db, resolved.secret, pending, code, ip)
     if (!result.ok) return c.json({ error: result.error }, result.error === 'rate-limited' ? 429 : 401)
 
     deleteCookie(c, 'auth_pending_mfa', { path: '/' })
@@ -350,11 +350,11 @@ export function createHonoAuthRoutes(config: AuthConfig) {
 
   // POST /totp/backup
   app.post('/totp/backup', async (c) => {
-    const userId = await pendingMfaUser(resolved.db, getCookie(c, 'auth_pending_mfa'), resolved.secret)
+    const pending = await pendingMfaUser(resolved.db, getCookie(c, 'auth_pending_mfa'), resolved.secret)
     const { code } = await readJson<{ code: string }>(c.req)
-    if (!userId || !isText(code)) return c.json({ error: 'invalid request' }, userId ? 400 : 401)
+    if (!pending || !isText(code)) return c.json({ error: 'invalid request' }, pending ? 400 : 401)
 
-    const result = await verifyBackupCode(resolved.db, userId, code)
+    const result = await verifyBackupCode(resolved.db, pending, code)
     if (!result.ok) return c.json({ error: result.error }, result.error === 'rate-limited' ? 429 : 401)
 
     deleteCookie(c, 'auth_pending_mfa', { path: '/' })
