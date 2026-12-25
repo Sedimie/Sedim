@@ -177,7 +177,21 @@ export interface EmailTransportConfig {
   defaultFrom?: string
 }
 
-export async function sendEmail(opts: EmailOptions, config: EmailTransportConfig): Promise<void> {
+/** Vercel freezes a function once it has answered. This asks it to wait for work that is still going on. */
+function keepAlive(work: Promise<unknown>): void {
+  type Vercel = { get?(): { waitUntil?(work: Promise<unknown>): void } | undefined }
+  const vercel = (globalThis as Record<symbol, unknown>)[Symbol.for('@vercel/request-context')] as Vercel | undefined
+  vercel?.get?.()?.waitUntil?.(work.catch(() => {}))
+}
+
+/** The answer to the visitor does not wait for this, so its time does not tell whether an address has an account. */
+export function sendEmail(opts: EmailOptions, config: EmailTransportConfig): Promise<void> {
+  const sent = deliver(opts, config)
+  keepAlive(sent)
+  return sent
+}
+
+async function deliver(opts: EmailOptions, config: EmailTransportConfig): Promise<void> {
   const from = opts.from ?? config.defaultFrom ?? 'Sedim <noreply@sedim.dev>'
   const enriched = { ...opts, from }
 
