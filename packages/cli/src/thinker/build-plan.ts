@@ -8,6 +8,7 @@ import type {
   PlanConfig,
 } from '../planning/types'
 import { PlanError } from '../shared/errors'
+import { fitTables } from '../writer/own-tables'
 import { isInstalled, wouldLoseEdits } from '../writer/stamped'
 import { classifyConflicts } from './classify-conflicts'
 import { resolveTemplate } from './resolve-template'
@@ -134,15 +135,18 @@ export async function buildPlan(
   const filePathsToCreate: string[] = []
   for (const f of filesToCreate) {
     if (f.overwriteStrategy === 'skip') continue
-    if (await wouldLoseEdits(ctx.projectRoot, f.path, f.content ?? '')) filePathsToCreate.push(f.path)
+    if (await wouldLoseEdits(ctx.projectRoot, f.path, f.content ?? ''))
+      filePathsToCreate.push(f.path)
   }
-  const ownTables = await isInstalled(ctx.projectRoot, ctx.structure.srcDir, config.moduleName)
+  const isAgain = await isInstalled(ctx.projectRoot, ctx.structure.srcDir, config.moduleName)
   const { level, actions: conflictActions } = await classifyConflicts(
     ctx.projectRoot,
     ctx,
     filePathsToCreate,
-    ownTables ? [] : config.schemaTables,
+    isAgain ? [] : config.schemaTables,
   )
+  const { conflicts: tableConflicts, ownUsers } = await fitTables(ctx, filesToCreate)
+  conflictActions.push(...tableConflicts)
 
   // full conflict = bail unless force flag is set
   // the command layer handles the force decision — thinker just records it
@@ -190,6 +194,7 @@ export async function buildPlan(
     filesToModify,
     migrationsToCreate:
       config.schemaTables.length > 0 ? [`${Date.now()}_add_${config.moduleName}_tables`] : [],
+    ...(ownUsers && { ownUsers }),
     injectionActions,
     conflictActions,
     rollbackHints,

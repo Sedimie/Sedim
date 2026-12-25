@@ -152,7 +152,7 @@ describe('createAuthPlanConfig template and feature mapping', () => {
       const plan = createAuthPlanConfig(ctx, ['email-password', 'headless'])
       return [...plan.templates.map(t => t.templateKey), ...plan.dependencies]
     }
-    const unused = ['auth/core/jwt', 'auth/core/oidc', 'auth/core/totp', 'auth/core/rbac', 'jose']
+    const unused = ['auth/core/jwt', 'auth/core/oidc', 'auth/core/totp', 'auth/core/rbac', 'jose', 'auth/adapters/framework/teams', 'auth/adapters/framework/passkeys', '@simplewebauthn/server@13']
     expect(keys(createMockContext())).toEqual(expect.arrayContaining(unused))
     const trimmed = keys({ ...createMockContext(), supports: ['feature-blocks'] })
     expect(trimmed.filter(k => unused.includes(k))).toEqual([])

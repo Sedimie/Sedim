@@ -3,11 +3,13 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Command } from 'commander'
 import { runAddAll } from './commands/add'
+import { runCheck } from './commands/check'
 import { runContinue } from './commands/continue'
 import { runDiff } from './commands/diff'
 import { runDoctor } from './commands/doctor'
 import { runInit } from './commands/init'
 import { runPlan } from './commands/plan'
+import { runUpgrade } from './commands/upgrade'
 import { CLI_VERSION } from './shared/constants'
 import * as ui from './showbaby/index'
 
@@ -53,6 +55,21 @@ export function createProgram(): Command {
       await runAddAll(modules, { dryRun: opts.dryRun, force: opts.force, with: opts.with }).catch(
         handleTopLevelError,
       )
+    })
+
+  program
+    .command('check')
+    .description('Start your app and test every feature of the installed modules in it')
+    .action(async () => {
+      await runCheck().catch(handleTopLevelError)
+    })
+
+  program
+    .command('upgrade [modules...]')
+    .description('Bring installed modules to the version of this CLI and keep your changes')
+    .option('--check', 'Only list the files with a newer version, and exit with 1 if there are any')
+    .action(async (modules, opts) => {
+      await runUpgrade(modules, { check: opts.check }).catch(handleTopLevelError)
     })
 
   program

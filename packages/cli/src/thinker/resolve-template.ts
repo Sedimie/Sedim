@@ -4,7 +4,7 @@ import type { DetectedContext } from '../planning/types'
 import { packagesRoot } from '../shared/module-files'
 import { stripFeatureBlocks } from './feature-blocks'
 
-const EXTENSIONS = ['ts', 'tsx', 'css', 'prisma', 'md']
+const EXTENSIONS = ['ts', 'tsx', 'css', 'prisma', 'md', 'js']
 
 async function readTemplate(moduleName: string, relPath: string): Promise<string | null> {
   const src = path.join(packagesRoot(), moduleName, 'src')
@@ -127,23 +127,10 @@ function middlewareToAuthImport(src: string): string {
 }
 
 // resolves the relative import path from src/sedim/auth-adapter.ts to the user's db instance.
-// auth-adapter.ts lands at src/sedim/auth-adapter.ts, so imports go up one level to src/
-// then into the db directory. We check common Drizzle conventions in priority order.
 function resolveDbInstanceImport(ctx: DetectedContext): string {
   const src = ctx.structure.srcDir ?? 'src'
-  // common Drizzle db export locations, relative to src/sedim/
-  // priority: db/index > db/client > db > lib/db
-  const candidates = [
-    `../${src}/db/index.js`,
-    `../${src}/db/client.js`,
-    `../${src}/db.js`,
-    `../${src}/lib/db/index.js`,
-    `../${src}/lib/db.js`,
-  ]
-  // auth-adapter.ts is at src/sedim/, so relative to that: ../db/index.js
-  // we can't do async file existence checks here (sync context), so use the
-  // most common convention and let the comment guide the user if it's wrong
-  return `../db/index.js`
+  const file = ctx.structure.dbFile ?? `${src}/db/index.ts`
+  return `../${file.slice(src.length + 1).replace(/\.ts$/, '.js')}`
 }
 
 // builds conditional UI component exports for the barrel index
@@ -164,6 +151,8 @@ function buildUiExports(features: string[]): string {
   if (features.includes('totp')) {
     lines.push(`export { TotpVerifyForm } from './ui/TotpVerifyForm.js'`)
   }
+  if (features.includes('passkeys')) lines.push(`export { PasskeyButton, PasskeyList } from './ui/Passkeys.js'`)
+  if (features.includes('teams')) lines.push(`export { JoinTeam, Teams } from './ui/Teams.js'`)
   return lines.length > 0 ? lines.join('\n') : ''
 }
 
@@ -220,6 +209,7 @@ function buildLoginPage(features: string[]): string {
   const imports: string[] = ["'use client'", '']
   if (hasPassword) imports.push(`import { LoginForm } from '@/sedim/auth/ui/LoginForm'`)
   if (hasMagicLink) imports.push(`import { MagicLinkForm } from '@/sedim/auth/ui/MagicLinkForm'`)
+  if (features.includes('passkeys')) imports.push(`import { PasskeyButton } from '@/sedim/auth/ui/Passkeys'`)
   if (hasOAuth) imports.push(`import { OAuthButton } from '@/sedim/auth/ui/OAuthButton'`)
 
   const divider = [
@@ -246,6 +236,7 @@ function buildLoginPage(features: string[]): string {
     if (hasPassword) body.push(divider)
     body.push(`      <MagicLinkForm />`)
   }
+  if (features.includes('passkeys')) body.push(divider, `      <PasskeyButton redirectTo="/dashboard" />`)
 
   if (hasPassword) {
     body.push(
@@ -559,6 +550,8 @@ function buildDbClientFile(ctx: DetectedContext): string {
       `import { drizzle } from 'drizzle-orm/node-postgres'`,
       ``,
       `const pool = new Pool({ connectionString: process.env['DATABASE_URL']! })`,
+      `// without this, a lost connection to the database ends the whole app`,
+      `pool.on('error', err => console.error('Database connection lost:', err.message))`,
       `export const db = drizzle(pool)`,
     ].join('\n')
   }

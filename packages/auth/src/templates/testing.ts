@@ -8,7 +8,7 @@
 // #endif
 
 import { execSync, spawn } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -32,19 +32,22 @@ export class Person {
   private cookies = new Map<string, string>()
   private csrf = ''
 
-  constructor(private base: string) {}
+  constructor(readonly base: string) {}
 
-  async request(method: string, url: string, body?: unknown): Promise<Answer> {
+  async request(method: string, url: string, body?: unknown, headers?: Record<string, string>): Promise<Answer> {
     if (url.startsWith(AUTH) && method !== 'GET' && !this.csrf) this.csrf = (await this.get(`${AUTH}/csrf-token`)).body.token
+    // as in a browser: a DELETE without a body has no content type
+    const sends = method !== 'GET' && (method !== 'DELETE' || body !== undefined)
     const res = await fetch(this.base + url, {
       method,
       redirect: 'manual',
       headers: {
         cookie: [...this.cookies].map(([name, value]) => `${name}=${value}`).join('; '),
-        'content-type': 'application/json',
+        ...(sends && { 'content-type': 'application/json' }),
         'x-csrf-token': this.csrf,
+        ...headers,
       },
-      ...(method !== 'GET' && { body: JSON.stringify(body ?? {}) }),
+      ...(sends && { body: headers ? String(body) : JSON.stringify(body ?? {}) }),
     })
     for (const cookie of res.headers.getSetCookie()) {
       const [, name, value] = /^([^=]+)=([^;]*)/.exec(cookie) ?? []
@@ -62,6 +65,30 @@ export class Person {
   post = (url: string, body?: unknown) => this.request('POST', url, body)
   patch = (url: string, body?: unknown) => this.request('PATCH', url, body)
   delete = (url: string) => this.request('DELETE', url)
+
+  /** Sends the bytes of a file, as chat takes them. */
+  upload = (url: string, name: string, content: string) =>
+    this.request('POST', url, content, { 'content-type': 'application/octet-stream', 'x-file-name': encodeURIComponent(name) })
+
+  /** Opens a stream of server-sent events. What arrives is added to the list it returns. */
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- events have every shape
+  async listen(url: string): Promise<any[]> {
+    const cookie = [...this.cookies].map(([name, value]) => `${name}=${value}`).join('; ')
+    const res = await fetch(this.base + url, { headers: { cookie } })
+    if (!res.ok || !res.body) throw new Error(`${url}: ${res.status}`)
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the same
+    const events: any[] = []
+    void (async () => {
+      let rest = ''
+      const decoder = new TextDecoder()
+      for await (const part of res.body as unknown as AsyncIterable<Uint8Array>) {
+        const lines = (rest + decoder.decode(part, { stream: true })).split('\n')
+        rest = lines.pop() ?? ''
+        for (const line of lines) if (line.startsWith('data: ')) events.push(JSON.parse(line.slice(6)))
+      }
+    })().catch(() => {}) // the app stopped
+    return events
+  }
 }
 
 const freePort = () =>
@@ -77,6 +104,7 @@ export async function startApp({ env = {}, command = START }: { env?: Record<str
   const port = await freePort()
   const base = `http://localhost:${port}`
   const dir = mkdtempSync(path.join(tmpdir(), 'app-test-'))
+  const outbox = mkdtempSync(path.join(dir, 'mail-'))
   const all: NodeJS.ProcessEnv = {
     ...process.env,
     AUTH_SECRET: 'only-for-tests-only-for-tests-only-for-tests',
@@ -86,6 +114,8 @@ export async function startApp({ env = {}, command = START }: { env?: Record<str
     // #endif
     ...env,
     PORT: String(port),
+    SEDIM_TEST_OUTBOX: outbox,
+    CHAT_FILES_DIR: path.join(dir, 'chat-files'),
   }
   // #if drizzle
   execSync('npx drizzle-kit push --force', { env: all, stdio: ['ignore', 'ignore', 'pipe'] })
@@ -122,6 +152,9 @@ export async function startApp({ env = {}, command = START }: { env?: Record<str
     /** What the app printed so far. */
     log: () => log,
     visitor: () => new Person(base),
+    /** The emails auth sent to this address, oldest first. While testing they are not really sent. */
+    mails: (to: string): { to: string; subject: string; text: string }[] =>
+      readdirSync(outbox).filter(file => file.endsWith('.json')).sort().map(file => JSON.parse(readFileSync(path.join(outbox, file), 'utf8'))).filter(mail => mail.to === to),
     // #if email-password
     /** Someone who just signed up. `more` goes along with the request, for your rules. */
     signUp: async (email: string, more: Record<string, unknown> = {}) => {

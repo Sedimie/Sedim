@@ -31,6 +31,12 @@ describe('createChatPlanConfig', () => {
     expect(createChatPlanConfig(context('nextjs'), ['redis', 'styled']).dependencies).toEqual(['ioredis'])
   })
 
+  it('brings the database file when it is installed without auth', () => {
+    expect(files(context('express'), ['own-users'])).toContain('src/db/index.ts')
+    expect(files(context('express', { structure: { srcDir: 'src', dbFile: 'src/lib/db.ts' } }), ['own-users'])).not.toContain('src/db/index.ts')
+    expect(files(context('express'), [])).not.toContain('src/db/index.ts')
+  })
+
   it('adds the server bridge and routes each framework needs', () => {
     for (const framework of ['express', 'fastify'] as const) expect(files(context(framework), [])).toContain('src/sedim/chat/node.ts')
     expect(files(context('hono'), [])).not.toContain('src/sedim/chat/node.ts')

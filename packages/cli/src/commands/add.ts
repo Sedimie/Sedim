@@ -17,11 +17,14 @@ import {
 import { loadModuleManifest } from '../thinker/load-module-manifest'
 import { loadPlanConfig } from '../thinker/load-plan-config'
 import {
+  deletedFiles,
   editedFilesNote,
   installedFeatures,
   mergeFeatures,
+  outdatedFiles,
   recordFeatures,
 } from '../writer/stamped'
+import { migrationNote } from '../writer/own-tables'
 import { runContinue } from './continue'
 import { runInit } from './init'
 
@@ -48,15 +51,17 @@ export async function runAddAll(
   }
 }
 
+/** With `upgrade` it takes the installed features to the version of this CLI and leaves the wiring alone. */
 export async function runAdd(
   moduleName: string,
-  options: { dryRun?: boolean; force?: boolean; with?: string } = {},
+  options: { dryRun?: boolean; force?: boolean; with?: string; upgrade?: boolean } = {},
 ): Promise<void> {
-  ui.showBanner(`add ${moduleName}`)
+  const command = options.upgrade ? 'upgrade' : 'add'
+  ui.showBanner(`${command} ${moduleName}`)
   const start = Date.now()
 
   const projectRoot = await ensureProjectRoot()
-  await logger.info(projectRoot, `add ${moduleName} started`, options)
+  await logger.info(projectRoot, `${command} ${moduleName} started`, options)
 
   // ── must be initialised ──────────────────────────────────
   if (ui.isUnattended() && !(await isSedimInitialised(projectRoot))) await runInit()
@@ -112,7 +117,7 @@ export async function runAdd(
   // ── no frontend? offer to bootstrap one ──────────────────────
   // This runs before feature selection so the frontend exists when
   // the plan is built (plan-config stamps UI into the frontend).
-  if (!ctx.frontend) {
+  if (!ctx.frontend && !options.upgrade) {
     const shouldBootstrap = await ui.showNoFrontendPrompt(ctx)
     if (shouldBootstrap) {
       const result = await bootstrapFrontendCompanion(projectRoot)
@@ -148,7 +153,8 @@ export async function runAdd(
   const selectedFeatures = mergeFeatures(
     manifest,
     installed,
-    requested || ui.isUnattended()
+    // an upgrade can bring a question that nobody answered yet, and then takes its first answer
+    options.upgrade || requested || ui.isUnattended()
       ? resolveRequestedFeatures(manifest, requested ?? [], installed, defaultUI)
       : await promptModuleFeatures(manifest, ctx, { defaultUI }),
   )
@@ -170,7 +176,8 @@ export async function runAdd(
     for (const reason of unsupported) {
       ui.logError(reason)
     }
-    ui.showCancel('Cannot proceed. No files were written.')
+    ui.logError('No files were written.')
+    process.exit(1)
   }
 
   let plan: InstallPlan
@@ -183,7 +190,26 @@ export async function runAdd(
     process.exit(1)
   }
 
-  ui.showPlanSummary(plan)
+  if (options.upgrade) {
+    const deleted = await deletedFiles(projectRoot)
+    plan.filesToCreate = plan.filesToCreate.filter(f => !deleted.has(f.path))
+    plan.injectionActions = []
+    for (const conflict of plan.conflictActions) if (conflict.level !== 'full') conflict.resolution = 'skip'
+    const outdated = await outdatedFiles(projectRoot, plan.filesToCreate)
+    if (outdated.length === 0) {
+      if (!options.dryRun) await recordFeatures(projectRoot, moduleName, selectedFeatures)
+      return ui.logSuccess(`${moduleName} is up to date.`)
+    }
+    ui.logInfo(
+      `${outdated.length} files of ${moduleName} have a newer version:\n${outdated.join('\n')}`,
+    )
+    if (options.dryRun) {
+      process.exitCode = 1
+      return
+    }
+  } else {
+    ui.showPlanSummary(plan)
+  }
 
   const isDryRun = options.dryRun ?? sedimConfig.preferences.dryRunByDefault
   if (isDryRun) {
@@ -198,21 +224,27 @@ export async function runAdd(
   // before the writer runs — writer only executes, never decides
   const pendingConflicts = plan.conflictActions.filter(c => c.resolution === 'pending-user-choice')
 
+  const blocking = pendingConflicts.filter(c => c.level === 'full')
+  if (blocking.length > 0 && !options.force) {
+    for (const conflict of blocking) ui.showConflict(conflict)
+    ui.logError('No files written. Fix this first, or use --force if you know better.')
+    process.exit(1)
+  }
+
   if (pendingConflicts.length > 0 && !options.force) {
     ui.logSection('Conflicts')
 
     for (const conflict of pendingConflicts) {
       ui.showConflict(conflict)
 
-      if (conflict.level === 'full') {
-        ui.logWarn('Full conflict detected — cannot proceed without --force.')
-        ui.showCancel('Cancelled — no files written.')
-      }
-
       const resolution = await ui.select<'skip' | 'overwrite'>(
         `How to handle "${conflict.file}"?`,
         [
-          { value: 'skip', label: 'Skip', hint: 'leave the existing file untouched' },
+          {
+            value: 'skip',
+            label: 'Keep mine',
+            hint: 'changes of Sedim are merged in where yours are not touched',
+          },
           { value: 'overwrite', label: 'Overwrite', hint: 'replace with the new version' },
         ],
         'skip',
@@ -278,6 +310,9 @@ export async function runAdd(
   // ── apply plan ───────────────────────────────────────────
   ui.logSection('Writing')
   const edited: string[] = []
+  const merged: string[] = []
+  const changed: string[] = []
+  let hasNewTables = false
 
   const notes: string[] = []
   try {
@@ -306,15 +341,14 @@ export async function runAdd(
             const strategy = conflictAction?.resolution === 'skip' ? 'skip' : 'overwrite'
             const result = await writeFile(projectRoot, file, strategy)
             if (result === 'kept-edited') edited.push(file.path)
-            else if (result !== 'skipped') written++
+            if (result === 'merged') merged.push(file.path)
+            if (result !== 'skipped') changed.push(file.path)
+            if (result !== 'kept-edited' && result !== 'skipped') written++
           }
           await recordFeatures(projectRoot, moduleName, selectedFeatures)
-          const schema = plan.filesToCreate.find(f => f.path.endsWith('/schema.ts'))
-          if (ctx.orm.value === 'drizzle' && schema) {
-            const { addToDrizzleConfig } = await import('../writer/drizzle-config.js')
-            const note = await addToDrizzleConfig(ctx, schema.path)
-            if (note) notes.push(note)
-          }
+          const { finishTables } = await import('../writer/own-tables.js')
+          notes.push(...(await finishTables(ctx, plan)))
+          hasNewTables = changed.some(p => /\/schema\.(ts|prisma)$/.test(p))
           return `${written} files written, ${plan.filesToCreate.length - written} left as they were`
         },
       },
@@ -344,7 +378,7 @@ export async function runAdd(
   } catch (err) {
     ui.showError(err)
     await writeAuditEntry(projectRoot, {
-      command: 'add',
+      command,
       module: moduleName,
       status: 'failed',
       error: String(err),
@@ -354,7 +388,7 @@ export async function runAdd(
   }
 
   await writeAuditEntry(projectRoot, {
-    command: 'add',
+    command,
     module: moduleName,
     filesCreated: plan.filesToCreate.map(f => f.path),
     filesModified: plan.filesToModify.map(f => f.path),
@@ -366,7 +400,16 @@ export async function runAdd(
   await clearSession(projectRoot)
 
   for (const note of notes) ui.logInfo(note)
+  if (merged.length > 0)
+    ui.logInfo(`Merged the new version into files you had changed:\n${merged.join('\n')}`)
   if (edited.length > 0) ui.logWarn(editedFilesNote(edited))
+  if (hasNewTables) ui.logInfo(migrationNote(ctx))
+  if (options.upgrade) {
+    ui.logSuccess(
+      `${moduleName} upgraded. Look at the changes with git diff, then run your tests and sedim check.`,
+    )
+    return
+  }
   ui.showEndReport(plan, Date.now() - start)
   if (!ui.isUnattended()) ui.showOutro(`${moduleName} installed.`)
 }

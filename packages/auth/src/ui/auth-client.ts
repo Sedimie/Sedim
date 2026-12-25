@@ -4,6 +4,15 @@
 // Components import from here — not raw fetch.
 // If you change basePath in config.ts, update BASE_PATH here too.
 
+// #if passkeys
+import {
+  type PublicKeyCredentialCreationOptionsJSON,
+  type PublicKeyCredentialRequestOptionsJSON,
+  startAuthentication,
+  startRegistration,
+} from '@simplewebauthn/browser'
+// #endif
+
 // If you change basePath in config.ts, update BASE_PATH here too.
 // API_BASE_PATH is substituted at stamp time: /api/auth for Next.js, /auth for the others.
 // If the API is on another origin, it must allow this one with CORS and credentials.
@@ -213,6 +222,75 @@ export async function requestEmailVerification(): Promise<AuthResult<{ ok: true 
 }
 // #endif
 
+// #if passkeys
+// ── Passkeys ──────────────────────────────────────────────────
+
+export interface PasskeyInfo {
+  id: string
+  name: string
+  createdAt: string
+}
+
+export async function loginWithPasskey(): Promise<AuthResult<{ user: AuthUser }>> {
+  const asked = await post<{ options: PublicKeyCredentialRequestOptionsJSON }>('/passkeys/login/options', {})
+  if (!asked.ok) return asked
+  const response = await startAuthentication({ optionsJSON: asked.data.options }).catch(() => null)
+  return response ? post('/passkeys/login', { response }) : { ok: false, error: 'passkey-cancelled' }
+}
+
+/** `password` is needed when the account has one. */
+export async function addPasskey(name: string, password?: string): Promise<AuthResult<{ passkey: PasskeyInfo }>> {
+  const asked = await post<{ options: PublicKeyCredentialCreationOptionsJSON }>('/passkeys/options', { password })
+  if (!asked.ok) return asked
+  try {
+    return await post('/passkeys/add', { name, response: await startRegistration({ optionsJSON: asked.data.options }) })
+  } catch (err) {
+    return { ok: false, error: (err as Error).name === 'InvalidStateError' ? 'passkey-exists' : 'passkey-cancelled' }
+  }
+}
+
+export async function listPasskeys(): Promise<AuthResult<{ passkeys: PasskeyInfo[] }>> {
+  return get('/passkeys')
+}
+
+export async function removePasskey(id: string, password?: string): Promise<AuthResult<{ ok: true }>> {
+  return post('/passkeys/remove', { id, password })
+}
+// #endif
+
+// #if teams
+// ── Teams ─────────────────────────────────────────────────────
+
+export type TeamRole = 'owner' | 'admin' | 'member'
+
+export interface TeamInfo {
+  id: string
+  name: string
+  role: TeamRole
+}
+
+export interface TeamDetails {
+  team: TeamInfo
+  members: { userId: string; email: string; role: TeamRole; joinedAt: string }[]
+  /** Empty for people who are only a member. */
+  invites: { id: string; email: string; role: TeamRole; expiresAt: string }[]
+}
+
+type Done = Promise<AuthResult<{ ok: true }>>
+
+export const listTeams = (): Promise<AuthResult<{ teams: TeamInfo[] }>> => get('/teams')
+export const getTeam = (teamId: string): Promise<AuthResult<TeamDetails>> => get(`/teams/members?teamId=${encodeURIComponent(teamId)}`)
+export const createTeam = (name: string): Promise<AuthResult<{ team: TeamInfo }>> => post('/teams/create', { name })
+export const renameTeam = (teamId: string, name: string): Done => post('/teams/rename', { teamId, name })
+export const deleteTeam = (teamId: string): Done => post('/teams/delete', { teamId })
+export const inviteToTeam = (teamId: string, email: string, role: TeamRole = 'member'): Done => post('/teams/invite', { teamId, email, role })
+export const cancelInvite = (inviteId: string): Done => post('/teams/invite/cancel', { inviteId })
+export const joinTeam = (token: string): Promise<AuthResult<{ teamId: string }>> => post('/teams/join', { token })
+export const setTeamRole = (teamId: string, userId: string, role: TeamRole): Done => post('/teams/role', { teamId, userId, role })
+/** Also for leaving a team yourself. */
+export const removeFromTeam = (teamId: string, userId: string): Done => post('/teams/remove', { teamId, userId })
+// #endif
+
 // ── OAuth ─────────────────────────────────────────────────────
 // Redirects the browser — no fetch needed.
 
@@ -223,21 +301,11 @@ export function redirectToOAuth(provider: 'google' | 'github' | 'discord' | stri
 // #endif
 
 // #if jwt
-// ── JWT refresh ────────────────────────────────────────────────
+// ── JWT ───────────────────────────────────────────────────────
 
-/**
- * Refreshes an expired or expiring access token using the httpOnly refresh_token cookie.
- * The browser never sees the refresh token — it lives in an httpOnly cookie.
- */
-export async function refreshAccessToken(): Promise<AuthResult<{ ok: true }>> {
+/** A new token for your other services, good for 15 minutes. Send it as `Authorization: Bearer <token>`. */
+export async function refreshAccessToken(): Promise<AuthResult<{ accessToken: string; expiresAt: string }>> {
   return post('/refresh', {})
-}
-
-/**
- * Revokes the refresh token (used on logout for full token cleanup).
- */
-export async function revokeRefreshToken(): Promise<AuthResult<{ ok: true }>> {
-  return post('/refresh/revoke', {})
 }
 // #endif
 

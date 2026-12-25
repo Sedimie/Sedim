@@ -20,11 +20,12 @@ export async function addToDrizzleConfig(
     if (!(await exists(file))) continue
 
     const text = await readText(file)
-    const covered = [schemaPath, `${src}/sedim/`, `${src}/**/`].some(p => text.includes(p))
+    const covered = [schemaPath, `${src}/sedim/*`, `${src}/**/`].some(p => text.includes(p))
     if (covered) return null
-    const added = text
-      .replace(/(\bschema:\s*)(['"`][^'"`]+['"`])/, `$1[$2, './${schemaPath}']`)
-      .replace(/(\bschema:\s*\[)(?!['"`][^'"`]+['"`], '\.\/[^']*sedim)/, `$1'./${schemaPath}', `)
+    const one = /(\bschema:\s*)(['"`][^'"`]+['"`])/
+    const added = one.test(text)
+      ? text.replace(one, `$1[$2, './${schemaPath}']`)
+      : text.replace(/(\bschema:\s*\[)/, `$1'./${schemaPath}', `)
     if (text === added) return `Add ./${schemaPath} to the schema in ${name}`
     await writeText(file, added)
     return `${name} now includes ${schemaPath}`

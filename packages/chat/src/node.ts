@@ -18,8 +18,9 @@ export async function handleNodeRequest(
   for (const [name, value] of Object.entries(req.headers)) if (value !== undefined) headers.set(name, String(value))
   const init: RequestInit & { duplex?: 'half' } = { method: req.method ?? 'GET', headers, signal: gone.signal }
   if (init.method !== 'GET' && init.method !== 'HEAD') {
-    // a body parser may have read the stream already
-    if (req.body !== undefined) init.body = JSON.stringify(req.body)
+    // a body parser may have read the JSON already. Files are left as they are
+    const isJson = req.headers['content-type']?.startsWith('application/json')
+    if (req.body != null && isJson) init.body = JSON.stringify(req.body)
     else Object.assign(init, { body: Readable.toWeb(req), duplex: 'half' })
   }
 

@@ -1,12 +1,11 @@
-import { hashPassword, verifyPassword, needsRehash } from '../../core/hash-password.js'
-import { generateSessionToken, hashSessionToken, generateOtpToken, hashBackupCode, generateBackupCodes } from '../../core/generate-token.js'
+import { hashPassword, verifyPassword, needsRehash, rehashPassword } from '../../core/hash-password.js'
+import { generateSessionToken, passwordTag, hashSessionToken, generateOtpToken, hashBackupCode, generateBackupCodes } from '../../core/generate-token.js'
 import { buildSession, validateSession } from '../../core/session.js'
 import { generatePkcePair, buildAuthorizationUrl } from '../../core/pkce.js'
 import { generateTotpSecret, verifyTotpCode, buildTotpUri } from '../../core/totp.js'
-import { decryptTotpSecret, encryptTotpSecret } from '../../core/totp-crypto.js'
+import { decryptTotpSecret, encryptTotpSecret, readPendingMfa } from '../../core/totp-crypto.js'
 import { validateIdToken, extractEmailFromClaims, hasOIDC } from '../../core/oidc.js'
 import { accountLimiter, buildAccountKey, buildEmailKey, buildLoginKey, buildSignupKey, buildTotpKey, emailLimiter, loginLimiter, signupLimiter, totpLimiter } from '../../core/rate-limit.js'
-import { createAccessToken, hashRefreshToken, ACCESS_TOKEN_TTL_MS } from '../../core/jwt.js'
 import { requireRole, hasPermission, hasMinimumRole, type Action, type Resource } from '../../core/rbac.js'
 import { evaluateAbac, type AbacResult, type AbacPolicy, type AbacContext, type SubjectAttributes, type ResourceAttributes } from '../../core/abac.js'
 import type { DatabaseAdapter, User } from '../types.js'
@@ -46,9 +45,9 @@ export function isText(...values: unknown[]): boolean {
 }
 
 // one address must be one account, however it is typed
-const normalizeEmail = (email: string) => email.trim().toLowerCase()
+export const normalizeEmail = (email: string) => email.trim().toLowerCase()
 
-const isEmail = (email: string) => email.length <= 254 && /^[^\s@]+@[^\s@]+$/.test(email)
+export const isEmail = (email: string) => email.length <= 254 && /^[^\s@]+@[^\s@]+$/.test(email)
 
 // #if email-password | magic-link | oauth-*
 /** The only place that creates accounts, so your rules cover every way to sign up. */
@@ -66,8 +65,10 @@ async function createUserOnce(
   } catch (err) {
     // two requests can both see that an email is free, and the slower one gets the first one's account
     const existing = await db.findUserByEmail(signup.email)
-    if (existing) return { ok: true, data: { user: existing, isNew: false } }
-    throw err
+    if (!existing) throw err
+    // every hash is unique, so with the same one it is ours, and only the answer of the database was lost
+    if (!passwordHash || existing.passwordHash !== passwordHash) return { ok: true, data: { user: existing, isNew: false } }
+    user = existing
   }
   await rules?.afterSignup?.(user, signup)
   return { ok: true, data: { user, isNew: true } }
@@ -78,7 +79,7 @@ async function createUserOnce(
 // longer ones would only cost the server time
 const MAX_PASSWORD_LENGTH = 128
 
-function isPasswordLength(password: string, rules: AuthRules | undefined): boolean {
+export function isPasswordLength(password: string, rules: AuthRules | undefined): boolean {
   return password.length >= (rules?.minPasswordLength ?? 8) && password.length <= MAX_PASSWORD_LENGTH
 }
 
@@ -116,7 +117,7 @@ export async function signupWithPassword(
   const { user, isNew } = created.data
   if (!isNew) return { ok: false, error: 'email-taken' }
 
-  const token = generateSessionToken()
+  const token = generateSessionToken(passwordTag(user.passwordHash))
   const session = buildSession(hashSessionToken(token), user.id)
   await db.createSession(session)
 
@@ -166,10 +167,11 @@ export async function loginWithPassword(
     await db.updateUser(user.id, { failedLoginAttempts: 0, lockedAt: null })
   }
 
-  // silently rehash if parameters have been upgraded
+  // silently rehash if parameters have been upgraded, unless the password was changed meanwhile
+  // shortcut: a change between this read and write is lost, needs a conditional update before ARGON2_OPTIONS is raised
   if (needsRehash(user.passwordHash)) {
-    const newHash = await hashPassword(password)
-    await db.updateUser(user.id, { passwordHash: newHash })
+    const passwordHash = await rehashPassword(user.passwordHash, password)
+    if ((await db.findUserById(user.id))?.passwordHash === user.passwordHash) await db.updateUser(user.id, { passwordHash })
   }
 
   return { ok: true, data: await signIn(db, user) }
@@ -194,8 +196,8 @@ async function signIn(db: DatabaseAdapter, user: User): Promise<SignIn> {
   return { ...(await startSession(db, user)), needsTotp: false }
 }
 
-async function startSession(db: DatabaseAdapter, user: User): Promise<{ user: User; token: string; session: Session }> {
-  const token = generateSessionToken()
+export async function startSession(db: DatabaseAdapter, user: User): Promise<{ user: User; token: string; session: Session }> {
+  const token = generateSessionToken(passwordTag(user.passwordHash))
   const session = buildSession(hashSessionToken(token), user.id)
   await db.createSession(session)
   return { user, token, session }
@@ -210,7 +212,7 @@ export async function logout(db: DatabaseAdapter, tokenHash: string): Promise<vo
 export async function validateRequest(
   db: DatabaseAdapter,
   rawToken: string | null,
-): Promise<{ user: User; session: Session } | null> {
+): Promise<{ user: User; session: Session; extended: boolean } | null> {
   if (!rawToken) return null
 
   const tokenHash = hashSessionToken(rawToken)
@@ -228,30 +230,59 @@ export async function validateRequest(
   }
 
   const user = await db.findUserById(result.session.userId)
-  if (!user) {
+  // tokens from before Sedim 1.1 have no tag
+  const tag = rawToken.split('.')[1]
+  if (!user || (tag !== undefined && tag !== passwordTag(user.passwordHash))) {
     await db.deleteSession(tokenHash)
     return null
   }
 
-  return { user, session: result.session }
+  return { user, session: result.session, extended: result.extended }
+}
+
+/**
+ * Changes the password. Sessions of the old one stop working with it, because their token carries its tag.
+ * Their rows go too, so they are not listed any more and get no notifications.
+ * `sessionId` is the one that asked. It goes last, so they are still signed in if the change fails.
+ */
+export async function replacePassword(
+  db: DatabaseAdapter,
+  userId: string,
+  change: Partial<Pick<User, 'passwordHash' | 'emailVerified' | 'failedLoginAttempts' | 'lockedAt'>>,
+  sessionId?: string,
+): Promise<User> {
+  for (const s of await db.findAllUserSessions(userId)) if (s.id !== sessionId) await db.deleteSessionById(s.id)
+  const user = await db.updateUser(userId, change)
+  await db.deleteAllUserSessions(userId)
+  return user
 }
 
 // #if magic-link | oauth-*
 /**
  * Call when a sign-in proves the user owns the email address. If the account never proved
- * that before, someone else may have created it, so its password, 2FA and sessions are removed.
+ * that before, someone else may have created it, so its password, passkeys, 2FA and sessions are removed.
  * The owner can set a new password with a reset.
  */
 async function confirmEmail(db: DatabaseAdapter, user: User): Promise<User> {
   if (user.emailVerified) return user
-  await db.deleteAllUserSessions(user.id)
   await db.deleteTotpCredential(user.id)
   await db.deleteAllBackupCodes(user.id)
-  return db.updateUser(user.id, { emailVerified: true, passwordHash: null })
+  // #if passkeys
+  await db.deletePasskeysOf(user.id)
+  // #endif
+  return replacePassword(db, user.id, { emailVerified: true, passwordHash: null })
 }
 // #endif
 
-// #if totp
+// #if email-password | totp
+/** Where the link in the email ends. */
+export const AFTER_VERIFY = [
+  // #if totp
+  '/two-factor',
+  // #endif
+  '/',
+][0]!
+
 /**
  * Confirms the address of a signed-in user without replacing their password.
  * The link only works in that user's own session: otherwise the owner of the address could
@@ -472,8 +503,7 @@ export async function startTotpSetup(
   issuer: string,
   rules?: AuthRules,
 ): Promise<AuthResult<{ setupToken: string; secret: string; uri: string }>> {
-  // The first proof of an address removes 2FA (see confirmEmail), so it has to come first.
-  if (!user.emailVerified && rules?.confirmEmailBefore2fa !== false) return { ok: false, error: 'email-unverified' }
+  if (!user.emailVerified && rules?.confirmEmailBefore2fa) return { ok: false, error: 'email-unverified' }
   if (await db.findTotpCredential(user.id)) return { ok: false, error: 'totp-already-enabled' }
 
   const secret = generateTotpSecret()
@@ -500,11 +530,16 @@ export async function enableTotp(
 
   // Codes first: if saving stops halfway, 2FA is off instead of on without backup codes.
   const backupCodes = generateBackupCodes(10)
-  await db.deleteAllBackupCodes(userId)
-  await db.createBackupCodes(
-    backupCodes.map(c => ({ codeHash: hashBackupCode(c), userId, id: crypto.randomUUID(), usedAt: null })),
-  )
-  await db.createTotpCredential({ userId, secret: encryptTotpSecret(secret, authSecret), lastUsedCounter: usedCounter })
+  const stored = backupCodes.map(c => ({ codeHash: hashBackupCode(c), userId, id: crypto.randomUUID(), usedAt: null }))
+  await db.createBackupCodes(stored)
+  try {
+    await db.createTotpCredential({ userId, secret: encryptTotpSecret(secret, authSecret), lastUsedCounter: usedCounter })
+  } catch (err) {
+    // another tab was faster, and its codes are the ones that count
+    if (await db.findTotpCredential(userId)) return { ok: false, error: 'totp-already-enabled' }
+    throw err
+  }
+  await db.deleteAllBackupCodes(userId, stored.map(c => c.id))
 
   return { ok: true, data: { backupCodes } }
 }
@@ -554,40 +589,43 @@ async function consumeBackupCode(db: DatabaseAdapter, userId: string, rawCode: s
   return (await db.markBackupCodeUsed(backupCode.id)) ? null : 'backup-code-invalid'
 }
 
+/** The key of the cookie between password and code. A changed password makes the cookie worthless. */
+export const pendingMfaKey = (authSecret: string, user: User) => `${authSecret}:${passwordTag(user.passwordHash)}`
+
+/** Who may enter a code now, or null. */
+export async function pendingMfaUser(db: DatabaseAdapter, cookie: string | undefined, authSecret: string): Promise<User | null> {
+  const user = await db.findUserById(cookie?.split('.').slice(2).join('.') ?? '')
+  return user && readPendingMfa(cookie, pendingMfaKey(authSecret, user)) ? user : null
+}
+
 export async function completeTotpLogin(
   db: DatabaseAdapter,
   authSecret: string,
-  userId: string,
+  user: User,
   code: string,
   ip?: string,
 ): Promise<AuthResult<{ user: User; token: string; session: Session }>> {
-  if (ip && !(await totpLimiter.take(buildTotpKey(userId)))) {
+  if (ip && !(await totpLimiter.take(buildTotpKey(user.id)))) {
     return { ok: false, error: 'rate-limited' }
   }
 
-  const error = await consumeTotpCode(db, authSecret, userId, code)
+  const error = await consumeTotpCode(db, authSecret, user.id, code)
   if (error) return { ok: false, error }
 
-  if (ip) await totpLimiter.clear(buildTotpKey(userId))
-  const user = await db.findUserById(userId)
-  if (!user) return { ok: false, error: 'user-not-found' }
-
+  if (ip) await totpLimiter.clear(buildTotpKey(user.id))
   return { ok: true, data: await startSession(db, user) }
 }
 
 export async function verifyBackupCode(
   db: DatabaseAdapter,
-  userId: string,
+  user: User,
   rawCode: string,
 ): Promise<AuthResult<{ user: User; token: string; session: Session }>> {
-  if (!(await totpLimiter.take(buildTotpKey(userId)))) return { ok: false, error: 'rate-limited' }
+  if (!(await totpLimiter.take(buildTotpKey(user.id)))) return { ok: false, error: 'rate-limited' }
 
-  const error = await consumeBackupCode(db, userId, rawCode)
+  const error = await consumeBackupCode(db, user.id, rawCode)
   if (error) return { ok: false, error }
-  await totpLimiter.clear(buildTotpKey(userId))
-
-  const user = await db.findUserById(userId)
-  if (!user) return { ok: false, error: 'user-not-found' }
+  await totpLimiter.clear(buildTotpKey(user.id))
 
   return { ok: true, data: await startSession(db, user) }
 }
@@ -687,8 +725,19 @@ export async function confirmPasswordReset(
 
   if (!(await db.deleteOtpToken(otp.id))) return { ok: false, error: 'token-invalid' }
 
-  const user = await db.updateUser(otp.userId, {
-    passwordHash: await hashPassword(newPassword),
+  // The first proof of the address. Someone else may have made the account and kept a way in
+  if (!(await db.findUserById(otp.userId))?.emailVerified) {
+    await db.deleteTotpCredential(otp.userId)
+    await db.deleteAllBackupCodes(otp.userId)
+    // #if passkeys
+    await db.deletePasskeysOf(otp.userId)
+    // #endif
+  }
+  // whoever had the old password, or an older link, is out
+  const passwordHash = await hashPassword(newPassword)
+  await db.deleteOtpTokensOfType(otp.userId, 'password-reset')
+  const user = await replacePassword(db, otp.userId, {
+    passwordHash,
     emailVerified: true,
     failedLoginAttempts: 0,
     lockedAt: null,
@@ -696,46 +745,7 @@ export async function confirmPasswordReset(
   await accountLimiter.clear(buildAccountKey(user.email))
   if (ip) await loginLimiter.clear(buildLoginKey(ip, user.email))
 
-  // whoever had the old password, or an older link, is out
-  await db.deleteOtpTokensOfType(otp.userId, 'password-reset')
-  await db.deleteAllUserSessions(otp.userId)
-
   return { ok: true, data: { user } }
-}
-// #endif
-
-// #if jwt
-// ── JWT refresh ─────────────────────────────────────────────────
-
-export async function refreshAccessToken(
-  db: DatabaseAdapter,
-  rawRefreshToken: string,
-  authSecret: string,
-): Promise<AuthResult<{ accessToken: string; expiresAt: Date }>> {
-  const tokenHash = hashRefreshToken(rawRefreshToken)
-  const record = await db.findRefreshToken(tokenHash)
-  if (!record) return { ok: false, error: 'token-invalid' }
-  if (record.expiresAt < new Date()) {
-    await db.deleteRefreshToken(tokenHash)
-    return { ok: false, error: 'token-expired' }
-  }
-
-  // verify the session still exists and is valid
-  const session = await db.findSession(record.sessionId)
-  if (!session || session.expiresAt < new Date()) {
-    await db.deleteRefreshToken(tokenHash)
-    return { ok: false, error: 'token-invalid' }
-  }
-
-  const accessToken = createAccessToken(record.userId, record.sessionId, authSecret)
-  return { ok: true, data: { accessToken, expiresAt: new Date(Date.now() + ACCESS_TOKEN_TTL_MS) } }
-}
-
-export async function revokeRefreshToken(
-  db: DatabaseAdapter,
-  rawRefreshToken: string,
-): Promise<void> {
-  await db.deleteRefreshToken(hashRefreshToken(rawRefreshToken))
 }
 // #endif
 
@@ -784,6 +794,6 @@ export function requireAbac(
   context?: AbacContext,
 ): AbacResult {
   if (!user) return { allowed: false, reason: 'no-user' }
-  return evaluateAbac(policies, { ...subjectAttrs, role: (user as any)['role'] ?? 'user' }, resourceAttrs, action, context)
+  return evaluateAbac(policies, { ...subjectAttrs, role: user.role ?? 'user' }, resourceAttrs, action, context)
 }
 // #endif

@@ -21,6 +21,8 @@ export type AuthFeature =
   | 'jwt'
   | 'rbac'
   | 'abac'
+  | 'teams'
+  | 'passkeys'
 
 /**
  * Returns the DB table names required for a given set of selected features.
@@ -30,7 +32,6 @@ export type AuthFeature =
  * + magic-link        → + ['otp_tokens']
  * + oauth             → + ['oauth_accounts']
  * + totp              → + ['totp_credentials', 'backup_codes']
- * + jwt               → + ['refresh_tokens']
  */
 export function getRequiredTables(features: AuthFeature[]): string[] {
   const required = new Set(['users', 'sessions'])
@@ -49,8 +50,11 @@ export function getRequiredTables(features: AuthFeature[]): string[] {
         required.add('totp_credentials')
         required.add('backup_codes')
         break
-      case 'jwt':
-        required.add('refresh_tokens')
+      case 'teams':
+        for (const table of ['teams', 'team_members', 'team_invites']) required.add(table)
+        break
+      case 'passkeys':
+        required.add('passkeys')
         break
       case 'email-password':
         break

@@ -2,15 +2,15 @@
 
 Auth is installed and wired: the routes are mounted at `{{API_BASE_PATH}}`, and the tables, settings and packages are there. **Your product's rules go into `rules.ts`, the only file here you need to change.** This page states every route, answer, limit and lifetime, so there is no need to open `core/` and `adapters/`. They held against all 21 attacks of Sedim's auth benchmark on a running app.
 
-Work in this order: compare what you need with this page, write `rules.ts`, then test your rules as shown below. Open another file only when an answer differs from this page.
+Work in this order: compare what you need with this page, write `rules.ts`, then test your rules as shown below, and run the check at the end. Open another file only when an answer differs from this page.
 
 ## Finish the install
 
 // #if drizzle
-1. `drizzle.config.ts` knows the tables of Sedim. Put your own in `{{SRC_DIR}}/db/schema.ts`. Create them with `npx drizzle-kit push`, or migrate.
+1. `drizzle.config.ts` knows the tables of Sedim. Put your own in `{{SRC_DIR}}/db/schema.ts`. Create them with `npx drizzle-kit push`, or migrate. If you had a `users` table, auth uses that one, and Sedim added its columns there.
 // #endif
 // #if prisma
-1. Copy the models of `{{SRC_DIR}}/sedim/auth/schema.prisma` into your Prisma schema, then migrate.
+1. `sedim add` put the models into your Prisma schema. Create the tables with `npx prisma migrate dev`.
 // #endif
 2. Check `.env`: `AUTH_SECRET` (at least 32 characters), `APP_URL` (email links start with it), `DATABASE_URL` and the mail settings. Your app must load it.
 
@@ -46,9 +46,16 @@ export const authRules: AuthRules = {
   afterSignup: async (user, { input }) => {
     await db.insert(profiles).values({ userId: user.id })
   },
+  // May this person use another address? Needed once you have beforeSignup: without it, nobody can change theirs
+  beforeEmailChange: async (user, email) => {
+    if (email.endsWith('@blocked.com')) return { status: 403, error: 'domain-blocked' }
+  },
+  // before POST /account/delete removes the account. Delete your own data of this person here
+  beforeDelete: async user => {
+    await db.delete(profiles).where(eq(profiles.userId, user.id))
+  },
 // #if totp
-  // Default true: 2FA needs a confirmed email address first. Keep it if you have magic links or OAuth
-  confirmEmailBefore2fa: false,
+  confirmEmailBefore2fa: false, // the default, see below
 // #endif
 }
 ```
@@ -114,25 +121,86 @@ JSON in and out. Errors are `{ "error": code }`, missing fields 400. First `GET 
 | `GET {{API_BASE_PATH}}/oauth/:provider` | | goes to the provider and comes back signed in | 400 |
 // #endif
 // #if totp
-| `POST {{API_BASE_PATH}}/totp/setup` | | `{ secret, uri, setupToken }`. Show `uri` as a QR code. Not on yet, 10 minutes to enable | 400 `email-unverified`, see below, 401 |
-| `POST {{API_BASE_PATH}}/verify-email/request` | | `{ ok }`, emails a link that works while signed in | 401, 429 |
+| `POST {{API_BASE_PATH}}/totp/setup` | | `{ secret, uri, setupToken }`. Show `uri` as a QR code. Not on yet, 10 minutes to enable | 400 `totp-already-enabled`, 401 |
 | `POST {{API_BASE_PATH}}/totp/enable` | `setupToken, code` | `{ backupCodes }`, 10 of them, shown once. Two-factor is on | 400, 401 |
 | `POST {{API_BASE_PATH}}/totp/disable` | `code` | `{ ok }` | 400, 429 |
 | `POST {{API_BASE_PATH}}/totp/verify` or `/totp/backup` | `code` | `{ user }`, second step of the login | 401, 400 without `code`, 429 |
 // #endif
+// #if email-password | totp
+| `POST {{API_BASE_PATH}}/verify-email/request` | | `{ ok }`, emails a link that works while signed in and sets `emailVerified` | 401, 429 |
+// #endif
+// #if email-password
+| `POST {{API_BASE_PATH}}/password/change` | `password, newPassword` | `{ ok }`, signs out the other devices | 401, 403 `password-wrong`, 400 `password-length`, 429 |
+// #endif
+| `POST {{API_BASE_PATH}}/email/change` | `email, password` | `{ ok }`, emails a link to the new address. It changes when they open it, signed in | 401, 403 `password-wrong` or `email-change-off` (see Rules), 409 `email-taken`, 400, 429, yours |
+| `POST {{API_BASE_PATH}}/account/delete` | `password` | `{ ok }`, the account is gone | 401, 403 `password-wrong`, 429 |
 | `GET {{API_BASE_PATH}}/session` | | `{ user }` | 401 |
 | `GET {{API_BASE_PATH}}/sessions` | | `{ sessions: [{ id, createdAt, expiresAt }] }` | 401 |
 | `POST {{API_BASE_PATH}}/sessions/revoke` | `sessionId` | `{ ok }` | 401 |
 | `POST {{API_BASE_PATH}}/sessions/revoke-all` | | `{ ok }` | 401 |
 | `POST {{API_BASE_PATH}}/logout` | | `{ ok }` | |
+// #if jwt
+| `POST {{API_BASE_PATH}}/refresh` | | `{ accessToken, expiresAt }`, a JWT for your other services, 15 minutes. Ask again while signed in | 401 |
+// #endif
+// #if passkeys
+| `POST {{API_BASE_PATH}}/passkeys/options` | `password` | `{ options }` for `startRegistration` of `@simplewebauthn/browser` | 401, 403 `password-wrong`, 409 `too-many-passkeys` |
+| `POST {{API_BASE_PATH}}/passkeys/add` | `response, name` | 201 `{ passkey: { id, name, createdAt } }` | 400 `passkey-invalid`, 409 |
+| `GET {{API_BASE_PATH}}/passkeys` | | `{ passkeys }` | 401 |
+| `POST {{API_BASE_PATH}}/passkeys/remove` | `id, password` | `{ ok }` | 403, 404 |
+| `POST {{API_BASE_PATH}}/passkeys/login/options` | | `{ options }` for `startAuthentication` | |
+| `POST {{API_BASE_PATH}}/passkeys/login` | `response` | `{ user }`, signed in. No two-factor code, because the device checked the person | 401 `passkey-invalid` |
+// #endif
+// #if teams
+| `GET {{API_BASE_PATH}}/teams` | | `{ teams: [{ id, name, role }] }` | 401 |
+| `GET {{API_BASE_PATH}}/teams/members?teamId=` | | `{ team, members: [{ userId, email, role, joinedAt }], invites }` | 404 `team-not-found`, also for outsiders |
+| `POST {{API_BASE_PATH}}/teams/create` | `name` | 201 `{ team }`, you own it | 400 `name-required`, 429 |
+| `POST {{API_BASE_PATH}}/teams/invite` | `teamId, email`, and `role`: `member` or `admin` | `{ ok }`, emails a link to `APP_URL/join?token=` for 7 days | 403 `not-allowed`, 409 `already-member`, 429 |
+| `POST {{API_BASE_PATH}}/teams/join` | `token` | `{ teamId }` | 403 `invite-for-another-email`, 400 |
+| `POST {{API_BASE_PATH}}/teams/invite/cancel` | `inviteId` | `{ ok }` | 403, 404 |
+| `POST {{API_BASE_PATH}}/teams/role` | `teamId, userId, role` | `{ ok }`. Only the owner. `owner` hands the team over | 403, 404 |
+| `POST {{API_BASE_PATH}}/teams/remove` | `teamId, userId` | `{ ok }`, also for leaving yourself | 403 `not-allowed` or `owner-stays`, 404 |
+| `POST {{API_BASE_PATH}}/teams/rename` or `/teams/delete` | `teamId`, `name` | `{ ok }`. Delete is for the owner | 403, 404 |
+// #endif
 
+People without a password (magic link, OAuth) send none: they need to have signed in within 10 minutes, or get 403 `sign-in-again`.
+
+// #if rbac | abac
+**Roles:** everyone starts with `role` `user` on the users table. Only your code changes it: `db.update(users).set({ role: 'admin' }).where(eq(users.email, 'me@example.com'))`.
+// #endif
+// #if rbac
+What each role may do stands in `ROLE_DEFINITIONS` in `core/rbac.ts`, which is yours to edit. In a route: `if (!requireRole(user, 'admin'))` or `if (!hasPermission(user, 'delete', 'post'))`, then answer 403. Both come from `sedim/auth`.
+// #endif
+// #if abac
+Policies are a list you pass to `requireAbac(user, {}, resource, action, policies)`. It answers `{ allowed, reason }`. `core/abac.ts` shows their form.
+// #endif
+// #if rbac | abac
+
+// #endif
+// #if teams
+**Data of a team:** give your own tables a `teamId`, and check the role in every route that takes one: `const role = await teamRole(authConfig.db, user.id, teamId)` from `sedim/auth` is `owner`, `admin`, `member` or null. Answer 404 when it is null. Before a team is deleted, nothing removes your rows: delete them first, or add it to `teams/delete` in `adapters/framework/teams.ts`. Someone who owns a team with other people gets 409 `team-needs-owner` on `account/delete`.
+
+// #endif
+// #if jwt
+**JWT:** send the token as `Authorization: Bearer`. The service that gets it calls `verifyAccessToken(token, AUTH_SECRET)` from `sedim/auth/core/jwt`, or any JWT library with HS256, and reads the user id from `sub`. Ending a session stops new tokens, and one that is out works for up to 15 minutes.
+
+// #endif
+// #if passkeys
+**Passkeys** belong to the domain of `APP_URL`. If that changes, people have to add them again.
+
+// #endif
 // #if totp
-**Two-factor needs a confirmed email address first**, unless `confirmEmailBefore2fa` is false in `rules.ts`. The price of false: someone can sign up with the address of another person, turn on 2FA and keep the owner out.
+**Two-factor and unconfirmed addresses:** until someone has confirmed their address, the owner of that mailbox can take the account back with a password reset or a sign-in link, and that removes its 2FA. So nobody can lock you out of your own address. With `confirmEmailBefore2fa: true` people confirm first (400 `email-unverified`), and 2FA always holds.
+
+// #endif
+// #if email-password
+## Check the finished app
+
+When you are done, run `npx tsx --test {{SRC_DIR}}/sedim/*/check.ts` (or `sedim check`). It starts your app and tests every feature of the installed modules through your own server, in about 15 seconds. It fails when something of yours gets in the way, such as a body check that refuses a request, or a rule that blocks a feature. If your signup needs more than an email and a password, tell it once in `{{SRC_DIR}}/sedim/people.ts`.
 
 // #endif
 ## Test your rules
 
-`{{SRC_DIR}}/sedim/testing.ts` starts the real app, with an empty database if you use SQLite, and handles cookies and CSRF:
+`{{SRC_DIR}}/sedim/testing.ts` starts the real app, with an empty database if you use SQLite, handles cookies and CSRF, and catches the emails of auth (`app.mails('ann@b.io')`):
 
 ```ts
 import assert from 'node:assert/strict'
@@ -158,6 +226,7 @@ Run it with `npx tsx --test test/*.test.ts`. The password of everyone from `app.
 - **Passwords:** Argon2id, 8 to 128 characters. A login takes as long and answers the same for an unknown email.
 - **Guessing:** 5 logins and 5 signups per address and email (refused ones count too, so use a new email for each try in your tests), 10 per email from all addresses in 15 minutes, 5 two-factor codes per user in 5 minutes. A reset lifts the lock.
 - **Codes and links** work once, also when two requests arrive at the same moment. A password reset ends all sessions and older links.
+- **Changes to an account** need the password again, and the old address gets an email about them.
 - **Sessions, reset tokens and backup codes** are stored as hashes, two-factor secrets encrypted. Cookies are httpOnly, and Secure when `NODE_ENV` is production.
 - **Email addresses** are trimmed and in lower case. Signup does not prove that someone owns the address: `user.emailVerified` tells you.
 - Extra fields in a request never reach the user row.

@@ -1,8 +1,11 @@
 // src/sedim/chat/db.ts
 // The chat queries, written with Drizzle.
 
-import { and, asc, desc, eq, gt, inArray, isNull, lt, or, type SQL, sql } from 'drizzle-orm'
-import { chatBlocks, chatConversations, chatMembers, chatMessages, type Db } from './schema.js'
+import { and, asc, desc, eq, getTableColumns, gt, inArray, isNull, lt, notExists, or, type SQL, sql } from 'drizzle-orm'
+import { chatBlocks, chatConversations, chatFiles, chatMembers, chatMessages, chatReactions, type Db } from './schema.js'
+// #if push
+import { chatPushDevices } from './schema.js'
+// #endif
 import type { ChatDb } from './types.js'
 
 export function createChatDb(db: Db): ChatDb {
@@ -76,7 +79,8 @@ export function createChatDb(db: Db): ChatDb {
         .where(eq(chatConversations.id, conversationId))
         .returning({ seq: chatConversations.lastSeq })
 
-      if (!batch) {
+      // better-sqlite3, one process on one file
+      if (!batch && 'run' in db) {
         const seq = (await number)[0]?.seq
         if (seq === undefined) throw new Error('Conversation is gone')
         const added = await db.insert(chatMessages).values({ ...draft, seq }).onConflictDoNothing().returning({ id: chatMessages.id })
@@ -86,6 +90,14 @@ export function createChatDb(db: Db): ChatDb {
       }
       const seq = sql<number>`(select ${chatConversations.lastSeq} from ${chatConversations} where ${chatConversations.id} = ${conversationId})`
       try {
+        if (!batch) {
+          // Postgres: number and message in one statement, so a crash or a copy never leaves a number without a message
+          const add = db.insert(chatMessages).values({ ...draft, seq: sql`(select last_seq from next)` })
+          await (db as unknown as { execute(query: SQL): Promise<unknown> }).execute(sql`with next as (${number.getSQL()}) ${add.getSQL()}`)
+          const { seq } = (await findSent(conversationId, senderId, clientId))!
+          await readUpTo(conversationId, senderId, seq)
+          return seq
+        }
         const [rows] = await batch([number, db.insert(chatMessages).values({ ...draft, seq }), readUpTo(conversationId, senderId, seq)])
         return (rows as { seq: number }[])[0]!.seq
       } catch (err) {
@@ -121,6 +133,85 @@ export function createChatDb(db: Db): ChatDb {
     },
     async updateMessage(id, { body, editedAt, deletedAt }) {
       await db.update(chatMessages).set({ body, editedAt, deletedAt }).where(and(eq(chatMessages.id, id), isNull(chatMessages.deletedAt)))
+    },
+
+    // shortcut: reads every message of the user's conversations, add a full-text index at some 100,000 per person
+    async searchMessages(userId, text, { conversationId, before, limit }) {
+      const pattern = `%${text.replace(/[\\%_]/g, '\\$&')}%`
+      return db
+        .select(getTableColumns(chatMessages))
+        .from(chatMessages)
+        .innerJoin(chatMembers, and(eq(chatMembers.conversationId, chatMessages.conversationId), eq(chatMembers.userId, userId)))
+        .where(
+          and(
+            gt(chatMessages.seq, chatMembers.joinedSeq),
+            isNull(chatMessages.deletedAt),
+            conversationId === undefined ? undefined : eq(chatMessages.conversationId, conversationId),
+            before && lt(chatMessages.createdAt, before),
+            sql`lower(${chatMessages.body}) like lower(${pattern}) escape '\\'`,
+          ),
+        )
+        .orderBy(desc(chatMessages.createdAt))
+        .limit(limit)
+    },
+
+    async addReaction(reaction) {
+      await db.insert(chatReactions).values(reaction).onConflictDoNothing()
+    },
+    async removeReaction({ messageId, userId, emoji }) {
+      await db
+        .delete(chatReactions)
+        .where(and(eq(chatReactions.messageId, messageId), eq(chatReactions.userId, userId), eq(chatReactions.emoji, emoji)))
+    },
+    async listReactions(messageIds) {
+      return db.select().from(chatReactions).where(inArray(chatReactions.messageId, messageIds))
+    },
+
+    async addFile(file) {
+      await db.insert(chatFiles).values(file)
+    },
+    async findFile(id) {
+      return (await db.select().from(chatFiles).where(eq(chatFiles.id, id)))[0] ?? null
+    },
+    async listFiles(messageIds) {
+      return db.select().from(chatFiles).where(inArray(chatFiles.messageId, messageIds))
+    },
+    async listUploads(uploaderId, unsentBefore) {
+      // sending may have failed after the file was tied to its message
+      const isSent = db.select({ id: chatMessages.id }).from(chatMessages).where(eq(chatMessages.id, chatFiles.messageId))
+      const unsent = unsentBefore && and(lt(chatFiles.createdAt, unsentBefore), notExists(isSent))
+      return db.select().from(chatFiles).where(and(eq(chatFiles.uploaderId, uploaderId), unsent))
+    },
+    async attachFiles(ids, { id: messageId, conversationId, senderId }) {
+      const own = and(eq(chatFiles.uploaderId, senderId), eq(chatFiles.conversationId, conversationId), or(isNull(chatFiles.messageId), eq(chatFiles.messageId, messageId)))
+      return (await db.update(chatFiles).set({ messageId }).where(and(inArray(chatFiles.id, ids), own)).returning({ id: chatFiles.id })).length
+    },
+    async detachFiles(messageId) {
+      await db.update(chatFiles).set({ messageId: null }).where(eq(chatFiles.messageId, messageId))
+    },
+    async removeFiles(ids) {
+      await db.delete(chatFiles).where(inArray(chatFiles.id, ids))
+    },
+
+    // #if push
+    async savePushDevice(device) {
+      await db.insert(chatPushDevices).values(device).onConflictDoUpdate({ target: chatPushDevices.endpoint, set: device })
+    },
+    async removePushDevice(endpoint) {
+      await db.delete(chatPushDevices).where(eq(chatPushDevices.endpoint, endpoint))
+    },
+    async listPushDevices(userIds) {
+      return db.select().from(chatPushDevices).where(inArray(chatPushDevices.userId, userIds))
+    },
+
+    // #endif
+    async erasePerson(userId) {
+      // #if push
+      await db.delete(chatPushDevices).where(eq(chatPushDevices.userId, userId))
+      // #endif
+      await db.update(chatMessages).set({ body: '', deletedAt: new Date() }).where(and(eq(chatMessages.senderId, userId), isNull(chatMessages.deletedAt)))
+      await db.delete(chatReactions).where(eq(chatReactions.userId, userId))
+      await db.delete(chatBlocks).where(or(eq(chatBlocks.blockerId, userId), eq(chatBlocks.blockedId, userId)))
     },
 
     async block(blockerId, blockedId) {

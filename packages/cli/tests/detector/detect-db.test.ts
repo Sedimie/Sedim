@@ -34,6 +34,17 @@ describe('detectDB', () => {
     expect(result.value).toBe('unknown')
   })
 
+  it('reads the provider from a Prisma schema', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sedim-db-'))
+    fs.mkdirSync(path.join(dir, 'prisma'))
+    fs.writeFileSync(
+      path.join(dir, 'prisma/schema.prisma'),
+      'generator client {\n  provider = "prisma-client-js"\n}\ndatasource db {\n  // provider = "sqlite"\n  provider = "postgresql"\n  url = env("DATABASE_URL")\n}\n',
+    )
+    expect((await detectDB(dir)).value).toBe('postgres')
+    fs.rmSync(dir, { recursive: true })
+  })
+
   it('skips commented-out DATABASE_URL lines', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sedim-db-'))
     fs.writeFileSync(

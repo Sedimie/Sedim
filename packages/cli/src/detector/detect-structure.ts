@@ -1,13 +1,15 @@
 import path from 'node:path'
 import type { ProjectStructure } from '../planning/types'
-import { exists } from '../shared/fs'
+import { exists, readText } from '../shared/fs'
 
 export async function detectStructure(projectRoot: string): Promise<ProjectStructure> {
   const srcDir = await resolveSrcDir(projectRoot)
   const routeEntrypoints = await resolveRouteEntrypoints(projectRoot, srcDir)
   const middlewareCandidates = await resolveMiddlewareCandidates(projectRoot, srcDir)
 
-  return { srcDir, routeEntrypoints, middlewareCandidates }
+  const dbFile = await findDbFile(projectRoot, srcDir ?? 'src')
+
+  return { srcDir, routeEntrypoints, middlewareCandidates, ...(dbFile && { dbFile }) }
 }
 
 async function resolveSrcDir(projectRoot: string): Promise<string | null> {
@@ -64,4 +66,14 @@ async function resolveMiddlewareCandidates(
     }
   }
   return found
+}
+
+const DB_PLACES = ['db/index', 'db/client', 'db', 'lib/db/index', 'lib/db', 'server/db/index', 'server/db']
+
+async function findDbFile(projectRoot: string, src: string): Promise<string | undefined> {
+  for (const place of DB_PLACES) {
+    const file = `${src}/${place}.ts`
+    if (!(await exists(path.join(projectRoot, file)))) continue
+    if (/export (const db\b|\{[^}]*\bdb\b)/.test(await readText(path.join(projectRoot, file)))) return file
+  }
 }

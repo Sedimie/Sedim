@@ -52,10 +52,51 @@ export const chatMessages = pgTable(
   }),
 )
 
+export const chatReactions = pgTable(
+  'chat_reactions',
+  {
+    messageId: text('message_id')
+      .notNull()
+      .references(() => chatMessages.id, { onDelete: 'cascade' }),
+    userId: text('user_id').notNull(),
+    emoji: text('emoji').notNull(),
+  },
+  t => ({ pk: primaryKey({ columns: [t.messageId, t.userId, t.emoji] }) }),
+)
+
+export const chatFiles = pgTable(
+  'chat_files',
+  {
+    id: text('id').primaryKey(),
+    conversationId: conversationId(),
+    uploaderId: text('uploader_id').notNull(),
+    messageId: text('message_id'),
+    name: text('name').notNull(),
+    type: text('type').notNull(),
+    size: integer('size').notNull(),
+    createdAt: time('created_at').notNull(),
+  },
+  t => ({ byMessage: index('chat_files_message').on(t.messageId), byUploader: index('chat_files_uploader').on(t.uploaderId) }),
+)
+
 export const chatBlocks = pgTable(
   'chat_blocks',
   { blockerId: text('blocker_id').notNull(), blockedId: text('blocked_id').notNull() },
   t => ({ pk: primaryKey({ columns: [t.blockerId, t.blockedId] }) }),
 )
 
+// #if push
+export const chatPushDevices = pgTable(
+  'chat_push_devices',
+  {
+    endpoint: text('endpoint').primaryKey(),
+    userId: text('user_id').notNull(),
+    sessionId: text('session_id').notNull(),
+    p256dh: text('p256dh').notNull(),
+    auth: text('auth').notNull(),
+  },
+  t => ({ byUser: index('chat_push_devices_user').on(t.userId) }),
+)
+
+// #endif
 export type Db = Pick<PgDatabase<PgQueryResultHKT>, 'select' | 'insert' | 'update' | 'delete'>

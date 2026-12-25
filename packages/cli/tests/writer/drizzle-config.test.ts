@@ -35,6 +35,15 @@ describe('drizzle config', () => {
     expect(await config()).toBe(once)
   })
 
+  it('adds chat when it already lists auth', async () => {
+    await given("schema: './src/db/schema.ts'")
+    await add()
+    await add('src/sedim/chat/schema.ts')
+    expect(await config()).toContain('./src/sedim/chat/schema.ts')
+    expect(await config()).toContain(`./${SCHEMA}`)
+    expect(await add('src/sedim/chat/schema.ts')).toBeNull()
+  })
+
   it('adds to a list', async () => {
     await given('schema: ["./a.ts", "./b.ts"]')
     await add()

@@ -38,10 +38,31 @@ export interface Message {
   deletedAt: Date | null
 }
 
+/** What is known about an attachment. Its bytes are in the FileStore. */
+export interface ChatFile {
+  id: string
+  conversationId: string
+  uploaderId: string
+  /** Null until the message is sent. */
+  messageId: string | null
+  name: string
+  type: string
+  size: number
+  createdAt: Date
+}
+
+export interface Reaction {
+  messageId: string
+  userId: string
+  emoji: string
+}
+
 /** A message as one reader may see it. */
 export interface MessageView extends Omit<Message, 'replyToId'> {
   /** The text is empty if it was deleted, or is from before the reader joined. */
   replyTo: { id: string; senderId: string | null; body: string } | null
+  files: Pick<ChatFile, 'id' | 'name' | 'type' | 'size'>[]
+  reactions: { emoji: string; userIds: string[] }[]
 }
 
 export interface MessageRange {
@@ -51,6 +72,18 @@ export interface MessageRange {
 }
 
 /** What chat needs from the database. */
+// #if push
+/** A browser that gets notifications. */
+export interface PushDevice {
+  /** Where its push service takes them. */
+  endpoint: string
+  userId: string
+  sessionId: string
+  p256dh: string
+  auth: string
+}
+
+// #endif
 export interface ChatDb {
   createConversation(conversation: Conversation): Promise<void>
   findConversation(id: string): Promise<Conversation | null>
@@ -79,6 +112,34 @@ export interface ChatDb {
   listLastMessages(conversations: Conversation[]): Promise<Message[]>
   /** Leaves a deleted message as it is, so an edit cannot bring it back. */
   updateMessage(id: string, change: Pick<Message, 'body' | 'editedAt' | 'deletedAt'>): Promise<void>
+  /** Messages with this text, newest first, in the conversations the user is in now. */
+  searchMessages(userId: string, text: string, range: { conversationId?: string | undefined; before?: Date | undefined; limit: number }): Promise<Message[]>
+
+  addReaction(reaction: Reaction): Promise<void>
+  removeReaction(reaction: Reaction): Promise<void>
+  listReactions(messageIds: string[]): Promise<Reaction[]>
+
+  addFile(file: ChatFile): Promise<void>
+  findFile(id: string): Promise<ChatFile | null>
+  listFiles(messageIds: string[]): Promise<ChatFile[]>
+  /** Everything one person uploaded, or only what was uploaded before a time and is in no message. */
+  listUploads(uploaderId: string, unsentBefore?: Date): Promise<ChatFile[]>
+  /** Ties the user's own unsent uploads to a message, and says how many are tied to it now. A file belongs to one message only. */
+  attachFiles(ids: string[], message: Pick<Message, 'id' | 'conversationId' | 'senderId'>): Promise<number>
+  /** Makes them unsent again. */
+  detachFiles(messageId: string): Promise<void>
+  removeFiles(ids: string[]): Promise<void>
+
+  // #if push
+  /** Replaces what is stored for the same endpoint. */
+  savePushDevice(device: PushDevice): Promise<void>
+  removePushDevice(endpoint: string): Promise<void>
+  listPushDevices(userIds: string[]): Promise<PushDevice[]>
+
+  // #endif
+  /** Empties all messages of a person and removes their reactions, blocks and devices. */
+  erasePerson(userId: string): Promise<void>
+
   block(blockerId: string, blockedId: string): Promise<void>
   unblock(blockerId: string, blockedId: string): Promise<void>
   listBlocked(blockerId: string): Promise<string[]>
@@ -89,6 +150,7 @@ export interface ChatDb {
 export type ChatEvent =
   | { type: 'message'; message: MessageView }
   | { type: 'message-changed'; message: MessageView }
+  | { type: 'reaction'; conversationId: string; messageId: string; userId: string; emoji: string; on: boolean }
   | { type: 'read'; conversationId: string; userId: string; seq: number }
   | { type: 'typing'; conversationId: string; userId: string }
   /** Members or title changed, or it is new. Load it again. */

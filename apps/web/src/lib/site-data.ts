@@ -39,7 +39,7 @@ export const showbabyPlanLines = [
   { kind: 'install' as const, text: 'INSTALL  argon2, @oslojs/crypto, jose' },
   { kind: 'env' as const, text: 'ENV      AUTH_SECRET - random 32+ char secret' },
   { kind: 'env' as const, text: 'ENV      GOOGLE_CLIENT_ID - OAuth client ID' },
-  { kind: 'conflict' as const, text: 'CONFLICT schema (users) - needs-migration: email_verified' },
+  { kind: 'conflict' as const, text: 'src/db/schema.ts: added emailVerified to your users table' },
   { kind: 'summary' as const, text: '12 files · 3 deps · 2 env groups · 1 partial conflict' },
 ] as const
 
@@ -50,7 +50,7 @@ export const stampedFileTree = [
   '│   ├── session.ts            # sliding-window sessions',
   '│   ├── pkce.ts               # RFC 7636 S256 only',
   '│   ├── totp.ts               # RFC 6238 + encrypted secrets',
-  '│   ├── jwt.ts                # hybrid JWT + refresh tokens',
+  '│   ├── jwt.ts                # 15-minute tokens',
   '│   └── rbac.ts               # role middleware factories',
   '├── adapters/',
   '│   ├── drizzle.ts            # your ORM adapter',
@@ -84,7 +84,7 @@ export const pipelineStages = [
     num: '02',
     title: 'Thinker',
     description:
-      'Loads the module manifest from the registry, maps it onto your stack, and builds an install plan - files, migrations, env vars.',
+      'Loads the module manifest from the registry, maps it onto your stack, and builds an install plan - files, tables, env vars.',
   },
   {
     num: '03',
@@ -120,7 +120,7 @@ export const workflowSteps = [
     title: 'Configure & migrate',
     cmd: 'drizzle-kit push',
     description:
-      'Set env vars step-by-step during the install flow. Sedim generates migrations for your ORM - run them, and the schema is ready.',
+      'Set env vars step-by-step during the install flow. Sedim adds its tables to your Drizzle config or Prisma schema. Run your migration, and the database is ready.',
   },
   {
     step: '04',
@@ -219,7 +219,7 @@ export const authFeatures = [
   { name: 'OAuth', detail: 'Google, GitHub, Discord - PKCE S256 only (RFC 7636)' },
   { name: 'TOTP / 2FA', detail: 'RFC 6238, AES-256-GCM encrypted secrets, backup codes' },
   { name: 'Magic links', detail: 'Non-enumerating - always returns success' },
-  { name: 'JWT hybrid', detail: 'Short-lived signed JWTs + DB-backed refresh tokens' },
+  { name: 'JWT', detail: '15-minute signed tokens for your other services' },
   { name: 'RBAC / ABAC', detail: 'Middleware factories you apply in your own routes' },
   { name: 'Rate limiting', detail: 'Sliding window, in-memory default, Redis-ready interface' },
 ] as const

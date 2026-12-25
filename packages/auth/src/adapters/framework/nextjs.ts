@@ -2,7 +2,6 @@ import { cookies } from 'next/headers'
 import { NextResponse } from 'next/server'
 import type { NextRequest } from 'next/server'
 import { hashSessionToken } from '../../core/generate-token.js'
-import { createRefreshToken } from '../../core/jwt.js'
 
 function generateCsrfToken(): string {
   return Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url')
@@ -11,6 +10,10 @@ import type { User } from '../types.js'
 import type { Session } from '../../core/session.js'
 import type { AuthConfig } from './framework-config.js'
 import { resolveConfig } from './framework-config.js'
+import { ACCOUNT_ROUTES, confirmEmailChange, handleAccount } from './account.js'
+// #if passkeys | teams
+import { ACCOUNT_PAGES, readAccount } from './account.js'
+// #endif
 import {
   isText,
   signupWithPassword,
@@ -21,6 +24,7 @@ import {
   verifyMagicLink,
   createOAuthRedirect,
   handleOAuthCallback,
+  AFTER_VERIFY,
   completeTotpLogin,
   verifyBackupCode,
   startTotpSetup,
@@ -33,10 +37,9 @@ import {
   listUserSessions,
   revokeSession,
   revokeAllSessions,
-  refreshAccessToken,
-  revokeRefreshToken,
 } from './operations.js'
-import { readPendingMfa, signPendingMfa } from '../../core/totp-crypto.js'
+import { signPendingMfa } from '../../core/totp-crypto.js'
+import { pendingMfaKey, pendingMfaUser } from './operations.js'
 import { sendEmail, buildMagicLinkEmail, buildPasswordResetEmail, buildVerifyEmail } from '../../core/email-transport.js'
 
 // ── Cookie helpers ────────────────────────────────────────────
@@ -58,8 +61,8 @@ async function setSessionCookie(
 
 // #if totp
 // After a correct first factor: the user still has to enter their 2FA code.
-function setPendingMfaCookie(response: NextResponse, userId: string, config: ReturnType<typeof resolveConfig>): NextResponse {
-  response.cookies.set('auth_pending_mfa', signPendingMfa(userId, config.secret), {
+function setPendingMfaCookie(response: NextResponse, user: User, config: ReturnType<typeof resolveConfig>): NextResponse {
+  response.cookies.set('auth_pending_mfa', signPendingMfa(user.id, pendingMfaKey(config.secret, user)), {
     httpOnly: true, secure: config.secureCookies, sameSite: 'lax', maxAge: 300, path: '/',
   })
   return response
@@ -162,6 +165,27 @@ export function createNextjsAuthHandlers(config: AuthConfig): {
       return NextResponse.json({ sessions })
     }
 
+    // #if passkeys | teams
+    const page = ACCOUNT_PAGES.find(name => name === path)
+    if (page) {
+      const r = await readAccount(
+        resolved,
+        page,
+        await getSessionToken(resolved),
+        // #if teams
+        req.nextUrl.searchParams.get('teamId'),
+        // #endif
+      )
+      return NextResponse.json(r.body, { status: r.status })
+    }
+    // #endif
+
+    // GET /api/auth/email/change/confirm?token=...
+    if (path === 'email/change/confirm') {
+      const r = await confirmEmailChange(resolved, await getSessionToken(resolved), req.nextUrl.searchParams.get('token'))
+      return r.status === 200 ? NextResponse.redirect(`${resolved.appUrl}/`) : NextResponse.json(r.body, { status: r.status })
+    }
+
     // #if magic-link
     // GET /api/auth/magic-link/verify?token=...
     if (path === 'magic-link/verify') {
@@ -172,7 +196,7 @@ export function createNextjsAuthHandlers(config: AuthConfig): {
       if (!result.ok) return NextResponse.json({ error: result.error }, { status: 400 })
       // #if totp
       if (result.data.needsTotp) {
-        return setPendingMfaCookie(NextResponse.redirect(`${resolved.appUrl}/login/verify`), result.data.user.id, resolved)
+        return setPendingMfaCookie(NextResponse.redirect(`${resolved.appUrl}/login/verify`), result.data.user, resolved)
       }
       // #endif
 
@@ -181,7 +205,7 @@ export function createNextjsAuthHandlers(config: AuthConfig): {
     }
     // #endif
 
-    // #if totp
+    // #if email-password | totp
     // GET /api/auth/verify-email?token=...
     if (path === 'verify-email') {
       const current = await validateRequest(resolved.db, await getSessionToken(resolved))
@@ -190,7 +214,7 @@ export function createNextjsAuthHandlers(config: AuthConfig): {
       if (!token) return NextResponse.json({ error: 'token required' }, { status: 400 })
       const result = await verifyEmail(resolved.db, current.user.id, token)
       if (!result.ok) return NextResponse.json({ error: result.error }, { status: 400 })
-      return NextResponse.redirect(`${resolved.appUrl}/two-factor`)
+      return NextResponse.redirect(`${resolved.appUrl}${AFTER_VERIFY}`)
     }
     // #endif
 
@@ -227,7 +251,7 @@ export function createNextjsAuthHandlers(config: AuthConfig): {
       if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status ?? 400 })
       // #if totp
       if (result.data.needsTotp) {
-        return setPendingMfaCookie(NextResponse.redirect(`${resolved.appUrl}/login/verify`), result.data.user.id, resolved)
+        return setPendingMfaCookie(NextResponse.redirect(`${resolved.appUrl}/login/verify`), result.data.user, resolved)
       }
       // #endif
 
@@ -295,7 +319,7 @@ export function createNextjsAuthHandlers(config: AuthConfig): {
 
       // #if totp
       if (result.data.needsTotp) {
-        return setPendingMfaCookie(NextResponse.json({ requiresTotp: true }), result.data.user.id, resolved)
+        return setPendingMfaCookie(NextResponse.json({ requiresTotp: true }), result.data.user, resolved)
       }
       // #endif
 
@@ -333,13 +357,13 @@ export function createNextjsAuthHandlers(config: AuthConfig): {
     // #if totp
     // POST /api/auth/totp/verify
     if (path === 'totp/verify') {
-      const userId = readPendingMfa(req.cookies.get('auth_pending_mfa')?.value, resolved.secret)
+      const pending = await pendingMfaUser(resolved.db, req.cookies.get('auth_pending_mfa')?.value, resolved.secret)
       const { code } = body as { code: string }
-      if (!userId || !isText(code)) {
-        return NextResponse.json({ error: 'invalid request' }, { status: userId ? 400 : 401 })
+      if (!pending || !isText(code)) {
+        return NextResponse.json({ error: 'invalid request' }, { status: pending ? 400 : 401 })
       }
       const ip = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? 'unknown'
-      const result = await completeTotpLogin(resolved.db, resolved.secret, userId, code, ip)
+      const result = await completeTotpLogin(resolved.db, resolved.secret, pending, code, ip)
       if (!result.ok) {
         const status = result.error === 'rate-limited' ? 429 : 401
         return NextResponse.json({ error: result.error }, { status })
@@ -356,12 +380,12 @@ export function createNextjsAuthHandlers(config: AuthConfig): {
 
     // POST /api/auth/totp/backup
     if (path === 'totp/backup') {
-      const userId = readPendingMfa(req.cookies.get('auth_pending_mfa')?.value, resolved.secret)
+      const pending = await pendingMfaUser(resolved.db, req.cookies.get('auth_pending_mfa')?.value, resolved.secret)
       const { code } = body as { code: string }
-      if (!userId || !isText(code)) {
-        return NextResponse.json({ error: 'invalid request' }, { status: userId ? 400 : 401 })
+      if (!pending || !isText(code)) {
+        return NextResponse.json({ error: 'invalid request' }, { status: pending ? 400 : 401 })
       }
-      const result = await verifyBackupCode(resolved.db, userId, code)
+      const result = await verifyBackupCode(resolved.db, pending, code)
       if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.error === 'rate-limited' ? 429 : 401 })
 
       const response = NextResponse.json({ user: sanitizeUser(result.data.user) })
@@ -404,6 +428,9 @@ export function createNextjsAuthHandlers(config: AuthConfig): {
       return NextResponse.json({ ok: true })
     }
 
+    // #endif
+
+    // #if email-password | totp
     // POST /api/auth/verify-email/request
     if (path === 'verify-email/request') {
       const current = await validateRequest(resolved.db, await getSessionToken(resolved))
@@ -442,6 +469,16 @@ export function createNextjsAuthHandlers(config: AuthConfig): {
     }
     // #endif
 
+    const account = ACCOUNT_ROUTES.find(route => route === path)
+    if (account) {
+      const r = await handleAccount(resolved, account, await getSessionToken(resolved), body)
+      if (r.signedOut) await clearSessionCookie(resolved)
+      // #if passkeys | email-password
+      if (r.session) await setSessionCookie(r.session.token, r.session.expiresAt, resolved)
+      // #endif
+      return NextResponse.json(r.body, { status: r.status })
+    }
+
     // POST /api/auth/sessions/revoke — revoke a single session
     if (path === 'sessions/revoke') {
       const token = await getSessionToken(resolved)
@@ -465,29 +502,6 @@ export function createNextjsAuthHandlers(config: AuthConfig): {
       await clearSessionCookie(resolved)
       return NextResponse.json({ ok: true })
     }
-
-    // #if jwt
-    // POST /api/auth/refresh — rotate JWT access token using refresh token cookie
-    if (path === 'refresh') {
-      const refreshToken = req.cookies.get('refresh_token')?.value
-      if (!refreshToken) return NextResponse.json({ error: 'token-invalid' }, { status: 401 })
-      const result = await refreshAccessToken(resolved.db, refreshToken, resolved.secret)
-      if (!result.ok) return NextResponse.json({ error: result.error }, { status: 401 })
-      const response = NextResponse.json({ ok: true })
-      response.cookies.set('access_token', result.data.accessToken, {
-        httpOnly: true, secure: resolved.secureCookies, sameSite: 'lax',
-        expires: result.data.expiresAt, path: '/',
-      })
-      return response
-    }
-
-    // POST /api/auth/refresh/revoke — invalidate the refresh token (called on logout)
-    if (path === 'refresh/revoke') {
-      const refreshToken = req.cookies.get('refresh_token')?.value
-      if (refreshToken) await revokeRefreshToken(resolved.db, refreshToken)
-      return NextResponse.json({ ok: true })
-    }
-    // #endif
 
     return NextResponse.json({ error: 'not found' }, { status: 404 })
   }

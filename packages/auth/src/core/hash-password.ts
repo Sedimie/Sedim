@@ -13,6 +13,11 @@ export async function hashPassword(password: string): Promise<string> {
   return argon2.hash(password, ARGON2_OPTIONS)
 }
 
+/** The same password with today's parameters. The salt stays, because sessions belong to it (see passwordTag). */
+export async function rehashPassword(oldHash: string, password: string): Promise<string> {
+  return argon2.hash(password, { ...ARGON2_OPTIONS, salt: Buffer.from(oldHash.split('$')[4]!, 'base64') })
+}
+
 /** Verifies a plaintext password against a stored hash. Constant-time safe. */
 export async function verifyPassword(hash: string, password: string): Promise<boolean> {
   try {
@@ -27,7 +32,7 @@ export async function verifyPassword(hash: string, password: string): Promise<bo
  * Call after a successful login and silently rehash if true.
  *
  *   if (valid && needsRehash(user.passwordHash)) {
- *     await db.updateUser(user.id, { passwordHash: await hashPassword(input) })
+ *     await db.updateUser(user.id, { passwordHash: await rehashPassword(user.passwordHash, input) })
  *   }
  */
 export function needsRehash(hash: string): boolean {

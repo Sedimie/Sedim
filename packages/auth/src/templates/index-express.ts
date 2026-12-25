@@ -13,3 +13,13 @@ export { hashPassword, verifyPassword, needsRehash } from './core/hash-password.
 // #endif
 export { generateSessionToken, hashSessionToken } from './core/generate-token.js'
 export { buildSession, validateSession } from './core/session.js'
+// #if rbac
+export { hasPermission, requireRole } from './core/rbac.js'
+// #endif
+// #if abac
+export { requireAbac } from './adapters/framework/operations.js'
+// #endif
+// #if teams
+export { teamRole } from './adapters/framework/teams.js'
+export type { Team, TeamMember, TeamRole } from './adapters/types.js'
+// #endif

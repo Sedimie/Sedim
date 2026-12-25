@@ -74,3 +74,6 @@ jobs:
 
       - name: Stamp fresh projects and type check them
         run: pnpm test:stamp-check
+
+      - name: Crash a running app and check that the rules still hold
+        run: pnpm test:correctness

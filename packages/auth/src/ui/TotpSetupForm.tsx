@@ -4,6 +4,7 @@ import { useState, type FormEvent } from 'react'
 import QRCode from 'qrcode'
 import { disableTotp, enableTotp, requestEmailVerification, setupTotp } from './auth-client'
 import type { AuthError } from './auth-client'
+import { s } from './form-styles'
 
 type Step =
   | { name: 'start' }
@@ -11,17 +12,6 @@ type Step =
   | { name: 'scan'; setupToken: string; secret: string; qr: string }
   | { name: 'codes'; backupCodes: string[] }
   | { name: 'on' }
-
-// Uses the theme's colors when there is a theme, and plain ones when there is not.
-const s = {
-  stack: { display: 'flex', flexDirection: 'column' as const, gap: '1rem', width: '100%' },
-  text: { fontSize: '0.875rem', lineHeight: 1.5, margin: 0, color: 'var(--auth-muted, #4b5563)' },
-  label: { fontSize: '0.875rem', fontWeight: 500, color: 'var(--auth-fg, #111827)' },
-  input: { borderRadius: 'var(--auth-radius, 6px)', border: '1px solid var(--auth-border, #d1d5db)', background: 'var(--auth-input-bg, #fff)', color: 'var(--auth-fg, #111827)', padding: '0.5rem 0.75rem', fontSize: '1.125rem', fontFamily: 'monospace', width: '100%', boxSizing: 'border-box' as const },
-  button: { borderRadius: 'var(--auth-radius, 6px)', background: 'var(--auth-btn-bg, #111827)', color: 'var(--auth-btn-fg, #fff)', border: 'none', padding: '0.625rem 1rem', fontSize: '0.875rem', fontWeight: 500, cursor: 'pointer', width: '100%' },
-  error: { fontSize: '0.875rem', margin: 0, color: 'var(--auth-error-fg, #b91c1c)' },
-  code: { fontFamily: 'monospace', fontSize: '0.9375rem', color: 'var(--auth-fg, #111827)', overflowWrap: 'anywhere' as const },
-}
 
 /** Turns 2FA on (scan, first code, backup codes) and off again. For signed-in users. */
 export function TotpSetupForm({ onEnabled }: { onEnabled?: () => void }) {
@@ -80,7 +70,7 @@ export function TotpSetupForm({ onEnabled }: { onEnabled?: () => void }) {
     <div style={{ display: 'flex', flexDirection: 'column', gap: '0.375rem' }}>
       <label htmlFor="totp-setup-code" style={s.label}>{label}</label>
       <input id="totp-setup-code" value={code} onChange={e => setCode(e.target.value.replace(/\s/g, ''))}
-        required autoComplete="one-time-code" maxLength={9} disabled={loading} style={s.input} />
+        required autoComplete="one-time-code" maxLength={9} disabled={loading} style={{ ...s.input, fontSize: '1.125rem', fontFamily: 'monospace' }} />
     </div>
   )
 

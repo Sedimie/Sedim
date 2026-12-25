@@ -11,11 +11,12 @@ import { createAuthPlanConfig } from '../../../auth/src/plan-config'
 import { createChatPlanConfig } from '../../../chat/src/plan-config'
 import { detect } from '../../src/detector/index'
 import { buildPlan } from '../../src/thinker/index'
+import { addToPrisma } from '../../src/writer/own-tables'
 import { writeFile } from '../../src/writer/write-file'
 
 const run = promisify(execFile)
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..')
-const features = ['email-password', 'magic-link', 'oauth-google', 'oauth-github', 'oauth-discord', 'totp', 'headless', 'rbac', 'session-cookie']
+const features = ['email-password', 'magic-link', 'oauth-google', 'oauth-github', 'oauth-discord', 'totp', 'passkeys', 'teams', 'headless', 'rbac', 'session-cookie']
 
 // Each of these must compile without the code and files of the other features.
 const combinations = [
@@ -26,6 +27,8 @@ const combinations = [
   ['magic-link', 'oauth-github', 'jwt', 'tailwind'],
   ['oauth-discord', 'totp', 'rbac'],
   ['email-password', 'abac', 'jwt'],
+  ['email-password', 'teams'],
+  ['magic-link', 'passkeys', 'themed', 'minimal'],
 ]
 
 // NixOS has no prebuilt Prisma engines, so the prisma check only runs elsewhere, such as in CI.
@@ -82,8 +85,9 @@ async function makeProject(stack: string, dir: string): Promise<void> {
 const prismaEnv = { ...process.env, DATABASE_URL: 'file:./app.db' }
 
 async function setUpPrisma(dir: string): Promise<void> {
-  const models = await readFile(path.join(dir, 'src/sedim/auth/schema.prisma'), 'utf8')
-  await appendFile(path.join(dir, 'prisma/schema.prisma'), models)
+  // a project that already has users keeps them
+  await appendFile(path.join(dir, 'prisma/schema.prisma'), 'model User {\n  id    String @id\n  email String @unique\n  bio   String?\n}\n')
+  await addToPrisma(dir, await readFile(path.join(dir, 'src/sedim/auth/schema.prisma'), 'utf8'))
   await cp(path.join(path.dirname(fileURLToPath(import.meta.url)), 'flow.ts'), path.join(dir, 'src/flow.ts'))
   await run('npx', ['prisma', 'db', 'push'], { cwd: dir, env: prismaEnv })
 }
@@ -93,7 +97,7 @@ async function checkCombinations(dir: string, ctx: Awaited<ReturnType<typeof det
     const withUi = selected.includes('themed') || selected.includes('tailwind') ? selected : [...selected, 'headless']
     const config = createAuthPlanConfig({ ...ctx, supports: ['feature-blocks'] }, withUi as never)
     const plan = await buildPlan(ctx, config, withUi)
-    for (const folder of ['src/sedim', 'src/app/login', 'src/app/signup', 'src/app/two-factor', 'src/app/forgot-password', 'src/app/reset-password'])
+    for (const folder of ['src/sedim', 'src/app/login', 'src/app/signup', 'src/app/two-factor', 'src/app/passkeys', 'src/app/teams', 'src/app/join', 'src/app/forgot-password', 'src/app/reset-password'])
       await rm(path.join(dir, folder), { recursive: true, force: true })
     for (const file of plan.filesToCreate) await writeFile(dir, file)
     await run('npx', ['tsc', '--noEmit'], { cwd: dir }).catch(err => {
@@ -109,13 +113,13 @@ async function checkCombinations(dir: string, ctx: Awaited<ReturnType<typeof det
 // Chat goes on top of an installed auth, with each delivery and screen.
 async function checkChat(dir: string): Promise<void> {
   const ctx = { ...(await detect(dir)), supports: ['feature-blocks' as const] }
-  for (const selected of [['redis', 'styled'], ['single-server', 'headless']]) {
+  for (const selected of [['redis', 'headless', 'own-users'], ['redis', 'styled', 'push', 'sedim-auth'], ['single-server', 'headless', 'sedim-auth']]) {
     await rm(path.join(dir, 'src/sedim/chat'), { recursive: true, force: true })
     const config = createChatPlanConfig(ctx, selected)
     if (config._unsupportedReasons) throw new Error(config._unsupportedReasons.join('\n'))
     const plan = await buildPlan(ctx, config, selected)
     for (const file of plan.filesToCreate) await put(dir, file.path, file.content!)
-    if (plan.dependenciesToInstall.length > 0) await run('npm', ['install', '--ignore-scripts', '--legacy-peer-deps', '--no-audit', '--no-fund', '--prefer-offline', ...plan.dependenciesToInstall], { cwd: dir })
+    if (plan.dependenciesToInstall.length > 0) await run('npm', ['install', '--ignore-scripts', '--legacy-peer-deps', '--no-audit', '--no-fund', '--prefer-offline', ...plan.dependenciesToInstall, ...plan.devDependenciesToInstall], { cwd: dir })
     await run('npx', ['tsc', '--noEmit'], { cwd: dir }).catch(err => {
       throw new Error(`chat with ${selected.join(', ')}\n${err.stdout}`)
     })
@@ -135,7 +139,7 @@ app.listen(4399, () => console.log('ready'))
 
 /** Runs the app with Prisma and lets two people chat over HTTP. */
 async function runChat(dir: string): Promise<void> {
-  await appendFile(path.join(dir, 'prisma/schema.prisma'), await readFile(path.join(dir, 'src/sedim/chat/schema.prisma'), 'utf8'))
+  await addToPrisma(dir, await readFile(path.join(dir, 'src/sedim/chat/schema.prisma'), 'utf8'))
   await run('npx', ['prisma', 'db', 'push'], { cwd: dir, env: prismaEnv })
   await put(dir, 'src/server.ts', server)
   const app = spawn(process.execPath, ['--import', 'tsx', 'src/server.ts'], { cwd: dir, env: { ...prismaEnv, AUTH_SECRET: 'x'.repeat(32) }, stdio: ['ignore', 'pipe', 'inherit'] })

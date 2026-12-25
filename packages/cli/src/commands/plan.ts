@@ -3,7 +3,7 @@ import { detect } from '../detector/index'
 import type { DetectedContext, InstallPlan, ModuleManifest } from '../planning/types'
 import { ensureProjectRoot } from '../shared/ensure-project'
 import * as ui from '../showbaby/index'
-import { buildPlan, getAllManifestFeatures } from '../thinker/index'
+import { buildPlan } from '../thinker/index'
 import { loadModuleManifest } from '../thinker/load-module-manifest'
 import { loadPlanConfig } from '../thinker/load-plan-config'
 
@@ -45,7 +45,10 @@ export async function runPlan(moduleName: string): Promise<void> {
 
   // Flatten all feature categories from the manifest generically so plan shows the full possible plan.
   // plan-config uses selectedFeatures to gate conditional templates (RBAC, JWT, UI, etc.)
-  const allManifestFeatures = getAllManifestFeatures(manifest)
+  // Where only one answer is possible, it shows the first.
+  const allManifestFeatures = Object.entries(manifest.features).flatMap(([group, options = []]) =>
+    manifest.featureMeta?.[group]?.type === 'select' ? options.slice(0, 1) : options,
+  )
 
   let planConfig: import('../planning/types').PlanConfig
   try {

@@ -39,6 +39,30 @@ Show per-file diffs of what a module install would change.
 sedim diff auth
 ```
 
+## sedim upgrade
+
+Bring installed modules to the version of this CLI. Your edits stay: changes are merged the way git does it, and files that cannot be merged are listed. Files you deleted stay deleted.
+
+```bash
+sedim upgrade            # everything
+sedim upgrade auth
+sedim upgrade --check    # changes nothing, exits with 1 if something is outdated
+```
+
+Coming from 1.0:
+
+- Those versions kept no record, so run `sedim add <module> --with <its features>` once instead.
+- People can now turn on two-factor before they confirm their email. If you want the old rule, set `confirmEmailBefore2fa: true` in `auth/rules.ts`.
+- The `refresh_tokens` table is gone. It was never filled. Compare `POST /refresh` in the auth reference if you use `jwt`.
+
+## sedim check
+
+Start your app and test every installed feature through it, in about 15 seconds. Sedim needs a way to sign people up, so it comes with `email-password`.
+
+```bash
+sedim check
+```
+
 ## sedim continue
 
 Resume an interrupted module install.

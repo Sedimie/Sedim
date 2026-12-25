@@ -9,7 +9,6 @@ export function createMockDb() {
   const users = new Map<string, import('../../adapters/types.js').User>()
   const sessions = new Map<string, import('../../adapters/types.js').Session>()
   const otpTokens = new Map<string, import('../../adapters/types.js').OtpToken & { id: string }>()
-  const refreshTokens = new Map<string, import('../../adapters/types.js').RefreshToken>()
   let userCounter = 0
   let sessionCounter = 0
   let otpCounter = 0
@@ -18,7 +17,6 @@ export function createMockDb() {
     users,
     sessions,
     otpTokens,
-    refreshTokens,
 
     async createUser(data: { email: string; passwordHash: string | null }) {
       if ([...users.values()].some(u => u.email === data.email)) throw new Error('UNIQUE constraint failed: users.email')
@@ -43,12 +41,21 @@ export function createMockDb() {
       return users.get(id) ?? null
     },
 
-    async updateUser(id: string, data: Partial<Pick<import('../../adapters/types.js').User, 'emailVerified' | 'passwordHash' | 'failedLoginAttempts' | 'lockedAt'>>) {
+    async updateUser(id: string, data: Partial<Pick<import('../../adapters/types.js').User, 'email' | 'emailVerified' | 'passwordHash' | 'failedLoginAttempts' | 'lockedAt'>>) {
       const user = users.get(id)
       if (!user) throw new Error(`User ${id} not found`)
       const updated = { ...user, ...data }
       users.set(id, updated)
       return updated
+    },
+
+    async deleteUser(id: string) {
+      users.delete(id)
+      totp.delete(id)
+      backupCodes = backupCodes.filter(c => c.userId !== id)
+      for (const map of [sessions, otpTokens]) {
+        for (const [key, row] of map) if (row.userId === id) map.delete(key)
+      }
     },
 
     async createSession(session: import('../../core/session.js').Session) {
@@ -149,29 +156,18 @@ export function createMockDb() {
       code.usedAt = new Date()
       return true
     },
-    async deleteAllBackupCodes(userId: string) {
-      backupCodes = backupCodes.filter(c => c.userId !== userId)
+    async deleteAllBackupCodes(userId: string, exceptIds: string[] = []) {
+      backupCodes = backupCodes.filter(c => c.userId !== userId || exceptIds.includes(c.id))
     },
 
-    async createRefreshToken(data: Omit<import('../../adapters/types.js').RefreshToken, 'createdAt'>) {
-      const rt: import('../../adapters/types.js').RefreshToken = { ...data, createdAt: new Date() }
-      refreshTokens.set(rt.id, rt)
+    // teams and passkeys are tested on a real database
+    async findTeams() {
+      return []
     },
-
-    async findRefreshToken(id: string) {
-      return refreshTokens.get(id) ?? null
+    async listTeamMembers() {
+      return []
     },
-
-    async deleteRefreshToken(id: string) {
-      refreshTokens.delete(id)
-    },
-
-    async deleteExpiredRefreshTokens() {
-      const now = new Date()
-      for (const [id, rt] of refreshTokens) {
-        if (rt.expiresAt < now) refreshTokens.delete(id)
-      }
-    },
+    async deletePasskeysOf() {},
   }
 }
 

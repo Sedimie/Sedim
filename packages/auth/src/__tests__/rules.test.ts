@@ -27,8 +27,8 @@ describe('auth rules', () => {
   it('asks for a confirmed address before 2FA, unless a rule says no', async () => {
     const user = await db.createUser({ email: 'two@ok.io', passwordHash: null })
     const secret = 's'.repeat(32)
-    expect(await startTotpSetup(db, user, secret, 'app')).toEqual({ ok: false, error: 'email-unverified' })
-    expect((await startTotpSetup(db, user, secret, 'app', { confirmEmailBefore2fa: false })).ok).toBe(true)
+    expect(await startTotpSetup(db, user, secret, 'app', { confirmEmailBefore2fa: true })).toEqual({ ok: false, error: 'email-unverified' })
+    expect((await startTotpSetup(db, user, secret, 'app')).ok).toBe(true)
   })
 
   it('tells you once about each new account', async () => {

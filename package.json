@@ -10,6 +10,7 @@
     "test:coverage": "vitest run --coverage",
     "test:stamping": "vitest run packages/cli/tests/stamping",
     "test:stamp-check": "cd packages/cli && npx tsx tests/stamping/stamp-check.mts",
+    "test:correctness": "pnpm --filter @sedim/cli build && cd packages/cli && npx tsx tests/correctness/run.mts",
     "prepare": "husky"
   },
   "lint-staged": {

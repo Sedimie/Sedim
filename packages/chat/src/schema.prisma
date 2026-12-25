@@ -1,5 +1,5 @@
 // ── Chat models ───────────────────────────────────────────────
-// Copy these into prisma/schema.prisma, then run: npx prisma migrate dev
+// sedim add and sedim upgrade put what is missing here into your Prisma schema. Then run: npx prisma migrate dev
 
 model ChatConversation {
   id        String   @id
@@ -13,6 +13,7 @@ model ChatConversation {
 
   members  ChatMember[]
   messages ChatMessage[]
+  files    ChatFile[]
 }
 
 model ChatMember {
@@ -42,9 +43,36 @@ model ChatMessage {
   deletedAt      DateTime?
 
   conversation ChatConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  reactions    ChatReaction[]
 
   @@unique([conversationId, seq])
   @@unique([conversationId, senderId, clientId])
+}
+
+model ChatReaction {
+  messageId String
+  userId    String
+  emoji     String
+
+  message ChatMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@id([messageId, userId, emoji])
+}
+
+model ChatFile {
+  id             String   @id
+  conversationId String
+  uploaderId     String
+  messageId      String?
+  name           String   /// On MySQL add @db.Text
+  type           String
+  size           Int
+  createdAt      DateTime
+
+  conversation ChatConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([messageId])
+  @@index([uploaderId])
 }
 
 model ChatBlock {
@@ -53,3 +81,15 @@ model ChatBlock {
 
   @@id([blockerId, blockedId])
 }
+// #if push
+
+model ChatPushDevice {
+  endpoint  String @id   /// On MySQL add @db.VarChar(700)
+  userId    String
+  sessionId String
+  p256dh    String
+  auth      String
+
+  @@index([userId])
+}
+// #endif

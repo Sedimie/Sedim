@@ -32,6 +32,8 @@ export type Detected<T> = {
 
 export interface ProjectStructure {
   srcDir: string | null
+  /** The file that exports the Drizzle `db`, such as src/db/client.ts. */
+  dbFile?: string
   routeEntrypoints: string[]
   middlewareCandidates: string[]
 }
@@ -147,6 +149,8 @@ export interface InstallPlan {
   filesToCreate: FileToCreate[]
   filesToModify: FileToModify[]
   migrationsToCreate: string[]
+  /** The project's own Drizzle users table, and the columns Sedim adds to it. */
+  ownUsers?: { file: string; variable: string; columns: { name: string; code: string }[]; required: string[] }
   injectionActions: InjectionAction[]
   conflictActions: ConflictAction[]
   rollbackHints: string[]

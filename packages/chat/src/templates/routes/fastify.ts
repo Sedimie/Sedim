@@ -6,6 +6,8 @@ import { chatHandler } from './config.js'
 import { handleNodeRequest } from './node.js'
 
 export async function chatPlugin(app: FastifyInstance): Promise<void> {
+  // files are read by chat itself
+  app.addContentTypeParser('application/octet-stream', (_request, _payload, done) => done(null))
   app.route({
     method: ['GET', 'POST', 'PATCH', 'DELETE'],
     url: '/*',

@@ -10,14 +10,18 @@ const chat = manifest('chat')
 
 describe('resolveRequestedFeatures', () => {
   it('fills in what was not asked for', () => {
-    expect(resolveRequestedFeatures(chat, [])).toEqual(['single-server', 'everyone', 'styled'])
+    expect(resolveRequestedFeatures(chat, [])).toEqual(['sedim-auth', 'single-server', 'everyone', 'styled'])
     expect(resolveRequestedFeatures(auth, ['email-password'], [], 'headless')).toContain('headless')
     expect(resolveRequestedFeatures(auth, ['email-password', 'minimal'])).toContain('themed')
     expect(resolveRequestedFeatures(auth, ['email-password', 'themed'])).toContain('modern')
   })
 
+  it('answers a question that is newer than the install, for upgrades', () => {
+    expect(resolveRequestedFeatures(chat, [], ['redis', 'everyone', 'styled'])).toEqual(['sedim-auth'])
+  })
+
   it('does not answer again what is installed', () => {
-    expect(resolveRequestedFeatures(chat, ['redis'], ['single-server', 'separate-companies', 'headless'])).toEqual(['redis'])
+    expect(resolveRequestedFeatures(chat, ['redis'], ['sedim-auth', 'single-server', 'separate-companies', 'headless'])).toEqual(['redis'])
     expect(resolveRequestedFeatures(auth, [], ['email-password', 'tailwind', 'session-cookie'])).toEqual([])
   })
 

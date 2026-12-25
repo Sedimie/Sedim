@@ -1,3 +1,6 @@
+// src/plan-config.ts
+import path from "path";
+
 // ../../node_modules/.pnpm/drizzle-orm@0.45.2_@electric-sql+pglite@0.3.16_@libsql+client@0.15.15_@prisma+client@7.8.0_typescript@6.0.3_/node_modules/drizzle-orm/entity.js
 var entityKind = /* @__PURE__ */ Symbol.for("drizzle:entityKind");
 function is(value, type) {
@@ -2524,10 +2527,158 @@ var pgTable = (name, columns, extraConfig) => {
   return pgTableWithSchema(name, columns, extraConfig, void 0);
 };
 
+// ../../node_modules/.pnpm/drizzle-orm@0.45.2_@electric-sql+pglite@0.3.16_@libsql+client@0.15.15_@prisma+client@7.8.0_typescript@6.0.3_/node_modules/drizzle-orm/pg-core/indexes.js
+var IndexBuilderOn = class {
+  constructor(unique, name) {
+    this.unique = unique;
+    this.name = name;
+  }
+  static [entityKind] = "PgIndexBuilderOn";
+  on(...columns) {
+    return new IndexBuilder(
+      columns.map((it) => {
+        if (is(it, SQL)) {
+          return it;
+        }
+        it = it;
+        const clonedIndexedColumn = new IndexedColumn(it.name, !!it.keyAsName, it.columnType, it.indexConfig);
+        it.indexConfig = JSON.parse(JSON.stringify(it.defaultConfig));
+        return clonedIndexedColumn;
+      }),
+      this.unique,
+      false,
+      this.name
+    );
+  }
+  onOnly(...columns) {
+    return new IndexBuilder(
+      columns.map((it) => {
+        if (is(it, SQL)) {
+          return it;
+        }
+        it = it;
+        const clonedIndexedColumn = new IndexedColumn(it.name, !!it.keyAsName, it.columnType, it.indexConfig);
+        it.indexConfig = it.defaultConfig;
+        return clonedIndexedColumn;
+      }),
+      this.unique,
+      true,
+      this.name
+    );
+  }
+  /**
+   * Specify what index method to use. Choices are `btree`, `hash`, `gist`, `spgist`, `gin`, `brin`, or user-installed access methods like `bloom`. The default method is `btree.
+   *
+   * If you have the `pg_vector` extension installed in your database, you can use the `hnsw` and `ivfflat` options, which are predefined types.
+   *
+   * **You can always specify any string you want in the method, in case Drizzle doesn't have it natively in its types**
+   *
+   * @param method The name of the index method to be used
+   * @param columns
+   * @returns
+   */
+  using(method, ...columns) {
+    return new IndexBuilder(
+      columns.map((it) => {
+        if (is(it, SQL)) {
+          return it;
+        }
+        it = it;
+        const clonedIndexedColumn = new IndexedColumn(it.name, !!it.keyAsName, it.columnType, it.indexConfig);
+        it.indexConfig = JSON.parse(JSON.stringify(it.defaultConfig));
+        return clonedIndexedColumn;
+      }),
+      this.unique,
+      true,
+      this.name,
+      method
+    );
+  }
+};
+var IndexBuilder = class {
+  static [entityKind] = "PgIndexBuilder";
+  /** @internal */
+  config;
+  constructor(columns, unique, only, name, method = "btree") {
+    this.config = {
+      name,
+      columns,
+      unique,
+      only,
+      method
+    };
+  }
+  concurrently() {
+    this.config.concurrently = true;
+    return this;
+  }
+  with(obj) {
+    this.config.with = obj;
+    return this;
+  }
+  where(condition) {
+    this.config.where = condition;
+    return this;
+  }
+  /** @internal */
+  build(table) {
+    return new Index(this.config, table);
+  }
+};
+var Index = class {
+  static [entityKind] = "PgIndex";
+  config;
+  constructor(config, table) {
+    this.config = { ...config, table };
+  }
+};
+function index(name) {
+  return new IndexBuilderOn(false, name);
+}
+
+// ../../node_modules/.pnpm/drizzle-orm@0.45.2_@electric-sql+pglite@0.3.16_@libsql+client@0.15.15_@prisma+client@7.8.0_typescript@6.0.3_/node_modules/drizzle-orm/pg-core/primary-keys.js
+function primaryKey(...config) {
+  if (config[0].columns) {
+    return new PrimaryKeyBuilder(config[0].columns, config[0].name);
+  }
+  return new PrimaryKeyBuilder(config);
+}
+var PrimaryKeyBuilder = class {
+  static [entityKind] = "PgPrimaryKeyBuilder";
+  /** @internal */
+  columns;
+  /** @internal */
+  name;
+  constructor(columns, name) {
+    this.columns = columns;
+    this.name = name;
+  }
+  /** @internal */
+  build(table) {
+    return new PrimaryKey(table, this.columns, this.name);
+  }
+};
+var PrimaryKey = class {
+  constructor(table, columns, name) {
+    this.table = table;
+    this.columns = columns;
+    this.name = name;
+  }
+  static [entityKind] = "PgPrimaryKey";
+  columns;
+  name;
+  getName() {
+    return this.name ?? `${this.table[PgTable.Symbol.Name]}_${this.columns.map((column) => column.name).join("_")}_pk`;
+  }
+};
+
 // src/schema/drizzle.ts
 var users = pgTable("users", {
   id: text("id").primaryKey(),
   email: text("email").notNull().unique(),
+  // #if rbac | abac
+  role: text("role").notNull().default("user"),
+  // #endif
   emailVerified: boolean("email_verified").notNull().default(false),
   passwordHash: text("password_hash"),
   /** Consecutive failed login attempts. Reset to 0 on success. */
@@ -2567,14 +2718,46 @@ var backupCodes = pgTable("backup_codes", {
   codeHash: text("code_hash").notNull(),
   usedAt: timestamp("used_at", { withTimezone: true })
 });
-var refreshTokens = pgTable("refresh_tokens", {
+var teams = pgTable("teams", {
   id: text("id").primaryKey(),
-  // hashed token — lookup key
-  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
-  sessionId: text("session_id").notNull().references(() => sessions.id, { onDelete: "cascade" }),
-  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
-  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
-});
+  name: text("name").notNull(),
+  ownerId: text("owner_id").notNull(),
+  createdAt: timestamp("created_at").notNull()
+}, (t) => ({ byOwner: index("teams_owner").on(t.ownerId) }));
+var teamMembers = pgTable(
+  "team_members",
+  {
+    teamId: text("team_id").notNull(),
+    userId: text("user_id").notNull(),
+    role: text("role").notNull(),
+    joinedAt: timestamp("joined_at").notNull()
+  },
+  (t) => ({ pk: primaryKey({ columns: [t.teamId, t.userId] }), byUser: index("team_members_user").on(t.userId) })
+);
+var teamInvites = pgTable(
+  "team_invites",
+  {
+    id: text("id").primaryKey(),
+    teamId: text("team_id").notNull(),
+    email: text("email").notNull(),
+    role: text("role").notNull(),
+    tokenHash: text("token_hash").notNull().unique(),
+    expiresAt: timestamp("expires_at").notNull()
+  },
+  (t) => ({ byTeam: index("team_invites_team").on(t.teamId) })
+);
+var passkeys = pgTable(
+  "passkeys",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").notNull(),
+    publicKey: text("public_key").notNull(),
+    counter: integer("counter").notNull(),
+    name: text("name").notNull(),
+    createdAt: timestamp("created_at").notNull()
+  },
+  (t) => ({ byUser: index("passkeys_user").on(t.userId) })
+);
 
 // ../../node_modules/.pnpm/drizzle-orm@0.45.2_@electric-sql+pglite@0.3.16_@libsql+client@0.15.15_@prisma+client@7.8.0_typescript@6.0.3_/node_modules/drizzle-orm/mysql-core/foreign-keys.js
 var ForeignKeyBuilder2 = class {
@@ -3863,13 +4046,6 @@ var backupCodes2 = mysqlTable("backup_codes", {
   codeHash: text2("code_hash").notNull(),
   usedAt: datetime("used_at")
 });
-var refreshTokens2 = mysqlTable("refresh_tokens", {
-  id: text2("id").primaryKey(),
-  userId: text2("user_id").notNull(),
-  sessionId: text2("session_id").notNull(),
-  expiresAt: datetime("expires_at").notNull(),
-  createdAt: datetime("created_at").notNull()
-});
 
 // ../../node_modules/.pnpm/drizzle-orm@0.45.2_@electric-sql+pglite@0.3.16_@libsql+client@0.15.15_@prisma+client@7.8.0_typescript@6.0.3_/node_modules/drizzle-orm/sqlite-core/foreign-keys.js
 var ForeignKeyBuilder3 = class {
@@ -4474,10 +4650,96 @@ var sqliteTable = (name, columns, extraConfig) => {
   return sqliteTableBase(name, columns, extraConfig);
 };
 
+// ../../node_modules/.pnpm/drizzle-orm@0.45.2_@electric-sql+pglite@0.3.16_@libsql+client@0.15.15_@prisma+client@7.8.0_typescript@6.0.3_/node_modules/drizzle-orm/sqlite-core/indexes.js
+var IndexBuilderOn2 = class {
+  constructor(name, unique) {
+    this.name = name;
+    this.unique = unique;
+  }
+  static [entityKind] = "SQLiteIndexBuilderOn";
+  on(...columns) {
+    return new IndexBuilder2(this.name, columns, this.unique);
+  }
+};
+var IndexBuilder2 = class {
+  static [entityKind] = "SQLiteIndexBuilder";
+  /** @internal */
+  config;
+  constructor(name, columns, unique) {
+    this.config = {
+      name,
+      columns,
+      unique,
+      where: void 0
+    };
+  }
+  /**
+   * Condition for partial index.
+   */
+  where(condition) {
+    this.config.where = condition;
+    return this;
+  }
+  /** @internal */
+  build(table) {
+    return new Index2(this.config, table);
+  }
+};
+var Index2 = class {
+  static [entityKind] = "SQLiteIndex";
+  config;
+  constructor(config, table) {
+    this.config = { ...config, table };
+  }
+};
+function index2(name) {
+  return new IndexBuilderOn2(name, false);
+}
+
+// ../../node_modules/.pnpm/drizzle-orm@0.45.2_@electric-sql+pglite@0.3.16_@libsql+client@0.15.15_@prisma+client@7.8.0_typescript@6.0.3_/node_modules/drizzle-orm/sqlite-core/primary-keys.js
+function primaryKey2(...config) {
+  if (config[0].columns) {
+    return new PrimaryKeyBuilder2(config[0].columns, config[0].name);
+  }
+  return new PrimaryKeyBuilder2(config);
+}
+var PrimaryKeyBuilder2 = class {
+  static [entityKind] = "SQLitePrimaryKeyBuilder";
+  /** @internal */
+  columns;
+  /** @internal */
+  name;
+  constructor(columns, name) {
+    this.columns = columns;
+    this.name = name;
+  }
+  /** @internal */
+  build(table) {
+    return new PrimaryKey2(table, this.columns, this.name);
+  }
+};
+var PrimaryKey2 = class {
+  constructor(table, columns, name) {
+    this.table = table;
+    this.columns = columns;
+    this.name = name;
+  }
+  static [entityKind] = "SQLitePrimaryKey";
+  columns;
+  name;
+  getName() {
+    return this.name ?? `${this.table[SQLiteTable.Symbol.Name]}_${this.columns.map((column) => column.name).join("_")}_pk`;
+  }
+};
+
 // src/schema/drizzle-sqlite.ts
 var users3 = sqliteTable("users", {
   id: text3("id").primaryKey(),
   email: text3("email").notNull().unique(),
+  // #if rbac | abac
+  // without notNull, because drizzle-kit push would empty the table to add it later. Old rows get the default
+  role: text3("role").default("user"),
+  // #endif
   emailVerified: integer2("email_verified", { mode: "boolean" }).notNull().default(false),
   passwordHash: text3("password_hash"),
   failedLoginAttempts: integer2("failed_login_attempts").notNull().default(0),
@@ -4515,13 +4777,46 @@ var backupCodes3 = sqliteTable("backup_codes", {
   codeHash: text3("code_hash").notNull(),
   usedAt: integer2("used_at", { mode: "timestamp_ms" })
 });
-var refreshTokens3 = sqliteTable("refresh_tokens", {
+var teams2 = sqliteTable("teams", {
   id: text3("id").primaryKey(),
-  userId: text3("user_id").notNull(),
-  sessionId: text3("session_id").notNull(),
-  expiresAt: integer2("expires_at", { mode: "timestamp_ms" }).notNull(),
+  name: text3("name").notNull(),
+  ownerId: text3("owner_id").notNull(),
   createdAt: integer2("created_at", { mode: "timestamp_ms" }).notNull()
-});
+}, (t) => ({ byOwner: index2("teams_owner").on(t.ownerId) }));
+var teamMembers2 = sqliteTable(
+  "team_members",
+  {
+    teamId: text3("team_id").notNull(),
+    userId: text3("user_id").notNull(),
+    role: text3("role").notNull(),
+    joinedAt: integer2("joined_at", { mode: "timestamp_ms" }).notNull()
+  },
+  (t) => ({ pk: primaryKey2({ columns: [t.teamId, t.userId] }), byUser: index2("team_members_user").on(t.userId) })
+);
+var teamInvites2 = sqliteTable(
+  "team_invites",
+  {
+    id: text3("id").primaryKey(),
+    teamId: text3("team_id").notNull(),
+    email: text3("email").notNull(),
+    role: text3("role").notNull(),
+    tokenHash: text3("token_hash").notNull().unique(),
+    expiresAt: integer2("expires_at", { mode: "timestamp_ms" }).notNull()
+  },
+  (t) => ({ byTeam: index2("team_invites_team").on(t.teamId) })
+);
+var passkeys2 = sqliteTable(
+  "passkeys",
+  {
+    id: text3("id").primaryKey(),
+    userId: text3("user_id").notNull(),
+    publicKey: text3("public_key").notNull(),
+    counter: integer2("counter").notNull(),
+    name: text3("name").notNull(),
+    createdAt: integer2("created_at", { mode: "timestamp_ms" }).notNull()
+  },
+  (t) => ({ byUser: index2("passkeys_user").on(t.userId) })
+);
 
 // src/schema/index.ts
 function getRequiredTables(features) {
@@ -4540,8 +4835,11 @@ function getRequiredTables(features) {
         required.add("totp_credentials");
         required.add("backup_codes");
         break;
-      case "jwt":
-        required.add("refresh_tokens");
+      case "teams":
+        for (const table of ["teams", "team_members", "team_invites"]) required.add(table);
+        break;
+      case "passkeys":
+        required.add("passkeys");
         break;
       case "email-password":
         break;
@@ -4560,6 +4858,9 @@ function createAuthPlanConfig(ctx, selectedFeatures) {
   const unsupportedReasons = [];
   if (ctx.language.value === "javascript") {
     unsupportedReasons.push("JavaScript-only projects are not yet supported. Auth requires TypeScript.");
+  }
+  if (!features.some((f) => ["email-password", "magic-link"].includes(f) || f.startsWith("oauth-"))) {
+    unsupportedReasons.push("People need a way to create an account: add email-password, magic-link or an oauth provider.");
   }
   if (framework === "unknown") unsupportedReasons.push("Framework could not be detected. Run sedim init first.");
   if (orm === "none") unsupportedReasons.push("No ORM detected. Auth requires Drizzle or Prisma.");
@@ -4644,6 +4945,19 @@ function createAuthPlanConfig(ctx, selectedFeatures) {
     overwriteStrategy: "skip"
   });
   templates.push({
+    templateKey: "auth/adapters/framework/account",
+    outputPath: () => `${authDir}/adapters/framework/account.ts`,
+    overwriteStrategy: "skip"
+  });
+  for (const feature of ["teams", "passkeys"]) {
+    if (!needs(has(feature))) continue;
+    templates.push({
+      templateKey: `auth/adapters/framework/${feature}`,
+      outputPath: () => `${authDir}/adapters/framework/${feature}.ts`,
+      overwriteStrategy: "skip"
+    });
+  }
+  templates.push({
     templateKey: "auth/adapters/framework/operations",
     outputPath: () => `${authDir}/adapters/framework/operations.ts`,
     overwriteStrategy: "skip"
@@ -4672,9 +4986,10 @@ function createAuthPlanConfig(ctx, selectedFeatures) {
     overwriteStrategy: "skip"
   });
   const uiStyle = selectedFeatures.includes("tailwind") ? "tailwind" : selectedFeatures.includes("themed") ? "themed" : "headless";
+  const extraForms = [has("totp") && "TotpSetupForm", has("passkeys") && "Passkeys", has("teams") && "Teams"].filter((f) => f !== false);
   if (ctx.frontend && ctx.frontend.framework === "react" && framework !== "nextjs") {
     const fe = ctx.frontend;
-    const feAuthDir = `${fe.absPath}/src/sedim/auth`;
+    const feAuthDir = `${path.relative(ctx.projectRoot, fe.absPath).replaceAll("\\", "/")}/src/sedim/auth`;
     templates.push({
       templateKey: "auth/ui/auth-client",
       outputPath: () => `${feAuthDir}/auth-client.ts`,
@@ -4713,11 +5028,12 @@ function createAuthPlanConfig(ctx, selectedFeatures) {
         outputPath: () => `${feAuthDir}/TotpVerifyForm.tsx`,
         overwriteStrategy: "skip"
       });
-      templates.push({
-        templateKey: "auth/ui/TotpSetupForm",
-        outputPath: () => `${feAuthDir}/TotpSetupForm.tsx`,
-        overwriteStrategy: "skip"
-      });
+    }
+    if (extraForms.length > 0) {
+      for (const file of [...extraForms, "form-styles"]) {
+        const path2 = `${feAuthDir}/${file}.${file === "form-styles" ? "ts" : "tsx"}`;
+        templates.push({ templateKey: `auth/ui/${file}`, outputPath: () => path2, overwriteStrategy: "skip" });
+      }
     }
     if (uiStyle === "themed") {
       const themeVariant = selectedFeatures.find((f) => ["modern", "minimal", "colorful"].includes(f)) || "modern";
@@ -4767,11 +5083,12 @@ function createAuthPlanConfig(ctx, selectedFeatures) {
         outputPath: () => `${authDir}/ui/TotpVerifyForm.tsx`,
         overwriteStrategy: "skip"
       });
-      templates.push({
-        templateKey: "auth/ui/TotpSetupForm",
-        outputPath: () => `${authDir}/ui/TotpSetupForm.tsx`,
-        overwriteStrategy: "skip"
-      });
+    }
+    if (extraForms.length > 0) {
+      for (const file of [...extraForms, "form-styles"]) {
+        const path2 = `${authDir}/ui/${file}.${file === "form-styles" ? "ts" : "tsx"}`;
+        templates.push({ templateKey: `auth/ui/${file}`, outputPath: () => path2, overwriteStrategy: "skip" });
+      }
     }
     if (uiStyle === "themed") {
       const themeVariant = selectedFeatures.find((f) => ["modern", "minimal", "colorful"].includes(f)) || "modern";
@@ -4797,6 +5114,10 @@ function createAuthPlanConfig(ctx, selectedFeatures) {
         { templateKey: "auth/templates/pages/two-factor", outputPath: () => `${src}/app/two-factor/page.tsx`, overwriteStrategy: "ask" }
       );
     }
+    for (const page of [has("passkeys") && "passkeys", has("teams") && "teams", has("teams") && "join"]) {
+      if (!page) continue;
+      templates.push({ templateKey: `auth/templates/pages/${page}`, outputPath: () => `${src}/app/${page}/page.tsx`, overwriteStrategy: "ask" });
+    }
     if (selectedFeatures.includes("email-password")) {
       templates.push({
         templateKey: "auth/ui/pages/signup-page",
@@ -4821,16 +5142,36 @@ function createAuthPlanConfig(ctx, selectedFeatures) {
       outputPath: () => `${src}/sedim/testing.ts`,
       overwriteStrategy: "skip"
     });
+    if (has("email-password")) {
+      templates.push({
+        templateKey: "auth/templates/people",
+        outputPath: () => `${src}/sedim/people.ts`,
+        overwriteStrategy: "ask"
+      });
+      templates.push({
+        templateKey: "auth/templates/check",
+        outputPath: () => `${authDir}/check.ts`,
+        overwriteStrategy: "skip"
+      });
+      if (has("passkeys")) {
+        templates.push({
+          templateKey: "auth/templates/passkey-device",
+          outputPath: () => `${authDir}/passkey-device.ts`,
+          overwriteStrategy: "skip"
+        });
+      }
+    }
   }
   templates.push({
     templateKey: `auth/templates/adapter/${orm}`,
     outputPath: () => `${src}/sedim/auth-adapter.ts`,
     overwriteStrategy: "ask"
   });
-  if (orm === "drizzle") {
+  const dbFile = `${src}/db/index.ts`;
+  if (orm === "drizzle" && (ctx.structure.dbFile ?? dbFile) === dbFile) {
     templates.push({
       templateKey: "auth/db/client",
-      outputPath: () => `${src}/db/index.ts`,
+      outputPath: () => dbFile,
       overwriteStrategy: "skip"
       // never overwrite — user may have customised their db client
     });
@@ -4976,11 +5317,11 @@ function createAuthPlanConfig(ctx, selectedFeatures) {
   const dependencies = [];
   if (core["hash-password"]) dependencies.push("argon2@0.44");
   if (core["oidc"]) dependencies.push("jose");
+  if (needs(has("passkeys"))) dependencies.push("@simplewebauthn/server@13");
+  if (needs(has("passkeys")) && templates.some((t) => t.templateKey === "auth/ui/auth-client")) dependencies.push("@simplewebauthn/browser@13");
   const devDependencies = [];
-  if (features.includes("magic-link") || features.includes("email-password")) {
-    dependencies.push("nodemailer");
-    devDependencies.push("@types/nodemailer");
-  }
+  dependencies.push("nodemailer");
+  devDependencies.push("@types/nodemailer");
   if (templates.some((t) => t.templateKey === "auth/ui/TotpSetupForm")) {
     dependencies.push("qrcode");
     devDependencies.push("@types/qrcode");
@@ -5024,15 +5365,13 @@ function createAuthPlanConfig(ctx, selectedFeatures) {
       { key: "DISCORD_CLIENT_SECRET", description: "Discord OAuth client secret", required: true }
     );
   }
-  if (features.includes("magic-link") || features.includes("email-password")) {
-    envVars.push(
-      { key: "SMTP_HOST", description: "SMTP server hostname (e.g. smtp.resend.com)", required: true },
-      { key: "SMTP_PORT", description: "SMTP port \u2014 587 for TLS, 465 for SSL", example: "587", default: "587", required: true },
-      { key: "SMTP_USER", description: "SMTP username", required: true },
-      { key: "SMTP_PASS", description: "SMTP password or API key", required: true },
-      { key: "SMTP_FROM", description: "From address for auth emails", example: "auth@yourdomain.com", required: true }
-    );
-  }
+  envVars.push(
+    { key: "SMTP_HOST", description: "SMTP server hostname (e.g. smtp.resend.com)", required: true },
+    { key: "SMTP_PORT", description: "SMTP port \u2014 587 for TLS, 465 for SSL", example: "587", default: "587", required: true },
+    { key: "SMTP_USER", description: "SMTP username", required: true },
+    { key: "SMTP_PASS", description: "SMTP password or API key", required: true },
+    { key: "SMTP_FROM", description: "From address for auth emails", example: "auth@yourdomain.com", required: true }
+  );
   return {
     moduleName: "auth",
     version: "0.1.0",

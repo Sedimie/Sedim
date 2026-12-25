@@ -5,10 +5,12 @@ import { generateSQLiteDrizzleJson, generateSQLiteMigration } from 'drizzle-kit/
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { createDrizzleAdapter } from '../adapters/drizzle.js'
 import {
-  completeTotpLogin, confirmPasswordReset, createMagicLink, createPasswordResetToken, enableTotp, loginWithPassword,
-  signupWithPassword, startTotpSetup, verifyBackupCode, verifyMagicLink,
+  completeTotpLogin, confirmPasswordReset, createMagicLink, createPasswordResetToken, enableTotp, loginWithPassword, pendingMfaKey, pendingMfaUser, replacePassword,
+  signupWithPassword, startTotpSetup, startSession, validateRequest, verifyBackupCode, verifyMagicLink,
 } from '../adapters/framework/operations.js'
 import type { DatabaseAdapter } from '../adapters/types.js'
+import { hashPassword, rehashPassword } from '../core/hash-password.js'
+import { signPendingMfa } from '../core/totp-crypto.js'
 import { generateTotpCode } from '../core/totp.js'
 import * as schema from '../schema/drizzle-sqlite.js'
 
@@ -55,13 +57,13 @@ describe('codes and links work once, also at the same moment', () => {
 
   it('authenticator and backup codes', async () => {
     const u = await user()
-    const setup = await startTotpSetup(db, u, SECRET, 'app', { confirmEmailBefore2fa: false })
+    const setup = await startTotpSetup(db, u, SECRET, 'app')
     if (!setup.ok) throw new Error(setup.error)
     const code = (step: number) => generateTotpCode(setup.data.secret, Date.now() + step * 30_000)
     const on = await enableTotp(db, SECRET, u.id, setup.data.setupToken, code(-1))
     if (!on.ok) throw new Error(on.error)
-    expect(await wins(() => completeTotpLogin(db, SECRET, u.id, code(1)))).toBe(1)
-    expect(await wins(() => verifyBackupCode(db, u.id, on.data.backupCodes[0]!))).toBe(1)
+    expect(await wins(() => completeTotpLogin(db, SECRET, u, code(1)))).toBe(1)
+    expect(await wins(() => verifyBackupCode(db, u, on.data.backupCodes[0]!))).toBe(1)
   })
 })
 
@@ -118,4 +120,59 @@ describe('signup', () => {
     for (const bad of ['nope', 'a@b@c.io', 'a b@c.io', `${'a'.repeat(250)}@c.io`]) expect(await attempt(bad, PASSWORD)).toMatchObject({ status: 400, error: 'email-invalid' })
     for (const bad of ['1234567', 'x'.repeat(129)]) expect(await attempt('len@example.com', bad)).toMatchObject({ status: 400, error: 'password-length' })
   })
+})
+
+it('a login with the old password that is under way during a change does not stay signed in', async () => {
+  const created = await signupWithPassword(db, '1', 'race@example.com', 'the old password')
+  if (!created.ok) throw new Error(created.error)
+  const passwordHash = await hashPassword('the new password')
+  const { createSession } = db
+  // the password changes after the login checked the old one, and the server stops before it ends the sessions
+  db.createSession = async session => {
+    db.createSession = createSession
+    await createSession(session)
+    await db.updateUser(created.data.user.id, { passwordHash })
+  }
+  const late = await loginWithPassword(db, '1', 'race@example.com', 'the old password')
+  expect(late.ok && (await validateRequest(db, late.data.token))).toBeNull()
+  const next = await loginWithPassword(db, '1', 'race@example.com', 'the new password')
+  expect(next.ok && (await validateRequest(db, next.data.token))).toBeTruthy()
+
+  // the same password with newer parameters keeps everyone signed in
+  await db.updateUser(created.data.user.id, { passwordHash: await rehashPassword(passwordHash, 'the new password') })
+  expect(next.ok && (await validateRequest(db, next.data.token))).toBeTruthy()
+})
+
+it('a changed password also ends logins that still wait for a code', async () => {
+  const u = await user()
+  const cookie = signPendingMfa(u.id, pendingMfaKey(SECRET, u))
+  expect((await pendingMfaUser(db, cookie, SECRET))?.id).toBe(u.id)
+  await replacePassword(db, u.id, { passwordHash: await hashPassword('the new password') })
+  expect(await pendingMfaUser(db, cookie, SECRET)).toBeNull()
+  expect(await pendingMfaUser(db, undefined, SECRET)).toBeNull()
+})
+
+it('a signup works when only the answer of the database was lost', async () => {
+  const { createUser } = db
+  db.createUser = async data => {
+    db.createUser = createUser
+    await createUser(data)
+    throw new Error('connection lost')
+  }
+  expect((await signupWithPassword(db, 'ip', 'lost@example.com', PASSWORD)).ok).toBe(true)
+  expect(await signupWithPassword(db, 'ip', 'lost@example.com', PASSWORD)).toMatchObject({ error: 'email-taken' })
+})
+
+it('a password change that fails leaves the one who asked signed in', async () => {
+  const u = await user()
+  const { token, session } = await startSession(db, u)
+  const other = await startSession(db, u)
+  const { updateUser } = db
+  db.updateUser = async () => {
+    db.updateUser = updateUser
+    throw new Error('connection lost')
+  }
+  await expect(replacePassword(db, u.id, { passwordHash: 'new' }, session.id)).rejects.toThrow('connection lost')
+  expect(await validateRequest(db, token)).toMatchObject({ extended: false })
+  expect(await validateRequest(db, other.token)).toBeNull()
 })

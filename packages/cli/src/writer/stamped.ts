@@ -1,23 +1,33 @@
 import { createHash } from 'node:crypto'
 import path from 'node:path'
 import type { ModuleManifest } from '../planning/types'
-import { SEDIM_DIR } from '../shared/constants'
-import { exists, readJSON, readText, writeJSON } from '../shared/fs'
+import { CLI_VERSION, SEDIM_DIR } from '../shared/constants'
+import { exists, readJSON, readText, writeJSON, writeText } from '../shared/fs'
 
 // .sedim/stamped.json: what Sedim wrote here, so a later run can tell its own files from edited ones.
 interface Stamped {
   features: Record<string, string[]>
+  /** The Sedim version that last wrote each module. */
+  versions: Record<string, string>
   files: Record<string, string>
 }
 
 const file = (projectRoot: string) => path.join(projectRoot, SEDIM_DIR, 'stamped.json')
 
 async function read(projectRoot: string): Promise<Stamped> {
-  const empty: Stamped = { features: {}, files: {} }
+  const empty: Stamped = { features: {}, versions: {}, files: {} }
   if (!(await exists(file(projectRoot)))) return empty
   // unreadable means unknown, and then every file counts as edited
   return { ...empty, ...(await readJSON<Partial<Stamped>>(file(projectRoot)).catch(() => ({}))) }
 }
+
+/** A file of a frontend next to the project starts with ../, which must not lead out of .sedim. */
+export const sedimPath = (projectRoot: string, folder: 'base' | 'new', filePath: string) =>
+  path.join(projectRoot, SEDIM_DIR, folder, filePath.replaceAll('../', '_up/'))
+
+/** What Sedim wrote last, to merge a newer version into an edited file. .txt keeps linters and compilers out. */
+export const basePath = (projectRoot: string, filePath: string) =>
+  sedimPath(projectRoot, 'base', `${filePath}.txt`)
 
 const hash = (content: string) =>
   createHash('sha256').update(content.replace(/\r\n/g, '\n')).digest('hex')
@@ -29,6 +39,10 @@ export async function recordStamped(
 ): Promise<void> {
   const stamped = await read(projectRoot)
   stamped.files[filePath] = hash(content)
+  await writeText(basePath(projectRoot, filePath), content)
+  // stamped.json and base/ belong in git, so an upgrade works for the whole team
+  const ignore = path.join(projectRoot, SEDIM_DIR, '.gitignore')
+  if (!(await exists(ignore))) await writeText(ignore, 'new/\nlogs/\nsession.json\naudit.json\n')
   await writeJSON(file(projectRoot), stamped)
 }
 
@@ -48,6 +62,7 @@ export async function recordFeatures(
 ): Promise<void> {
   const stamped = await read(projectRoot)
   stamped.features[moduleName] = features
+  stamped.versions[moduleName] = CLI_VERSION
   await writeJSON(file(projectRoot), stamped)
 }
 
@@ -56,6 +71,36 @@ export async function installedFeatures(
   moduleName: string,
 ): Promise<string[]> {
   return (await read(projectRoot)).features[moduleName] ?? []
+}
+
+export async function installedModules(projectRoot: string): Promise<Record<string, string>> {
+  const { features, versions } = await read(projectRoot)
+  return Object.fromEntries(Object.keys(features).map(m => [m, versions[m] ?? 'unknown']))
+}
+
+/** The files whose Sedim version changed since it wrote them, and new ones. */
+export async function outdatedFiles(
+  projectRoot: string,
+  files: { path: string; content?: string }[],
+): Promise<string[]> {
+  const stamped = (await read(projectRoot)).files
+  const outdated: string[] = []
+  for (const { path: p, content } of files) {
+    if (content === undefined) continue
+    const known = stamped[p]
+    // not recorded but there: the app's own file, such as its database client
+    if (known ? known !== hash(content) : !(await exists(path.join(projectRoot, p))))
+      outdated.push(p)
+  }
+  return outdated
+}
+
+/** Files Sedim wrote and the user deleted. An upgrade does not bring them back. */
+export async function deletedFiles(projectRoot: string): Promise<Set<string>> {
+  const deleted = new Set<string>()
+  for (const p of Object.keys((await read(projectRoot)).files))
+    if (!(await exists(path.join(projectRoot, p)))) deleted.add(p)
+  return deleted
 }
 
 /** Versions before 1.1 kept no record, so the module's folder counts too. */
@@ -102,8 +147,8 @@ export function mergeFeatures(
 
 export function editedFilesNote(files: string[]): string {
   return [
-    'These files are yours or were changed by you, so they were kept. The Sedim versions are in .sedim/new:',
-    ...files.map(f => `  git diff --no-index ${f} .sedim/new/${f}`),
-    'Bring over what you need, or new features may not work.',
+    'These files have changes of yours that Sedim could not merge, so they were kept. The Sedim versions are in .sedim/new:',
+    ...files.map(f => `  git diff --no-index ${f} ${sedimPath('', 'new', f)}`),
+    'Bring over what you need now, or new features may not work. Sedim does not tell you about these changes again.',
   ].join('\n')
 }

@@ -100,10 +100,10 @@ describe('login protection', () => {
   it('limits wrong two-factor codes', async () => {
     const s = await signupWithPassword(db, '10.0.0.1', 'totp@example.com', PASSWORD)
     if (!s.ok) throw new Error(s.error)
-    const id = s.data.user.id
-    await db.createTotpCredential({ userId: id, secret: encryptTotpSecret(generateTotpSecret(), SECRET), lastUsedCounter: null })
+    const { user } = s.data
+    await db.createTotpCredential({ userId: user.id, secret: encryptTotpSecret(generateTotpSecret(), SECRET), lastUsedCounter: null })
     const attempt = async () => {
-      const r = await completeTotpLogin(db, SECRET, id, 'wrong!', '10.0.0.1')
+      const r = await completeTotpLogin(db, SECRET, user, 'wrong!', '10.0.0.1')
       return r.ok ? 'ok' : r.error
     }
     for (let i = 0; i < 5; i++) expect(await attempt()).toBe('totp-invalid')

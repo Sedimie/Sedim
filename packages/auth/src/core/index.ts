@@ -74,13 +74,10 @@ export type {
 export {
   createAccessToken,
   verifyAccessToken,
-  createRefreshToken,
-  hashRefreshToken,
   ACCESS_TOKEN_TTL_MS,
-  REFRESH_TOKEN_TTL_MS,
 } from './jwt.js'
 
-export type { JwtAccessToken, RefreshTokenRecord } from './jwt.js'
+export type { JwtAccessToken } from './jwt.js'
 
 export {
   sendEmail,

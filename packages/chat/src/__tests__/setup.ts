@@ -5,8 +5,10 @@ import { drizzle as libsql } from 'drizzle-orm/libsql'
 import { drizzle as pglite } from 'drizzle-orm/pglite'
 import { vi } from 'vitest'
 import { type Bus, MemoryBus } from '../bus'
-import { createChatHandler } from '../handler'
-import type { ChatRules } from '../service'
+import type { FileStore } from '../files'
+import type { Push } from '../push'
+import { type ChatConfig, createChatHandler } from '../handler'
+import { type ChatRules, createChatService } from '../service'
 import * as pgSchema from '../schema-pg'
 import * as sqliteSchema from '../schema'
 import type { ChatDb } from '../types'
@@ -34,12 +36,24 @@ export async function makeDb(dialect: Dialect): Promise<ChatDb> {
 
 export const PEOPLE = ['ann', 'ben', 'cat', 'dan']
 
-export function makeApp(db: ChatDb, options: { bus?: Bus; heartbeatMs?: number; rules?: ChatRules } = {}) {
+export function memoryFiles() {
+  const kept = new Map<string, Uint8Array>()
+  const store: FileStore = {
+    save: async (id, bytes) => void kept.set(id, bytes),
+    read: async id => kept.get(id) ?? null,
+    remove: async id => void kept.delete(id),
+  }
+  return { kept, store }
+}
+
+export function makeApp(db: ChatDb, options: { files?: FileStore; bus?: Bus; heartbeatMs?: number; rules?: ChatRules; push?: Push } = {}) {
   const signedOut = new Set<string>()
   const counts = new Map<string, number>()
   const person = (id: string) => (PEOPLE.includes(id) ? { id, name: id, email: `${id}@x.io` } : null)
-  const handler = createChatHandler({
+  const config: ChatConfig = {
     db,
+    ...(options.files && { files: options.files }),
+    ...(options.push && { push: options.push }),
     bus: options.bus ?? new MemoryBus(),
     basePath: '/chat',
     ...(options.rules && { rules: options.rules }),
@@ -54,7 +68,9 @@ export function makeApp(db: ChatDb, options: { bus?: Bus; heartbeatMs?: number; 
       counts.set(key, (counts.get(key) ?? 0) + 1)
       return counts.get(key)! <= max
     },
-  })
+  }
+  const handler = createChatHandler(config)
+  const chat = createChatService(config)
 
   async function call(user: string | null, method: string, path: string, body?: unknown, headers: Record<string, string> = {}) {
     const response = await handler(
@@ -91,7 +107,7 @@ export function makeApp(db: ChatDb, options: { bus?: Bus; heartbeatMs?: number; 
   const start = async (user: string, names: string[], title?: string) =>
     (await call(user, 'POST', '/conversations', { emails: names.map(n => `${n}@x.io`), ...(title && { title }) })).body.conversation
 
-  return { handler, call, listen, send, start, signedOut }
+  return { handler, chat, call, listen, send, start, signedOut }
 }
 
 export const soon = () => new Promise(resolve => setTimeout(resolve, 20))

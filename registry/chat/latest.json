@@ -3,22 +3,32 @@
   "version": "0.1.0",
   "layers": {
     "protocol": ["http", "server-sent-events"],
-    "logic": ["direct-messages", "groups", "read-marks", "typing", "blocking", "replies", "announcements", "rules"],
+    "logic": ["direct-messages", "groups", "read-marks", "typing", "blocking", "replies", "announcements", "files", "reactions", "search", "rules"],
     "persistence": {
-      "tables": ["chat_conversations", "chat_members", "chat_messages", "chat_blocks"],
+      "tables": ["chat_conversations", "chat_members", "chat_messages", "chat_reactions", "chat_files", "chat_blocks", "chat_push_devices"],
       "requires": ["users", "sessions"]
     },
     "contract": { "types": "./src/types.ts" },
     "adapter": { "frameworks": ["nextjs", "express", "hono", "fastify"], "orms": ["drizzle", "prisma"] },
     "delivery": { "stamps": ["schema", "config", "routes"] },
-    "ui": { "headless": true, "tailwind": false, "themes": [] }
+    "ui": { "headless": true, "tailwind": false, "themes": ["themed"] }
   },
   "features": {
+    "users": ["sedim-auth", "own-users"],
     "delivery": ["single-server", "redis"],
     "people": ["everyone", "separate-companies"],
-    "ui": ["styled", "headless"]
+    "ui": ["styled", "themed", "headless"],
+    "push": ["push"]
   },
   "featureMeta": {
+    "users": {
+      "prompt": "Who signs people in?",
+      "type": "select",
+      "options": {
+        "sedim-auth": { "label": "Sedim auth", "hint": "already connected" },
+        "own-users": { "label": "My own login", "hint": "you connect it in one file, chat-users.ts" }
+      }
+    },
     "delivery": {
       "prompt": "How many servers will run your app?",
       "type": "select",
@@ -40,11 +50,20 @@
       "type": "select",
       "options": {
         "styled": { "label": "Styled", "hint": "plain CSS with your colors, light and dark" },
+        "themed": { "label": "Themed", "hint": "the look of your themed auth" },
         "headless": { "label": "Unstyled", "hint": "same screen, you write the CSS" }
+      }
+    },
+    "push": {
+      "prompt": "Notifications while the chat is closed?",
+      "type": "select",
+      "allowNone": true,
+      "options": {
+        "push": { "label": "Yes, web push", "hint": "phones and computers, no account needed" }
       }
     }
   },
-  "requires": { "envVars": ["REDIS_URL"], "peerModules": ["auth"] },
+  "requires": { "envVars": ["REDIS_URL"], "peerModules": [] },
   "envVarMeta": {
     "REDIS_URL": {
       "description": "Redis that carries messages between your servers",

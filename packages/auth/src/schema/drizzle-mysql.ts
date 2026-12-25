@@ -48,14 +48,6 @@ export const backupCodes = mysqlTable('backup_codes', {
   usedAt: datetime('used_at'),
 })
 
-export const refreshTokens = mysqlTable('refresh_tokens', {
-  id: text('id').primaryKey(),
-  userId: text('user_id').notNull(),
-  sessionId: text('session_id').notNull(),
-  expiresAt: datetime('expires_at').notNull(),
-  createdAt: datetime('created_at').notNull(),
-})
-
 export const authSchema = {
   users,
   sessions,
@@ -63,5 +55,4 @@ export const authSchema = {
   oauthAccounts,
   totpCredentials,
   backupCodes,
-  refreshTokens,
 }

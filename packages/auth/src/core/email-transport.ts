@@ -181,6 +181,16 @@ export async function sendEmail(opts: EmailOptions, config: EmailTransportConfig
   const from = opts.from ?? config.defaultFrom ?? 'Sedim <noreply@sedim.dev>'
   const enriched = { ...opts, from }
 
+  // set by startApp in sedim/testing.ts, which reads the emails there. Tests never use a real mail service
+  const outbox = process.env['SEDIM_TEST_OUTBOX']
+  if (outbox) {
+    const { rename, writeFile } = await import('node:fs/promises')
+    const file = `${outbox}/${Date.now()}-${crypto.randomUUID()}`
+    await writeFile(file, JSON.stringify(enriched))
+    await rename(file, `${file}.json`) // so nobody reads half an email
+    return
+  }
+
   switch (config.transport) {
     case 'resend':
       if (!config.resend) throw new Error('Resend transport requires { apiKey }')
@@ -213,13 +223,13 @@ export function buildMagicLinkEmail(opts: { email: string; magicLinkUrl: string 
 <html>
 <head><meta charset="utf-8"></head>
 <body style="font-family: sans-serif; max-width: 480px; margin: 2rem auto; color: #111;">
-  <h2 style="color: #1a1a1a;">Sign in to Sedim</h2>
+  <h2 style="color: #1a1a1a;">Sign in</h2>
   <p>Click the link below to sign in${opts.email ? ` as <strong>${opts.email}</strong>` : ''}. It expires in 15 minutes.</p>
   <a href="${opts.magicLinkUrl}" style="display: inline-block; margin: 1.5rem 0; padding: 0.75rem 1.5rem; background: #2563eb; color: #fff; text-decoration: none; border-radius: 6px; font-weight: 600;">Sign in</a>
   <p style="color: #666; font-size: 0.875rem;">If you didn't request this, you can safely ignore this email.</p>
 </body>
 </html>`
-  const text = `Sign in to Sedim\n\nClick this link to sign in${opts.email ? ` as ${opts.email}` : ''}: ${opts.magicLinkUrl}\n\nIt expires in 15 minutes. If you didn't request this, ignore this email.`
+  const text = `Sign in\n\nClick this link to sign in${opts.email ? ` as ${opts.email}` : ''}: ${opts.magicLinkUrl}\n\nIt expires in 15 minutes. If you didn't request this, ignore this email.`
   return { to: opts.email, subject: 'Your sign-in link', html, text }
 }
 
@@ -252,3 +262,31 @@ export function buildVerifyEmail(opts: { email: string; verifyUrl: string }): Em
   const text = `Confirm your email\n\nOpen this link in the browser where you are signed in: ${opts.verifyUrl}\n\nIt expires in 1 hour. If you didn't request this, ignore this email.`
   return { to: opts.email, subject: 'Confirm your email', html, text }
 }
+
+export function buildEmailChangeEmail(opts: { email: string; url: string }): EmailOptions {
+  return {
+    to: opts.email,
+    subject: 'Confirm your new email',
+    html: `<p>Open this link in the browser where you are signed in. It expires in 1 hour.</p><p><a href="${opts.url}">Use this address for my account</a></p><p>If you didn't request this, ignore this email.</p>`,
+    text: `Open this link in the browser where you are signed in, to use this address for your account: ${opts.url}\n\nIt expires in 1 hour. If you didn't request this, ignore this email.`,
+  }
+}
+
+/** Tells people about a change to their account, in case it was not them. */
+export function buildNoticeEmail(opts: { email: string; message: string }): EmailOptions {
+  return { to: opts.email, subject: 'Your account', html: `<p>${opts.message}</p>`, text: opts.message }
+}
+// #if teams
+
+const escapeHtml = (text: string) => text.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`)
+
+export function buildTeamInviteEmail(opts: { email: string; team: string; from: string; url: string }): EmailOptions {
+  const [team, from] = [escapeHtml(opts.team), escapeHtml(opts.from)]
+  return {
+    to: opts.email,
+    subject: `Invitation to ${opts.team}`,
+    html: `<p>${from} invited you to the team ${team}.</p><p><a href="${opts.url}">Join the team</a></p><p>The link works for 7 days, for an account with this email address.</p>`,
+    text: `${opts.from} invited you to the team ${opts.team}. Join it here: ${opts.url}\n\nThe link works for 7 days, for an account with this email address.`,
+  }
+}
+// #endif

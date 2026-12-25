@@ -13,9 +13,16 @@ const sha256Hex = (text: string) => createHash('sha256').update(text).digest('he
 /**
  * Generates a session token to send to the client (cookie value).
  * Never store this directly — store hashSessionToken(token) instead.
+ * With a tag it only works as long as the account has the password of that tag.
  */
-export function generateSessionToken(): string {
-  return randomString(LOWER_ALNUM, 40)
+export function generateSessionToken(tag?: string): string {
+  const token = randomString(LOWER_ALNUM, 40)
+  return tag === undefined ? token : `${token}.${tag}`
+}
+
+/** Changes with every new password, also with the same one again. Made of the salt, which is random and no secret. */
+export function passwordTag(passwordHash: string | null): string {
+  return sha256Hex(passwordHash?.split('$')[4] ?? passwordHash ?? '').slice(0, 16)
 }
 
 /**

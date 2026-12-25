@@ -1,11 +1,13 @@
 // ── Auth models ───────────────────────────────────────────────
-// Copy these into prisma/schema.prisma, then run: npx prisma migrate dev
-// If you already have a User model, add the missing fields and relations to it.
+// sedim add and sedim upgrade put what is missing here into your Prisma schema. Then run: npx prisma migrate dev
 // Keep every model, also for features you did not select: the login code uses them.
 
 model User {
   id                  String    @id @default(cuid())
   email               String    @unique
+  // #if rbac | abac
+  role                String    @default("user")
+  // #endif
   emailVerified       Boolean   @default(false)
   passwordHash        String?
   failedLoginAttempts Int       @default(0)
@@ -17,7 +19,12 @@ model User {
   oauthAccounts  OAuthAccount[]
   totpCredential TotpCredential?
   backupCodes    BackupCode[]
-  refreshTokens  RefreshToken[]
+  // #if teams
+  teams          TeamMember[]
+  // #endif
+  // #if passkeys
+  passkeys       Passkey[]
+  // #endif
 }
 
 model Session {
@@ -28,7 +35,6 @@ model Session {
   createdAt DateTime @default(now())
 
   user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
-  refreshTokens RefreshToken[]
 
   @@index([userId])
 }
@@ -77,16 +83,58 @@ model BackupCode {
   @@index([userId])
 }
 
-// JWT refresh tokens
-model RefreshToken {
-  id        String   @id // hashed token
-  userId    String
-  sessionId String
-  expiresAt DateTime
-  createdAt DateTime @default(now())
+// #if teams
 
-  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
-  session Session @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+model Team {
+  id        String   @id
+  name      String
+  ownerId   String
+  createdAt DateTime
+
+  members TeamMember[]
+  invites TeamInvite[]
+
+  @@index([ownerId])
+}
+
+model TeamMember {
+  teamId   String
+  userId   String
+  role     String
+  joinedAt DateTime
+
+  team Team @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([teamId, userId])
+  @@index([userId])
+}
+
+model TeamInvite {
+  id        String   @id
+  teamId    String
+  email     String
+  role      String
+  tokenHash String   @unique
+  expiresAt DateTime
+
+  team Team @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  @@index([teamId])
+}
+// #endif
+// #if passkeys
+
+model Passkey {
+  id        String   @id
+  userId    String
+  publicKey String   /// On MySQL add @db.Text
+  counter   Int
+  name      String
+  createdAt DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
 }
+// #endif

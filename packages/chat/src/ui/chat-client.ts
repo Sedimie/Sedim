@@ -7,6 +7,14 @@ const env = (import.meta as { env?: Record<string, string | undefined> }).env
 const API_URL = (typeof process === 'undefined' ? undefined : process.env['NEXT_PUBLIC_API_URL']) ?? env?.['VITE_API_URL'] ?? ''
 const BASE = `${API_URL}{{API_BASE_PATH}}`
 
+export interface ChatFile {
+  id: string
+  name: string
+  type: string
+  /** In bytes. */
+  size: number
+}
+
 export interface ChatMessage {
   id: string
   conversationId: string
@@ -16,6 +24,8 @@ export interface ChatMessage {
   body: string
   /** The message it answers. No sender and text if you may not see that one. */
   replyTo: { id: string; senderId: string | null; body: string } | null
+  files: ChatFile[]
+  reactions: { emoji: string; userIds: string[] }[]
   createdAt: string
   editedAt: string | null
   deletedAt: string | null
@@ -44,6 +54,7 @@ export interface ChatConversation {
 export type ChatEvent =
   | { type: 'message'; message: ChatMessage }
   | { type: 'message-changed'; message: ChatMessage }
+  | { type: 'reaction'; conversationId: string; messageId: string; userId: string; emoji: string; on: boolean }
   | { type: 'read'; conversationId: string; userId: string; seq: number }
   | { type: 'typing'; conversationId: string; userId: string }
   | { type: 'conversation'; conversationId: string }
@@ -56,12 +67,14 @@ export class ChatRequestError extends Error {
   }
 }
 
-async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const response = await fetch(BASE + path, {
+const call = <T>(method: string, path: string, body?: unknown): Promise<T> =>
+  request(path, {
     method,
-    credentials: 'include',
     ...(method !== 'GET' && { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body ?? {}) }),
-  }).catch(() => {
+  })
+
+async function request<T>(path: string, init: RequestInit): Promise<T> {
+  const response = await fetch(BASE + path, { credentials: 'include', ...init }).catch(() => {
     throw new ChatRequestError('network-error')
   })
   const answer = await response.json().catch(() => ({}))
@@ -83,12 +96,28 @@ export const chatApi = {
   messages: (id: string, before?: number) =>
     call<{ messages: ChatMessage[] }>('GET', `${at(id)}/messages${before === undefined ? '' : `?before=${before}`}`).then(r => r.messages),
   /** Safe to repeat with the same clientId. */
-  send: (id: string, body: string, clientId: string, replyTo?: string) =>
-    call<{ message: ChatMessage }>('POST', `${at(id)}/messages`, { body, clientId, replyTo }).then(r => r.message),
+  send: (id: string, body: string, clientId: string, replyTo?: string, files?: string[]) =>
+    call<{ message: ChatMessage }>('POST', `${at(id)}/messages`, { body, clientId, replyTo, files }).then(r => r.message),
   edit: (messageId: string, body: string) =>
     call<{ message: ChatMessage }>('PATCH', `/messages/${encodeURIComponent(messageId)}`, { body }).then(r => r.message),
   remove: (messageId: string) =>
     call<{ message: ChatMessage }>('DELETE', `/messages/${encodeURIComponent(messageId)}`).then(r => r.message),
+  react: (messageId: string, emoji: string, on: boolean) => {
+    const path = `/messages/${encodeURIComponent(messageId)}/reactions`
+    return on ? call('POST', path, { emoji }) : call('DELETE', `${path}/${encodeURIComponent(emoji)}`)
+  },
+  /** Stores a file. Send its id with the next message. */
+  upload: (id: string, file: File) =>
+    request<{ file: ChatFile }>(`${at(id)}/files`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/octet-stream', 'x-file-name': encodeURIComponent(file.name), 'x-file-type': file.type },
+      body: file,
+    }).then(r => r.file),
+  /** For the src of an image, or the href of a download. */
+  fileUrl: (fileId: string) => `${BASE}/files/${encodeURIComponent(fileId)}`,
+  /** Newest first. Pass `next` as `before` for older ones. */
+  search: (text: string, options: { conversation?: string; before?: string } = {}) =>
+    call<{ messages: ChatMessage[]; next: string | null }>('GET', `/search?${new URLSearchParams({ text, ...options })}`),
   read: (id: string, seq: number) => call('POST', `${at(id)}/read`, { seq }),
   typing: (id: string) => call('POST', `${at(id)}/typing`),
   addMember: (id: string, email: string) => call('POST', `${at(id)}/members`, { email }),
@@ -97,6 +126,39 @@ export const chatApi = {
   block: (userId: string) => call('POST', '/blocks', { userId }),
   unblock: (userId: string) => call('DELETE', `/blocks/${encodeURIComponent(userId)}`),
 }
+
+// #if push
+export type PushState = 'on' | 'off' | 'blocked' | 'unsupported'
+
+const browserPush = async () => (await navigator.serviceWorker.register('/chat-sw.js')).pushManager
+
+export async function pushState(): Promise<PushState> {
+  // on iPhones it exists only after the site was added to the home screen
+  if (!('serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window)) return 'unsupported'
+  if (Notification.permission === 'denied') return 'blocked'
+  const subscription = await (await browserPush()).getSubscription()
+  if (!subscription) return 'off'
+  await call('POST', '/push', { subscription }) // the server forgets it at sign-out
+  return 'on'
+}
+
+/** Has to run on a click, because the browser asks for permission. */
+export async function setPush(on: boolean): Promise<PushState> {
+  const push = await browserPush()
+  const known = await push.getSubscription()
+  if (known) {
+    // also before turning it on: it may be from an older key
+    await call('POST', '/push', { subscription: known, on: false })
+    await known.unsubscribe()
+  }
+  if (!on) return 'off'
+  if ((await Notification.requestPermission()) !== 'granted') return pushState()
+  const { publicKey } = await call<{ publicKey: string }>('GET', '/push')
+  const subscription = await push.subscribe({ userVisibleOnly: true, applicationServerKey: publicKey })
+  await call('POST', '/push', { subscription })
+  return 'on'
+}
+// #endif
 
 const version = (m: ChatMessage) => `${m.deletedAt ? 1 : 0}${m.editedAt ?? ''}`
 
@@ -112,6 +174,17 @@ export function mergeMessages(known: ChatMessage[], incoming: ChatMessage[]): Ch
     if (!old || version(message) >= version(old)) all.set(message.seq, message)
   }
   return [...all.values()].sort((a, b) => a.seq - b.seq)
+}
+
+/** Adds or takes back one person's reaction. */
+export function withReaction(m: ChatMessage, userId: string, emoji: string, on: boolean): ChatMessage {
+  const known = m.reactions.some(r => r.emoji === emoji) ? m.reactions : [...m.reactions, { emoji, userIds: [] }]
+  const reactions = known.map(r => {
+    if (r.emoji !== emoji) return r
+    const others = r.userIds.filter(id => id !== userId)
+    return { emoji, userIds: on ? [...others, userId] : others }
+  })
+  return { ...m, reactions: reactions.filter(r => r.userIds.length > 0) }
 }
 
 /** Moves a member's read mark forward. Events can arrive out of order, so it never moves back. */
