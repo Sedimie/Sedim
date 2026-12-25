@@ -85,4 +85,18 @@ export const chatBlocks = sqliteTable(
   t => ({ pk: primaryKey({ columns: [t.blockerId, t.blockedId] }) }),
 )
 
+// #if push
+export const chatPushDevices = sqliteTable(
+  'chat_push_devices',
+  {
+    endpoint: text('endpoint').primaryKey(),
+    userId: text('user_id').notNull(),
+    sessionId: text('session_id').notNull(),
+    p256dh: text('p256dh').notNull(),
+    auth: text('auth').notNull(),
+  },
+  t => ({ byUser: index('chat_push_devices_user').on(t.userId) }),
+)
+
+// #endif
 export type Db = Pick<BaseSQLiteDatabase<'sync' | 'async', unknown>, 'select' | 'insert' | 'update' | 'delete'>

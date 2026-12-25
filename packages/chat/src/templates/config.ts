@@ -12,6 +12,9 @@ import { chatDb } from '../chat-adapter.js'
 import { type Bus, MemoryBus, RedisBus } from './bus.js'
 import { DiskFiles } from './files.js'
 import { type ChatConfig, createChatHandler } from './handler.js'
+// #if push
+import { createPush } from './push.js'
+// #endif
 import { chatRules } from './rules.js'
 import { createChatService } from './service.js'
 
@@ -42,12 +45,23 @@ function readCookie(request: Request, name: string): string | null {
   return pair ? decodeURIComponent(pair.slice(name.length + 1)) : null
 }
 
+// #if push
+const sessionOf = async (request: Request) => (await validateRequest(auth.db, readCookie(request, auth.cookieName)))?.session.id ?? null
+async function isLive(sessionId: string, userId: string): Promise<boolean> {
+  const session = await auth.db.findSession(sessionId)
+  return session?.userId === userId && session.expiresAt > new Date()
+}
+
+// #endif
 const chatConfig: ChatConfig = {
   db: chatDb,
   rules: chatRules,
   bus: shared.sedimChatBus,
   // Attachments. A folder is right for one server. For several or serverless, see AGENTS.md. Remove it for no attachments
   files: new DiskFiles(process.env['CHAT_FILES_DIR'] ?? 'chat-files'),
+  // #if push
+  push: createPush({ db: chatDb, secret: auth.secret, siteUrl: auth.appUrl, sessionOf, isLive }),
+  // #endif
   // Must be the path where the routes are mounted.
   basePath: '{{API_BASE_PATH}}',
   getUserId: async request => (await validateRequest(auth.db, readCookie(request, auth.cookieName)))?.user.id ?? null,

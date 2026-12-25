@@ -72,6 +72,18 @@ export interface MessageRange {
 }
 
 /** What chat needs from the database. */
+// #if push
+/** A browser that gets notifications. */
+export interface PushDevice {
+  /** Where its push service takes them. */
+  endpoint: string
+  userId: string
+  sessionId: string
+  p256dh: string
+  auth: string
+}
+
+// #endif
 export interface ChatDb {
   createConversation(conversation: Conversation): Promise<void>
   findConversation(id: string): Promise<Conversation | null>
@@ -116,7 +128,14 @@ export interface ChatDb {
   attachFiles(ids: string[], message: Pick<Message, 'id' | 'conversationId' | 'senderId'>): Promise<void>
   removeFiles(ids: string[]): Promise<void>
 
-  /** Empties all messages of a person and removes their reactions and blocks. */
+  // #if push
+  /** Replaces what is stored for the same endpoint. */
+  savePushDevice(device: PushDevice): Promise<void>
+  removePushDevice(endpoint: string): Promise<void>
+  listPushDevices(userIds: string[]): Promise<PushDevice[]>
+
+  // #endif
+  /** Empties all messages of a person and removes their reactions, blocks and devices. */
   erasePerson(userId: string): Promise<void>
 
   block(blockerId: string, blockedId: string): Promise<void>

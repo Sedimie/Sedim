@@ -111,3 +111,14 @@ test('block and unblock', async () => {
   await ok(ann.delete(`${CHAT}/blocks/${me}`), 'unblock')
   await send(cat, chat.id, 'hey')
 })
+// #if push
+
+test('notifications can be turned on and off', async () => {
+  const ann = await newPerson(app, 'chat-push@example.com')
+  const { publicKey } = (await ann.get(`${CHAT}/push`)).body
+  assert.equal(Buffer.from(publicKey, 'base64url').length, 65)
+  const subscription = { endpoint: 'https://fcm.googleapis.com/fcm/send/check', keys: { p256dh: publicKey, auth: 'AAAAAAAAAAAAAAAAAAAAAA' } }
+  assert.equal((await ann.post(`${CHAT}/push`, { subscription })).status, 200)
+  assert.equal((await ann.post(`${CHAT}/push`, { subscription, on: false })).status, 200)
+})
+// #endif

@@ -15,7 +15,12 @@ export function createChatPlanConfig(ctx: DetectedContext, features: string[]): 
   const orm = ctx.orm.value
   const mount = MOUNT[framework]
 
+  const push = features.includes('push')
+  const themed = features.includes('themed')
+  const tokens = framework === 'nextjs' ? path.join(ctx.projectRoot, src, 'sedim/auth/ui/tokens.css') : `${ctx.frontend?.absPath}/src/sedim/auth/tokens.css`
+
   const problems = [
+    themed && !existsSync(tokens) && 'A themed chat takes its look from themed auth. Run `sedim add auth --with themed` first, or choose styled.',
     !ctx.supports?.includes('feature-blocks') && 'Chat needs a newer Sedim: npm install -g @sedim/cli@latest',
     !existsSync(path.join(ctx.projectRoot, src, 'sedim/auth/config.ts')) && 'Chat uses Sedim auth for its users. Run `sedim add auth` first.',
     ctx.language.value === 'javascript' && 'JavaScript projects are not supported yet. Chat needs TypeScript.',
@@ -41,6 +46,7 @@ export function createChatPlanConfig(ctx: DetectedContext, features: string[]): 
     file('templates/rules', `${dir}/rules.ts`, 'ask'),
     file('templates/AGENTS.md', `${dir}/AGENTS.md`),
   ]
+  if (push) templates.push(file('push', `${dir}/push.ts`))
   if (framework === 'express' || framework === 'fastify') templates.push(file('node', `${dir}/node.ts`))
   if (framework === 'nextjs') {
     templates.push(
@@ -58,7 +64,12 @@ export function createChatPlanConfig(ctx: DetectedContext, features: string[]): 
       file('ui/use-chat', `${uiDir}/use-chat.ts`),
       file('ui/Chat', `${uiDir}/Chat.tsx`),
     )
-    if (features.includes('styled')) templates.push(file('ui/chat.css', `${uiDir}/chat.css`))
+    if (features.includes('styled') || themed) templates.push(file('ui/chat.css', `${uiDir}/chat.css`))
+    if (themed) templates.push(file('ui/chat-theme.css', `${uiDir}/chat-theme.css`))
+    if (push) {
+      const root = framework === 'nextjs' ? '' : `${ctx.frontend!.absPath}/`
+      templates.push(file('ui/PushButton', `${uiDir}/PushButton.tsx`), file('ui/chat-sw.js', `${root}public/chat-sw.js`))
+    }
   }
 
   const entry = (c: DetectedContext) => c.codeArchitecture.appEntrypoint?.file ?? null
@@ -74,12 +85,12 @@ export function createChatPlanConfig(ctx: DetectedContext, features: string[]): 
           inject('route', { payload: mount.route, anchor: mount.anchor, position: 'before' }),
         ]
       : [],
-    dependencies: features.includes('redis') ? ['ioredis'] : [],
-    devDependencies: [],
+    dependencies: [...(features.includes('redis') ? ['ioredis'] : []), ...(push ? ['web-push@3'] : [])],
+    devDependencies: push ? ['@types/web-push@3'] : [],
     envVars: features.includes('redis')
       ? [{ key: 'REDIS_URL', description: 'Redis that carries messages between your servers', example: 'redis://localhost:6379', required: true }]
       : [],
-    schemaTables: ['chat_conversations', 'chat_members', 'chat_messages', 'chat_reactions', 'chat_files', 'chat_blocks'],
+    schemaTables: ['chat_conversations', 'chat_members', 'chat_messages', 'chat_reactions', 'chat_files', 'chat_blocks', ...(push ? ['chat_push_devices'] : [])],
     peerContracts: [{ module: 'auth', provides: ['users', 'sessions'], required: true }],
     ...(problems.length > 0 && { _unsupportedReasons: problems }),
   }

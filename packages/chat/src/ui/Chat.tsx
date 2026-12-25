@@ -5,6 +5,9 @@
 
 import { type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from 'react'
 import { type ChatConversation, type ChatMessage, chatApi } from './chat-client'
+// #if push
+import { PushButton } from './PushButton'
+// #endif
 import { type UseChat, useChat } from './use-chat'
 
 const ERRORS: Record<string, string> = {
@@ -48,6 +51,11 @@ export function Chat() {
       <aside className="chat-list" aria-label="Conversations">
         <header>
           <h2>Messages</h2>
+          {
+            // #if push
+            <PushButton />
+            // #endif
+          }
           <button type="button" onClick={() => setStarting(true)}>
             New
           </button>

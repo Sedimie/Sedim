@@ -162,6 +162,16 @@ export function createChatHandler(config: ChatConfig): ChatHandler {
       }
       case 'GET files/:id':
         return fileResponse(await chat.download(userId, id!))
+      // #if push
+      case 'GET push':
+      case 'POST push': {
+        if (!config.push) throw new ChatError(404, 'not-found')
+        if (request.method === 'GET') return { publicKey: config.push.publicKey }
+        const problem = await config.push.set(userId, request, input['subscription'], input['on'] !== false)
+        if (problem) throw new ChatError(400, problem)
+        return
+      }
+      // #endif
       case 'GET blocks':
         return { blocked: await chat.listBlocked(userId) }
       case 'POST blocks':

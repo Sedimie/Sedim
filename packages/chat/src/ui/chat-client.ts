@@ -127,6 +127,39 @@ export const chatApi = {
   unblock: (userId: string) => call('DELETE', `/blocks/${encodeURIComponent(userId)}`),
 }
 
+// #if push
+export type PushState = 'on' | 'off' | 'blocked' | 'unsupported'
+
+const browserPush = async () => (await navigator.serviceWorker.register('/chat-sw.js')).pushManager
+
+export async function pushState(): Promise<PushState> {
+  // on iPhones it exists only after the site was added to the home screen
+  if (!('serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window)) return 'unsupported'
+  if (Notification.permission === 'denied') return 'blocked'
+  const subscription = await (await browserPush()).getSubscription()
+  if (!subscription) return 'off'
+  await call('POST', '/push', { subscription }) // the server forgets it at sign-out
+  return 'on'
+}
+
+/** Has to run on a click, because the browser asks for permission. */
+export async function setPush(on: boolean): Promise<PushState> {
+  const push = await browserPush()
+  const known = await push.getSubscription()
+  if (known) {
+    // also before turning it on: it may be from an older key
+    await call('POST', '/push', { subscription: known, on: false })
+    await known.unsubscribe()
+  }
+  if (!on) return 'off'
+  if ((await Notification.requestPermission()) !== 'granted') return pushState()
+  const { publicKey } = await call<{ publicKey: string }>('GET', '/push')
+  const subscription = await push.subscribe({ userVisibleOnly: true, applicationServerKey: publicKey })
+  await call('POST', '/push', { subscription })
+  return 'on'
+}
+// #endif
+
 const version = (m: ChatMessage) => `${m.deletedAt ? 1 : 0}${m.editedAt ?? ''}`
 
 /** Adds messages by number. An answer that arrives late cannot undo a newer edit. */

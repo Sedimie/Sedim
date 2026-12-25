@@ -4,6 +4,9 @@
 
 import type { Bus } from './bus.js'
 import type { FileStore } from './files.js'
+// #if push
+import type { Push } from './push.js'
+// #endif
 import type { ChatDb, ChatEvent, ChatFile, Conversation, Member, Message, MessageView, Reaction } from './types.js'
 
 export const PAGE_SIZE = 50
@@ -79,6 +82,9 @@ export interface ChatServiceConfig {
   rules?: ChatRules
   /** Without it there are no attachments. */
   files?: FileStore
+  // #if push
+  push?: Push
+  // #endif
 }
 
 export class ChatError extends Error {
@@ -133,7 +139,8 @@ function show(
   }
 }
 
-export function createChatService({ db, bus, limit, rules = {}, files: store, ...users }: ChatServiceConfig) {
+export function createChatService(config: ChatServiceConfig) {
+  const { db, bus, limit, rules = {}, files: store, ...users } = config
   const named = async (found: ChatPerson | null) =>
     found && rules.nameOf ? { ...found, name: await rules.nameOf({ id: found.id, email: found.email }) } : found
   const findUserById = async (id: string) => named(await users.findUserById(id))
@@ -308,8 +315,16 @@ export function createChatService({ db, bus, limit, rules = {}, files: store, ..
     const more = { files, reactions: [] }
     const readers = await tellMessage('message', message, more)
     const shown = show(message, answered ?? undefined, member.joinedSeq, more)
+    const others = readers.filter(id => id !== userId)
+    // #if push
+    const preview = shown.body || 'Sent a file'
+    const notice = conversation.title ? { title: conversation.title, body: `${member.name}: ${preview}` } : { title: member.name, body: preview }
+    void config.push
+      ?.notify(others, { ...notice, body: notice.body.slice(0, 200), conversationId })
+      .catch(err => console.error('[sedim/chat] push failed:', err))
+    // #endif
     // the message is stored, so a failing notification must not look like a failed send
-    void (async () => rules.afterSend?.({ message: shown, conversation, to: readers.filter(id => id !== userId) }))().catch(err =>
+    void (async () => rules.afterSend?.({ message: shown, conversation, to: others }))().catch(err =>
       console.error('[sedim/chat] afterSend failed:', err),
     )
     return shown

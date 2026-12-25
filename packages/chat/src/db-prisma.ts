@@ -2,6 +2,9 @@
 // The chat queries, written with Prisma.
 
 import type { ChatDb, ChatFile, Conversation, Member, Message, Reaction } from './types.js'
+// #if push
+import type { PushDevice } from './types.js'
+// #endif
 
 type Where = Record<string, unknown>
 interface Model {
@@ -21,6 +24,9 @@ export interface ChatPrisma {
   chatBlock: Model
   chatReaction: Model
   chatFile: Model
+  // #if push
+  chatPushDevice: Model
+  // #endif
 }
 
 /** Returns false if the row exists already. */
@@ -37,6 +43,9 @@ async function insert(model: Model, data: object): Promise<boolean> {
 // your client is typed by your own schema, so its models are narrowed here once
 export function createChatDb(client: object): ChatDb {
   const { chatConversation, chatMember, chatMessage, chatBlock, chatReaction, chatFile } = client as ChatPrisma
+  // #if push
+  const { chatPushDevice } = client as ChatPrisma
+  // #endif
   const conversation = (where: Where) => chatConversation.findUnique({ where }) as Promise<Conversation | null>
 
   async function setRead(conversationId: string, userId: string, seq: number): Promise<void> {
@@ -161,7 +170,23 @@ export function createChatDb(client: object): ChatDb {
       await chatFile.deleteMany({ where: { id: { in: ids } } })
     },
 
+    // #if push
+    async savePushDevice(device) {
+      await chatPushDevice.deleteMany({ where: { endpoint: device.endpoint } })
+      await insert(chatPushDevice, device)
+    },
+    async removePushDevice(endpoint) {
+      await chatPushDevice.deleteMany({ where: { endpoint } })
+    },
+    async listPushDevices(userIds) {
+      return (await chatPushDevice.findMany({ where: { userId: { in: userIds } } })) as PushDevice[]
+    },
+
+    // #endif
     async erasePerson(userId) {
+      // #if push
+      await chatPushDevice.deleteMany({ where: { userId } })
+      // #endif
       await chatMessage.updateMany({ where: { senderId: userId, deletedAt: null }, data: { body: '', deletedAt: new Date() } })
       await chatReaction.deleteMany({ where: { userId } })
       await chatBlock.deleteMany({ where: { OR: [{ blockerId: userId }, { blockedId: userId }] } })

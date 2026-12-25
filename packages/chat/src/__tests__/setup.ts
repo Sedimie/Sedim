@@ -6,6 +6,7 @@ import { drizzle as pglite } from 'drizzle-orm/pglite'
 import { vi } from 'vitest'
 import { type Bus, MemoryBus } from '../bus'
 import type { FileStore } from '../files'
+import type { Push } from '../push'
 import { type ChatConfig, createChatHandler } from '../handler'
 import { type ChatRules, createChatService } from '../service'
 import * as pgSchema from '../schema-pg'
@@ -45,13 +46,14 @@ export function memoryFiles() {
   return { kept, store }
 }
 
-export function makeApp(db: ChatDb, options: { files?: FileStore; bus?: Bus; heartbeatMs?: number; rules?: ChatRules } = {}) {
+export function makeApp(db: ChatDb, options: { files?: FileStore; bus?: Bus; heartbeatMs?: number; rules?: ChatRules; push?: Push } = {}) {
   const signedOut = new Set<string>()
   const counts = new Map<string, number>()
   const person = (id: string) => (PEOPLE.includes(id) ? { id, name: id, email: `${id}@x.io` } : null)
   const config: ChatConfig = {
     db,
     ...(options.files && { files: options.files }),
+    ...(options.push && { push: options.push }),
     bus: options.bus ?? new MemoryBus(),
     basePath: '/chat',
     ...(options.rules && { rules: options.rules }),

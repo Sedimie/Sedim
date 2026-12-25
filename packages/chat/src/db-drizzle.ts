@@ -3,6 +3,9 @@
 
 import { and, asc, desc, eq, getTableColumns, gt, inArray, isNull, lt, or, type SQL, sql } from 'drizzle-orm'
 import { chatBlocks, chatConversations, chatFiles, chatMembers, chatMessages, chatReactions, type Db } from './schema.js'
+// #if push
+import { chatPushDevices } from './schema.js'
+// #endif
 import type { ChatDb } from './types.js'
 
 export function createChatDb(db: Db): ChatDb {
@@ -176,7 +179,22 @@ export function createChatDb(db: Db): ChatDb {
       await db.delete(chatFiles).where(inArray(chatFiles.id, ids))
     },
 
+    // #if push
+    async savePushDevice(device) {
+      await db.insert(chatPushDevices).values(device).onConflictDoUpdate({ target: chatPushDevices.endpoint, set: device })
+    },
+    async removePushDevice(endpoint) {
+      await db.delete(chatPushDevices).where(eq(chatPushDevices.endpoint, endpoint))
+    },
+    async listPushDevices(userIds) {
+      return db.select().from(chatPushDevices).where(inArray(chatPushDevices.userId, userIds))
+    },
+
+    // #endif
     async erasePerson(userId) {
+      // #if push
+      await db.delete(chatPushDevices).where(eq(chatPushDevices.userId, userId))
+      // #endif
       await db.update(chatMessages).set({ body: '', deletedAt: new Date() }).where(and(eq(chatMessages.senderId, userId), isNull(chatMessages.deletedAt)))
       await db.delete(chatReactions).where(eq(chatReactions.userId, userId))
       await db.delete(chatBlocks).where(or(eq(chatBlocks.blockerId, userId), eq(chatBlocks.blockedId, userId)))

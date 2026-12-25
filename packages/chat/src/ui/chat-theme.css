@@ -1,0 +1,30 @@
+/* src/sedim/chat/ui/chat-theme.css
+   Gives the chat the look of your auth theme. It reads the colors of auth/ui/tokens.css: change them there. */
+
+.chat {
+  --chat-bg: var(--auth-input-bg);
+  --chat-side: color-mix(in srgb, var(--auth-fg) 6%, transparent);
+  --chat-text: var(--auth-fg);
+  --chat-muted: var(--auth-muted);
+  --chat-line: color-mix(in srgb, var(--auth-fg) 16%, transparent);
+  /* mixed with the text color, so it can be read as text on light and dark */
+  --chat-accent: color-mix(in srgb, var(--auth-input-focus-ring) 55%, var(--auth-fg));
+  --chat-on-accent: var(--auth-btn-fg);
+  --chat-own: color-mix(in srgb, var(--auth-input-focus-ring) 20%, transparent);
+  --chat-danger: var(--auth-error-fg);
+
+  background: linear-gradient(var(--auth-bg), var(--auth-bg)), var(--auth-page-bg);
+  font-family: var(--auth-font-family);
+}
+
+.chat :is(button[type='submit'], .chat-unread) {
+  background: var(--auth-btn-bg);
+}
+
+.chat button[type='submit']:hover {
+  background: var(--auth-btn-hover-bg);
+}
+
+.chat :is(button, input, textarea, .chat-message > p, .chat-files img):not(.chat-list li button) {
+  border-radius: var(--auth-radius);
+}

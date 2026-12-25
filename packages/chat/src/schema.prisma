@@ -81,3 +81,15 @@ model ChatBlock {
 
   @@id([blockerId, blockedId])
 }
+// #if push
+
+model ChatPushDevice {
+  endpoint  String @id   /// On MySQL add @db.VarChar(700)
+  userId    String
+  sessionId String
+  p256dh    String
+  auth      String
+
+  @@index([userId])
+}
+// #endif

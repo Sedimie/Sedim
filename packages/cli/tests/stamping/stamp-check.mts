@@ -111,7 +111,7 @@ async function checkCombinations(dir: string, ctx: Awaited<ReturnType<typeof det
 // Chat goes on top of an installed auth, with each delivery and screen.
 async function checkChat(dir: string): Promise<void> {
   const ctx = { ...(await detect(dir)), supports: ['feature-blocks' as const] }
-  for (const selected of [['redis', 'styled'], ['single-server', 'headless']]) {
+  for (const selected of [['redis', 'styled', 'push'], ['single-server', 'headless']]) {
     await rm(path.join(dir, 'src/sedim/chat'), { recursive: true, force: true })
     const config = createChatPlanConfig(ctx, selected)
     if (config._unsupportedReasons) throw new Error(config._unsupportedReasons.join('\n'))
