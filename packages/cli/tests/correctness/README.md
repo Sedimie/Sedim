@@ -20,7 +20,7 @@ npx tsx tests/correctness/run.mts --modules chat --seed 7             # one modu
 | `--workers` | how many people act at the same moment, 12 |
 | `--app` | a folder to keep the app in. The next run with it skips the install, so empty it after changing a template |
 
-A broken rule prints what was expected and what was found. `history.log` and `server.log` in the app folder tell what happened before.
+A broken rule prints what was expected and what was found. `history.log` and `server.log` in the app folder tell what happened before. Without `--app`, the folder is deleted when all rules hold.
 
 A module that has no routes gets some for the test, see `jobs-app.mts` and `notifications-app.mts`.
 
