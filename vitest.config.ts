@@ -30,6 +30,13 @@ export default defineConfig({
       },
       {
         test: {
+          name: 'jobs',
+          include: ['packages/jobs/src/__tests__/**/*.test.ts'],
+          environment: 'node',
+        },
+      },
+      {
+        test: {
           name: 'auth',
           include: ['packages/auth/tests/**/*.test.ts', 'packages/auth/src/__tests__/**/*.test.ts'],
           environment: 'node',

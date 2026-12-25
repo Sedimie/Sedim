@@ -69,6 +69,8 @@ The function must not read or write files. It only returns a `PlanConfig`:
 - `ask`: ask first. Use it for pages and config.
 - `overwrite`: replace it. Rarely right, because the file belongs to the user.
 
+`links` marks the one file that connects your module to others, with the names of the installed modules it uses. They work as `// #if` blocks in it. `sedim add` of any other module writes this file again, so people can add modules in any order. Look on the disk for the other module, and import from it nowhere else.
+
 ### Placeholders
 
 The CLI fills these in inside templates: `{{API_BASE_PATH}}`, `{{COOKIE_NAME}}` and `{{FRAMEWORK}}`. The full list is in `packages/cli/src/thinker/resolve-template.ts`. A new placeholder only works for people who have updated their CLI.

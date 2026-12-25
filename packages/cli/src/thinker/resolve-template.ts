@@ -571,6 +571,8 @@ function buildDbClientFile(ctx: DetectedContext): string {
       `const pool = new Pool({ connectionString: process.env['DATABASE_URL']! })`,
       `// without this, a lost connection to the database ends the whole app`,
       `pool.on('error', err => console.error('Database connection lost:', err.message))`,
+      `// the same for a connection in the middle of a transaction, whose queries report the error`,
+      `pool.on('connect', client => client.on('error', () => {}))`,
       `export const db = drizzle(pool)`,
     ].join('\n')
   }
@@ -605,7 +607,7 @@ function buildDbClientFile(ctx: DetectedContext): string {
       `import Database from 'better-sqlite3'`,
       `import { drizzle } from 'drizzle-orm/better-sqlite3'`,
       ``,
-      `const sqlite = new Database(process.env['DATABASE_URL'] ?? 'local.db')`,
+      `const sqlite = new Database((process.env['DATABASE_URL'] ?? 'local.db').replace(/^file:/, ''))`,
       `export const db = drizzle(sqlite)`,
     ].join('\n')
   }

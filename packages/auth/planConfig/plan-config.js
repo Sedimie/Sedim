@@ -1,5 +1,5 @@
 // src/plan-config.ts
-import { readFileSync } from "fs";
+import { existsSync, readFileSync } from "fs";
 import path from "path";
 
 // ../../node_modules/.pnpm/drizzle-orm@0.45.2_@electric-sql+pglite@0.3.16_@libsql+client@0.15.15_@prisma+client@7.8.0_typescript@6.0.3_/node_modules/drizzle-orm/entity.js
@@ -5146,6 +5146,14 @@ function createAuthPlanConfig(ctx, selectedFeatures) {
     outputPath: () => `${authDir}/adapters/framework/operations.ts`,
     overwriteStrategy: "skip"
   });
+  const withJobs = existsSync(path.join(ctx.projectRoot, src, "sedim/jobs/engine.ts"));
+  templates.push({
+    templateKey: `auth/templates/links${withJobs ? "-jobs" : ""}`,
+    outputPath: () => `${authDir}/links.ts`,
+    overwriteStrategy: "skip",
+    links: []
+  });
+  if (withJobs) templates.push({ templateKey: "auth/templates/jobs", outputPath: () => `${authDir}/jobs.ts`, overwriteStrategy: "skip", links: [] });
   templates.push({
     templateKey: "auth/templates/config",
     outputPath: () => `${authDir}/config.ts`,

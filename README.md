@@ -307,6 +307,7 @@ Module manifests live in the [`registry/`](https://github.com/Sedimie/Sedim/tree
 | Module | Status |
 |---|---|
 | `auth` | Available |
+| `jobs` | Available: background jobs, retries and schedules ([reference](./apps/web/content/reference/jobs/api.md)) |
 | `notifications` | On the roadmap |
 | `chat` | Available, needs `auth` ([reference](./apps/web/content/reference/chat/api.md)) |
 | `WebRTC` | On the roadmap |

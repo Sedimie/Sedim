@@ -24,6 +24,7 @@ Sedim/
 ├── packages/
 │   ├── auth/          @sedim/auth   — the auth module (v0.2.0)
 │   ├── chat/          @sedim/chat   — the chat module, built on auth's users and sessions
+│   ├── jobs/          @sedim/jobs   — background jobs, works alone
 │   ├── cli/           @sedim/cli    — the Sedim CLI engine (v1.0.0)
 │   └── core/          @sedim/core   — shared types used by both
 ├── apps/
@@ -34,6 +35,7 @@ Sedim/
 │       └── nextjs-existing-auth/     Next.js with existing next-auth
 ├── registry/
 │   ├── chat/latest.json
+│   ├── jobs/latest.json
 │   └── auth/latest.json             Module manifest (loaded by CLI thinker)
 └── packages/cli/src/
     ├── commands/       8 commands: init, add, upgrade, check, continue, doctor, plan, diff
@@ -122,6 +124,19 @@ Sedim/
 - After changing `plan-config.ts`, run `pnpm --filter @sedim/chat build:plan`.
 
 Routes, limits and known gaps: `apps/web/content/reference/chat/api.md`.
+
+---
+
+## Jobs Module Architecture
+
+- **One table, no other service.** `engine.ts` holds every rule, `db.ts` one query file per ORM, `cron.ts` finds the next time of a schedule.
+- **Taking a job raises `attempts`**, and every later change asks for that number. So a server that lost a job can no longer change it. While a job runs, `runAt` is the time until which its server has it, renewed as long as it works.
+- **A schedule is one row** that moves on to its next time.
+- **No transactions on SQLite and MongoDB.** One "database is locked" error leaves a local libSQL connection unable to commit, and the file stays locked.
+
+## Connections Between Modules
+
+Each module works alone, and never imports from another one except in its `links.ts`. The plan config marks that file with `links`, the installed modules it uses, and looks on the disk for them. `sedim add` writes the links files of all other modules again (`commands/links.ts`), so the order does not matter. Files of auth must also compile uncut with CLI 1.0.3, so auth has two versions of the file instead of blocks.
 
 ---
 

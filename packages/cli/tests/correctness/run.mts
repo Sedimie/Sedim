@@ -7,9 +7,10 @@ import { parseArgs } from 'node:util'
 import { type Database, install, type Orm, sleep, start } from './app.mts'
 import { auth } from './auth.mts'
 import { chat } from './chat.mts'
+import { jobs } from './jobs.mts'
 import { type Rules, World } from './world.mts'
 
-const ALL: Record<string, Rules> = { auth, chat }
+const ALL: Record<string, Rules> = { auth, chat, jobs }
 
 const { values } = parseArgs({
   options: {

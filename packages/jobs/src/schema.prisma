@@ -1,0 +1,18 @@
+// ── Background jobs ───────────────────────────────────────────
+// sedim add and sedim upgrade put what is missing here into your Prisma schema. Then run: npx prisma migrate dev
+
+model BackgroundJob {
+  id          String    @id
+  name        String
+  input       String    /// On MySQL add @db.MediumText
+  state       String
+  runAt       DateTime
+  attempts    Int
+  maxAttempts Int
+  error       String?   /// On MySQL add @db.Text
+  createdAt   DateTime
+  endedAt     DateTime?
+
+  @@index([state, runAt])
+  @@map("background_jobs")
+}

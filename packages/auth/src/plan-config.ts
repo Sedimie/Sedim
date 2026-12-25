@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import type { DetectedContext, PlanConfig } from '@sedim/core'
 import { getRequiredTables } from './schema/index.js'
@@ -180,6 +180,16 @@ export function createAuthPlanConfig(
     outputPath: () => `${authDir}/adapters/framework/operations.ts`,
     overwriteStrategy: 'skip',
   })
+
+  // connections to other modules. With background jobs, emails are tried again when sending fails
+  const withJobs = existsSync(path.join(ctx.projectRoot, src, 'sedim/jobs/engine.ts'))
+  templates.push({
+    templateKey: `auth/templates/links${withJobs ? '-jobs' : ''}`,
+    outputPath: () => `${authDir}/links.ts`,
+    overwriteStrategy: 'skip',
+    links: [],
+  })
+  if (withJobs) templates.push({ templateKey: 'auth/templates/jobs', outputPath: () => `${authDir}/jobs.ts`, overwriteStrategy: 'skip', links: [] })
 
   // config file — user edits this to wire their db + providers
   templates.push({

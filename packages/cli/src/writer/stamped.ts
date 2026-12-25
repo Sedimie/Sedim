@@ -145,6 +145,9 @@ export function mergeFeatures(
   return [...new Set([...kept, ...selected])]
 }
 
+export const manualStepsNote = (lines: string[]) =>
+  `Sedim did not find the file that starts your app. Add this there yourself, nothing works before:\n${lines.map(l => `  ${l}`).join('\n')}`
+
 export function editedFilesNote(files: string[]): string {
   return [
     'These files have changes of yours that Sedim could not merge, so they were kept. The Sedim versions are in .sedim/new:',

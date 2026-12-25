@@ -5,12 +5,14 @@
 
 import type { AuthConfig } from './adapters/framework/framework-config.js'
 import { dbAdapter } from '../auth-adapter.js'
+import { authLinks } from './links.js'
 import { authRules } from './rules.js'
 {{PROVIDERS_IMPORT}}
 
 export const authConfig: AuthConfig = {
   db: dbAdapter,
   rules: authRules,
+  ...authLinks,
 
   // Your AUTH_SECRET env var — never hardcode this
   secret: process.env['AUTH_SECRET']!,

@@ -1,9 +1,10 @@
 // Installs the modules into a fresh Express app, runs it on one or two servers, and breaks things.
 import { type ChildProcess, execFileSync, spawn } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { connect, createServer, type Socket } from 'node:net'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { EFFECT_MODEL, hasTransactions, jobsApp } from './jobs-app.mts'
 
 export type Database = 'sqlite' | 'postgres' | 'mysql' | 'mongodb'
 export type Orm = 'drizzle' | 'prisma' | 'none'
@@ -15,6 +16,7 @@ const FEATURES: Record<string, (database: Database, alone: boolean) => string[]>
   auth: () => ['email-password', 'magic-link', 'totp', 'teams', 'headless'],
   // two servers only reach each other's people through Redis
   chat: (database, alone) => ['headless', database === 'sqlite' ? 'single-server' : 'redis', alone ? 'own-users' : 'sedim-auth'],
+  jobs: () => ['always-on'],
 }
 
 const PROJECT = {
@@ -69,6 +71,15 @@ export function install(dir: string, database: Database, orm: Orm, modules: stri
   run('npm', 'install', '--no-audit', '--no-fund', '--prefer-offline', '--silent')
   // one after the other, as people add them
   for (const name of modules) run(process.execPath, CLI, 'add', name, '--with', FEATURES[name]!(database, modules.length === 1).join(','), '-y')
+  if (modules.includes('jobs')) {
+    for (const [name, content] of Object.entries(jobsApp(database, orm))) {
+      mkdirSync(path.dirname(path.join(dir, name)), { recursive: true })
+      writeFileSync(path.join(dir, name), content)
+    }
+    if (isPrisma) appendFileSync(path.join(dir, 'prisma/schema.prisma'), EFFECT_MODEL)
+    const entry = path.join(dir, 'src/index.ts')
+    writeFileSync(entry, `import { jobsRoutes } from './jobs-routes'\n${readFileSync(entry, 'utf8').replace('app.use(express.json())', "app.use(express.json())\napp.use('/test', jobsRoutes)")}`)
+  }
   if (isPrisma) run('npx', 'prisma', 'generate')
   run('npx', 'tsc', '--noEmit')
 
@@ -82,6 +93,9 @@ export function install(dir: string, database: Database, orm: Orm, modules: stri
   }
   change('auth/core/rate-limit.ts', /maxAttempts: \d+/g, 'maxAttempts: 1e9')
   change('chat/rules.ts', /ChatRules = \{/, 'ChatRules = {\n  limits: { sendsPerMinute: 1e9, invitesPerHour: 1e9, uploadsPerHour: 1e9 },')
+  change('jobs/engine.ts', /const waitAfter = .*/, 'const waitAfter = (_: number) => 200')
+  // here the emails do go through the jobs
+  if (modules.includes('jobs')) change('auth/core/email-transport.ts', / && !process\.env\['SEDIM_TEST_OUTBOX'\]/, '')
   if (modules.length === 1 && modules[0] === 'chat') {
     writeFileSync(
       path.join(dir, 'src/sedim/chat-users.ts'),
@@ -180,7 +194,7 @@ export async function start(dir: string, database: Database, orm: Orm, random: R
     redis = `redis://127.0.0.1:${redisPort}`
     await sleep(1500)
   }
-  const base = { ...process.env, AUTH_SECRET: 'only-for-tests-only-for-tests-only-for-tests', SEDIM_TEST_OUTBOX: outbox, CHAT_FILES_DIR: path.join(data, 'files'), REDIS_URL: redis }
+  const base = { ...process.env, AUTH_SECRET: 'only-for-tests-only-for-tests-only-for-tests', SEDIM_TEST_OUTBOX: outbox, CHAT_FILES_DIR: path.join(data, 'files'), JOBS_LOG: path.join(data, 'jobs.log'), REDIS_URL: redis }
   if (database === 'mysql' && orm === 'drizzle') {
     // drizzle-kit does not create the database, Prisma does
     const create = "const [url, name] = process.argv.slice(1); const c = await (await import('mysql2/promise')).createConnection(url); await c.query('create database ' + name); await c.end()"
@@ -231,6 +245,8 @@ export async function start(dir: string, database: Database, orm: Orm, random: R
 
   return {
     dir,
+    data,
+    hasTransactions: hasTransactions(database, orm),
     /** Unexpected ends of the app, with the last lines it printed. */
     crashes,
     log: () => log,

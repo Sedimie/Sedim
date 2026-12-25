@@ -22,6 +22,8 @@ npx tsx tests/correctness/run.mts --modules chat --seed 7             # one modu
 
 A broken rule prints what was expected and what was found. `history.log` and `server.log` in the app folder tell what happened before.
 
+A module that has no routes gets some for the test, see `jobs-app.mts`.
+
 ## Adding a module
 
 Write `<module>.mts` with a `Rules` object, and name it in `run.mts` and in `FEATURES` of `app.mts`.
