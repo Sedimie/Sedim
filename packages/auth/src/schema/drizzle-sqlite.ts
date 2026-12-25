@@ -108,6 +108,15 @@ export const passkeys = sqliteTable(
 )
 
 // #endif
+// #if d1
+/** Counts login attempts. */
+export const rateLimits = sqliteTable('rate_limits', {
+  key: text('key').primaryKey(),
+  count: integer('count').notNull(),
+  expiresAt: integer('expires_at').notNull(),
+})
+
+// #endif
 export const authSchema = {
   users,
   sessions,

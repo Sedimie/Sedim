@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import type { DetectedContext, PlanConfig } from '@sedim/core'
 import { getRequiredTables } from './schema/index.js'
@@ -41,6 +42,14 @@ export function createAuthPlanConfig(
     unsupportedReasons.push('The driver @planetscale/database is not supported. PlanetScale also works with mysql2, so install that instead.')
   }
 
+  const d1 = ctx.db.evidence.join().match(/^D1 database "\w+" in (\S+)$/)?.[1]
+  if (d1) {
+    if (framework !== 'hono' || orm !== 'drizzle') unsupportedReasons.push('D1 works with Hono and Drizzle.')
+    if (!readFileSync(path.join(ctx.projectRoot, d1), 'utf8').includes('nodejs_compat')) {
+      unsupportedReasons.push(`Auth needs the crypto of Node. Add "nodejs_compat" to compatibility_flags in ${d1}.`)
+    }
+  }
+
   // ── schema tables — only what selected features need ──────
   const schemaTables = getRequiredTables(features)
 
@@ -70,7 +79,7 @@ export function createAuthPlanConfig(
   for (const [name, wanted] of Object.entries(core)) {
     if (!wanted) continue
     templates.push({
-      templateKey: `auth/core/${name}`,
+      templateKey: `auth/core/${name}${d1 && name === 'hash-password' ? '-workers' : ''}`,
       outputPath: () => `${authDir}/core/${name}.ts`,
       overwriteStrategy: 'skip', // never overwrite — user may have customised
     })
@@ -404,7 +413,7 @@ export function createAuthPlanConfig(
 
   // DB adapter wiring file — one level above sedim/auth
   templates.push({
-    templateKey: `auth/templates/adapter/${orm}`,
+    templateKey: `auth/templates/adapter/${d1 ? 'd1' : orm}`,
     outputPath: () => `${src}/sedim/auth-adapter.ts`,
     overwriteStrategy: 'ask',
   })
@@ -579,7 +588,7 @@ export function createAuthPlanConfig(
   // ── dependencies ──────────────────────────────────────────
   // argon2 0.45 crashes Node 20 (segfault on the first hash). Try newer versions on Node 20 before raising this.
   const dependencies: string[] = []
-  if (core['hash-password']) dependencies.push('argon2@0.44')
+  if (core['hash-password'] && !d1) dependencies.push('argon2@0.44')
   if (core['oidc']) dependencies.push('jose')
   // 14 needs Node 22
   if (needs(has('passkeys'))) dependencies.push('@simplewebauthn/server@13')
@@ -600,7 +609,7 @@ export function createAuthPlanConfig(
   const envVars: PlanConfig['envVars'] = [
     {
       key: 'DATABASE_URL',
-      description: 'Database connection string.',
+      description: 'Database connection string. Turso: libsql://<name>.turso.io?authToken=<token>',
       example: 'postgresql://user:password@localhost:5432/mydb',
       required: true,
     },
@@ -644,6 +653,8 @@ export function createAuthPlanConfig(
     { key: 'SMTP_PASS', description: 'SMTP password or API key', required: true },
     { key: 'SMTP_FROM', description: 'From address for auth emails', example: 'auth@yourdomain.com', required: true },
   )
+
+  if (d1) envVars.shift() // the database is a binding there
 
   return {
     moduleName: 'auth',

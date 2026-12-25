@@ -1,6 +1,9 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
 import { describe, it, expect } from 'vitest'
 import { createAuthPlanConfig } from '../plan-config.js'
-import type { DetectedContext } from '@sedim/core'
+import type { DetectedContext, PlanConfig } from '@sedim/core'
 
 function createMockContext(overrides: Partial<DetectedContext> = {}): DetectedContext {
   return {
@@ -37,6 +40,27 @@ describe('createAuthPlanConfig template and feature mapping', () => {
     }
     expect(reasons('"mysql2" in dependencies')).toBeUndefined()
     expect(reasons('"@planetscale/database" in dependencies')).toEqual([expect.stringContaining('mysql2')])
+  })
+
+  it('installs what a Worker can run when the database is D1', () => {
+    const projectRoot = mkdtempSync(path.join(tmpdir(), 'sedim-d1-'))
+    const plan = (flags: string, framework = 'hono') => {
+      writeFileSync(path.join(projectRoot, 'wrangler.toml'), flags)
+      const ctx = createMockContext({
+        projectRoot,
+        framework: { value: framework, confidence: 'high', evidence: [] },
+        db: { value: 'sqlite', confidence: 'high', evidence: ['D1 database "DB" in wrangler.toml'] },
+      } as Partial<DetectedContext>)
+      return createAuthPlanConfig(ctx, ['email-password']) as PlanConfig & { _unsupportedReasons?: string[] }
+    }
+    const { templates, dependencies, envVars, _unsupportedReasons } = plan('compatibility_flags = ["nodejs_compat"]')
+    expect(_unsupportedReasons).toBeUndefined()
+    expect(templates.map(t => t.templateKey)).toEqual(expect.arrayContaining(['auth/core/hash-password-workers', 'auth/templates/adapter/d1']))
+    expect(dependencies.join()).not.toContain('argon2')
+    expect(envVars.map(e => e.key)).not.toContain('DATABASE_URL')
+    expect(plan('')._unsupportedReasons).toEqual([expect.stringContaining('nodejs_compat')])
+    expect(plan('nodejs_compat', 'express')._unsupportedReasons).toEqual([expect.stringContaining('Hono')])
+    rmSync(projectRoot, { recursive: true })
   })
 
   it('rejects unsupported javascript-only projects', () => {

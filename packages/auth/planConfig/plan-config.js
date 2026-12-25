@@ -1,4 +1,5 @@
 // src/plan-config.ts
+import { readFileSync } from "fs";
 import path from "path";
 
 // ../../node_modules/.pnpm/drizzle-orm@0.45.2_@electric-sql+pglite@0.3.16_@libsql+client@0.15.15_@prisma+client@7.8.0_typescript@6.0.3_/node_modules/drizzle-orm/entity.js
@@ -4971,6 +4972,11 @@ var passkeys3 = sqliteTable(
   },
   (t) => ({ byUser: index3("passkeys_user").on(t.userId) })
 );
+var rateLimits = sqliteTable("rate_limits", {
+  key: text3("key").primaryKey(),
+  count: integer2("count").notNull(),
+  expiresAt: integer2("expires_at").notNull()
+});
 
 // src/schema/index.ts
 function getRequiredTables(features) {
@@ -5025,6 +5031,13 @@ function createAuthPlanConfig(ctx, selectedFeatures) {
   if (orm === "drizzle" && ctx.db.evidence.join().includes("@planetscale/database")) {
     unsupportedReasons.push("The driver @planetscale/database is not supported. PlanetScale also works with mysql2, so install that instead.");
   }
+  const d1 = ctx.db.evidence.join().match(/^D1 database "\w+" in (\S+)$/)?.[1];
+  if (d1) {
+    if (framework !== "hono" || orm !== "drizzle") unsupportedReasons.push("D1 works with Hono and Drizzle.");
+    if (!readFileSync(path.join(ctx.projectRoot, d1), "utf8").includes("nodejs_compat")) {
+      unsupportedReasons.push(`Auth needs the crypto of Node. Add "nodejs_compat" to compatibility_flags in ${d1}.`);
+    }
+  }
   const schemaTables = getRequiredTables(features);
   const templates = [];
   const oauth = features.some((f) => f.startsWith("oauth-"));
@@ -5048,7 +5061,7 @@ function createAuthPlanConfig(ctx, selectedFeatures) {
   for (const [name, wanted] of Object.entries(core)) {
     if (!wanted) continue;
     templates.push({
-      templateKey: `auth/core/${name}`,
+      templateKey: `auth/core/${name}${d1 && name === "hash-password" ? "-workers" : ""}`,
       outputPath: () => `${authDir}/core/${name}.ts`,
       overwriteStrategy: "skip"
       // never overwrite — user may have customised
@@ -5317,7 +5330,7 @@ function createAuthPlanConfig(ctx, selectedFeatures) {
     }
   }
   templates.push({
-    templateKey: `auth/templates/adapter/${orm}`,
+    templateKey: `auth/templates/adapter/${d1 ? "d1" : orm}`,
     outputPath: () => `${src}/sedim/auth-adapter.ts`,
     overwriteStrategy: "ask"
   });
@@ -5469,7 +5482,7 @@ function createAuthPlanConfig(ctx, selectedFeatures) {
     });
   }
   const dependencies = [];
-  if (core["hash-password"]) dependencies.push("argon2@0.44");
+  if (core["hash-password"] && !d1) dependencies.push("argon2@0.44");
   if (core["oidc"]) dependencies.push("jose");
   if (needs(has("passkeys"))) dependencies.push("@simplewebauthn/server@13");
   if (needs(has("passkeys")) && templates.some((t) => t.templateKey === "auth/ui/auth-client")) dependencies.push("@simplewebauthn/browser@13");
@@ -5483,7 +5496,7 @@ function createAuthPlanConfig(ctx, selectedFeatures) {
   const envVars = [
     {
       key: "DATABASE_URL",
-      description: "Database connection string.",
+      description: "Database connection string. Turso: libsql://<name>.turso.io?authToken=<token>",
       example: "postgresql://user:password@localhost:5432/mydb",
       required: true
     },
@@ -5526,6 +5539,7 @@ function createAuthPlanConfig(ctx, selectedFeatures) {
     { key: "SMTP_PASS", description: "SMTP password or API key", required: true },
     { key: "SMTP_FROM", description: "From address for auth emails", example: "auth@yourdomain.com", required: true }
   );
+  if (d1) envVars.shift();
   return {
     moduleName: "auth",
     version: "0.1.0",

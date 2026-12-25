@@ -23,6 +23,7 @@ function createChatPlanConfig(ctx, features) {
     !ctx.supports?.includes("feature-blocks") && "Chat needs a newer Sedim: npm install -g @sedim/cli@latest",
     !ownUsers && !existsSync(path.join(ctx.projectRoot, src, "sedim/auth/config.ts")) && "Run `sedim add auth` first, or use the login you have: `sedim add chat --with own-users`.",
     ownUsers && push && "Notifications need Sedim auth, because they stop when a session ends.",
+    ctx.db.evidence.join().startsWith("D1 database") && "Chat does not run on Cloudflare Workers yet: it keeps connections open and stores files. It works on a server, also with Turso.",
     ctx.language.value === "javascript" && "JavaScript projects are not supported yet. Chat needs TypeScript.",
     framework !== "nextjs" && !mount && "Chat works with Next.js, Express, Hono and Fastify.",
     orm !== "drizzle" && orm !== "prisma" && "Chat needs Drizzle or Prisma.",

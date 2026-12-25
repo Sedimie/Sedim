@@ -1,4 +1,5 @@
 import path from 'node:path'
+import { findD1 } from './detect-d1'
 import type { DBType, Detected } from '../planning/types'
 import { exists, readJSON, readText } from '../shared/fs'
 import { prismaFiles } from '../writer/own-tables'
@@ -66,6 +67,9 @@ export async function detectDB(projectRoot: string): Promise<Detected<DBType>> {
   } catch {
     /* no package.json */
   }
+
+  const d1 = findD1(projectRoot)
+  if (d1) return { value: 'sqlite', confidence: 'high', evidence: [`D1 database "${d1.binding}" in ${d1.file}`] }
 
   // drizzle.config.ts dialect field — read as text, regex is enough
   const drizzleConfigs = ['drizzle.config.ts', 'drizzle.config.js']

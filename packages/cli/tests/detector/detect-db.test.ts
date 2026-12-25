@@ -29,6 +29,20 @@ describe('detectDB', () => {
     expect(result.confidence).toBe('low')
   })
 
+  it('finds D1 in the wrangler config, and Turso by its address', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sedim-d1-'))
+    const wrangler = path.join(dir, 'wrangler.jsonc')
+    fs.writeFileSync(wrangler, '{\n  // "d1_databases": [{ "binding": "OLD" }]\n  "kv_namespaces": [{ "binding": "KV" }],\n  "d1_databases": [{ "database_name": "x", "binding": "MAIN" }]\n}')
+    expect((await detectDB(dir)).evidence).toEqual(['D1 database "MAIN" in wrangler.jsonc'])
+    fs.rmSync(wrangler)
+    fs.writeFileSync(path.join(dir, 'wrangler.toml'), '[[d1_databases]]\nbinding = "DB"\n')
+    expect((await detectDB(dir)).evidence).toEqual(['D1 database "DB" in wrangler.toml'])
+    fs.rmSync(path.join(dir, 'wrangler.toml'))
+    fs.writeFileSync(path.join(dir, '.env'), 'DATABASE_URL=libsql://x.turso.io?authToken=1')
+    expect((await detectDB(dir)).value).toBe('sqlite')
+    fs.rmSync(dir, { recursive: true })
+  })
+
   it('returns unknown for empty directory', async () => {
     const result = await detectDB(fix('empty'))
     expect(result.value).toBe('unknown')

@@ -197,6 +197,10 @@ async function deliver(opts: EmailOptions, config: EmailTransportConfig): Promis
 
   // set by startApp in sedim/testing.ts, which reads the emails there. Tests never use a real mail service
   const outbox = process.env['SEDIM_TEST_OUTBOX']
+  // #if d1
+  if (outbox?.startsWith('http')) return void (await fetch(outbox, { method: 'POST', body: JSON.stringify(enriched) }))
+  // #endif
+  // #if server
   if (outbox) {
     const { rename, writeFile } = await import('node:fs/promises')
     const file = `${outbox}/${Date.now()}-${crypto.randomUUID()}`
@@ -204,6 +208,7 @@ async function deliver(opts: EmailOptions, config: EmailTransportConfig): Promis
     await rename(file, `${file}.json`) // so nobody reads half an email
     return
   }
+  // #endif
 
   switch (config.transport) {
     case 'resend':
