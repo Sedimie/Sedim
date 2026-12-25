@@ -86,9 +86,11 @@ files: {
 ```
 
 // #if push
-**Notifications:** `PushButton` in the chat screen turns them on per device. `public/chat-sw.js` shows them and opens `/chat`: change `CHAT_PAGE` there if your page is elsewhere. They need HTTPS (or localhost), and on iPhones the site has to be on the home screen. They stop when the session ends, and there is nothing to set up. Without the button, call `setPush(true)` from `ui/chat-client.ts` on a click.
+**Notifications:** `PushButton` in the chat screen turns them on per device. A click on one opens `/chat`: change `page` in `config.ts` if your page is elsewhere. They need HTTPS (or localhost), and on iPhones the site has to be on the home screen. They stop when the session ends, and there is nothing to set up. Without the button, call `setPush(true)` from `ui/chat-client.ts` on a click.
 
 // #endif
+If the module `notifications` is installed with push, chat sends through it, whichever came first. People can turn off "Chat messages" in its settings, and with the module `jobs` a failed push is tried again.
+
 ## API
 
 JSON in and out. The user comes from the session cookie. Errors are `{ "error": code }`: 401 signed out, 400 bad input, 403 not allowed, 404 not theirs or not there, 413 too long, 429 too many. No CSRF header is needed: the routes check that a body is `content-type: application/json`, except for uploads. `DELETE` needs neither body nor type. Mount the chat routes as they are, without a check of your own in front.

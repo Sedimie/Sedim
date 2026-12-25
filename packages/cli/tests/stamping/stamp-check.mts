@@ -10,6 +10,7 @@ import { promisify } from 'node:util'
 import { createAuthPlanConfig } from '../../../auth/src/plan-config'
 import { createChatPlanConfig } from '../../../chat/src/plan-config'
 import { createJobsPlanConfig } from '../../../jobs/src/plan-config'
+import { createNotificationsPlanConfig } from '../../../notifications/src/plan-config'
 import { detect } from '../../src/detector/index'
 import { buildPlan } from '../../src/thinker/index'
 import { addToPrisma } from '../../src/writer/own-tables'
@@ -151,6 +152,41 @@ async function checkJobs(dir: string, stack: string): Promise<void> {
   }
 }
 
+// Notifications go on top of everything, with each choice, and then chat and jobs use them.
+async function checkNotifications(dir: string, stack: string): Promise<void> {
+  const ctx = { ...(await detect(dir)), supports: ['feature-blocks' as const] }
+  const plans = {
+    chat: (selected: string[]) => createChatPlanConfig(ctx, selected),
+    jobs: (selected: string[]) => createJobsPlanConfig(ctx, selected),
+  }
+  for (const selected of [['own-users', 'email', 'push', 'headless'], ['own-users', 'headless'], ['sedim-auth', 'push', 'headless'], ['sedim-auth', 'email', 'headless'], ['sedim-auth', 'email', 'push', 'styled']]) {
+    await rm(path.join(dir, 'src/sedim/notifications'), { recursive: true, force: true })
+    const config = createNotificationsPlanConfig(ctx, selected)
+    if (config._unsupportedReasons) throw new Error(config._unsupportedReasons.join('\n'))
+    for (const file of (await buildPlan(ctx, config, selected)).filesToCreate) await put(dir, file.path, file.content!)
+    // what `sedim add` does for the modules that are there already
+    for (const [name, chosen] of [['chat', ['single-server', 'headless', 'sedim-auth']], ['jobs', ['always-on']]] as const) {
+      const other = await buildPlan(ctx, plans[name]([...chosen]), [...chosen])
+      for (const file of other.filesToCreate) if (file.path.endsWith(`${name}/links.ts`)) await put(dir, file.path, file.content!)
+      const isConnected = (await readFile(path.join(dir, `src/sedim/${name}/links.ts`), 'utf8')).includes('../notifications/')
+      if (isConnected !== (selected.includes('push') || (name === 'jobs' && selected.includes('email')))) throw new Error(`${name} and notifications with ${selected.join(', ')}: connected is ${isConnected}`)
+    }
+    await run('npx', ['tsc', '--noEmit'], { cwd: dir }).catch(err => {
+      throw new Error(`notifications with ${selected.join(', ')}\n${err.stdout}`)
+    })
+  }
+  if (stack !== 'prisma') return
+  await addToPrisma(dir, await readFile(path.join(dir, 'src/sedim/notifications/schema.prisma'), 'utf8'))
+  await run('npx', ['prisma', 'db', 'push'], { cwd: dir, env: prismaEnv })
+  await run('npx', ['tsc', '--noEmit'], { cwd: dir })
+  // the app that this starts is the one of the chat check, with these routes
+  await put(dir, 'src/server.ts', server.replace("import { chatRouter } from './sedim/chat'\n", "import { chatRouter } from './sedim/chat'\nimport { notificationsRouter } from './sedim/notifications'\n").replace("app.use('/chat', chatRouter)", "app.use('/chat', chatRouter)\napp.use('/notifications', notificationsRouter)").replace('4399', 'process.env.PORT'))
+  const pkgPath = path.join(dir, 'package.json')
+  const pkg = JSON.parse(await readFile(pkgPath, 'utf8'))
+  await write(pkgPath, JSON.stringify({ ...pkg, scripts: { start: 'tsx src/server.ts' } }))
+  await run('npx', ['tsx', '--test', 'src/sedim/notifications/check.ts'], { cwd: dir, env: { ...prismaEnv, AUTH_SECRET: 'x'.repeat(32) } })
+}
+
 const server = `import express from 'express'
 import { authRouter } from './sedim/auth'
 import { chatRouter } from './sedim/chat'
@@ -209,6 +245,7 @@ async function check(stack: string): Promise<string> {
     await checkChat(dir)
     if (stack === 'prisma') await runChat(dir)
     await checkJobs(dir, stack)
+    await checkNotifications(dir, stack)
     return `${stack}: ${plan.filesToCreate.length} files, compiles${stack === 'prisma' ? ', all login and chat flows work' : ''}`
   } catch (err) {
     process.exitCode = 1

@@ -39,6 +39,8 @@ export function createJobsPlanConfig(ctx: DetectedContext, features: string[]): 
     overwriteStrategy,
   })
 
+  // the modules that have work for jobs, and a file that shows it
+  const links = [['auth', 'auth/links.ts'], ['notifications', 'notifications/email.ts'], ['notifications', 'notifications/push.ts']] as const
   const templates = [
     ...['types', 'cron', 'engine'].map(name => file(name, `${dir}/${name}.ts`)),
     file(`db-${orm}`, `${dir}/db.ts`),
@@ -46,7 +48,7 @@ export function createJobsPlanConfig(ctx: DetectedContext, features: string[]): 
     file(`templates/adapter/${orm}`, `${src}/sedim/jobs-adapter.ts`, 'ask'),
     file('templates/index', `${dir}/index.ts`),
     file('templates/jobs', `${dir}/jobs.ts`, 'ask'),
-    { ...file('templates/links', `${dir}/links.ts`), links: ['auth'].filter(name => existsSync(path.join(ctx.projectRoot, src, `sedim/${name}/links.ts`))) },
+    { ...file('templates/links', `${dir}/links.ts`), links: [...new Set(links.filter(([, sign]) => existsSync(path.join(ctx.projectRoot, src, 'sedim', sign))).map(([name]) => name))] },
     file('templates/check', `${dir}/check.ts`),
     file('templates/AGENTS.md', `${dir}/AGENTS.md`),
   ]

@@ -1,6 +1,9 @@
 // src/sedim/chat/handler.ts
 // The HTTP API of chat as one function from Request to Response, so every framework can use it.
 
+// #if push
+import type { Push } from './push.js'
+// #endif
 import { ChatError, createChatService, defaultLimits, type ChatServiceConfig } from './service.js'
 import type { ChatEvent, ChatFile } from './types.js'
 
@@ -15,6 +18,10 @@ export interface ChatConfig extends ChatServiceConfig {
   basePath: string
   /** Returns the signed-in user of a request, or null. */
   getUserId(request: Request): Promise<string | null>
+  // #if push
+  /** What the button in the chat turns on and off. Messages go out through it too, unless there is a `notify`. */
+  push?: Pick<Push, 'publicKey' | 'set'> & Partial<Pick<Push, 'notify'>>
+  // #endif
   /** How often an open stream checks that the user is still signed in. */
   heartbeatMs?: number
 }
@@ -30,7 +37,12 @@ function lineOf(event: ChatEvent): string {
 }
 
 export function createChatHandler(config: ChatConfig): ChatHandler {
-  const chat = createChatService(config)
+  let { notify } = config
+  // #if push
+  const viaPush = config.push?.notify
+  if (viaPush) notify ??= (to, notice) => viaPush(to, notice)
+  // #endif
+  const chat = createChatService({ ...config, ...(notify && { notify }) })
   const streams = new Map<string, number>()
 
   async function events(request: Request, userId: string): Promise<Response> {

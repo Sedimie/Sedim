@@ -194,7 +194,10 @@ export function useChat() {
     // once, so a reload does not jump back
     url.searchParams.delete('conversation')
     window.history.replaceState(window.history.state, '', url)
-    const onMessage = (event: MessageEvent) => show((event.data as { openConversation?: unknown } | null)?.openConversation)
+    const onMessage = (event: MessageEvent) => {
+      const { open } = (event.data ?? {}) as { open?: unknown }
+      if (typeof open === 'string') show(new URL(open, location.href).searchParams.get('conversation'))
+    }
     navigator.serviceWorker?.addEventListener('message', onMessage)
     return () => navigator.serviceWorker?.removeEventListener('message', onMessage)
   }, [isOnline, open])

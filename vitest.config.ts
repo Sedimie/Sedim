@@ -30,6 +30,13 @@ export default defineConfig({
       },
       {
         test: {
+          name: 'notifications',
+          include: ['packages/notifications/src/__tests__/**/*.test.ts'],
+          environment: 'node',
+        },
+      },
+      {
+        test: {
           name: 'jobs',
           include: ['packages/jobs/src/__tests__/**/*.test.ts'],
           environment: 'node',

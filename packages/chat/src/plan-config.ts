@@ -52,6 +52,8 @@ export function createChatPlanConfig(ctx: DetectedContext, features: string[]): 
     ...(isMongo ? [] : [orm === 'prisma' ? file('schema.prisma', `${dir}/schema.prisma`) : file({ sqlite: 'schema', mysql: 'schema-mysql' }[ctx.db.value as string] ?? 'schema-pg', `${dir}/schema.ts`)]),
     file(`templates/adapter/${orm}`, `${src}/sedim/chat-adapter.ts`, 'ask'),
     file('templates/config', `${dir}/config.ts`, 'ask'),
+    // only notifications that can push take over those of chat
+    { ...file('templates/links', `${dir}/links.ts`), links: existsSync(path.join(ctx.projectRoot, src, 'sedim/notifications/push.ts')) ? ['notifications'] : [] },
     file('templates/rules', `${dir}/rules.ts`, 'ask'),
     file('templates/AGENTS.md', `${dir}/AGENTS.md`),
   ]
@@ -90,7 +92,8 @@ export function createChatPlanConfig(ctx: DetectedContext, features: string[]): 
     if (themed) templates.push(file('ui/chat-theme.css', `${uiDir}/chat-theme.css`))
     if (push) {
       const root = framework === 'nextjs' ? '' : `${frontend}/`
-      templates.push(file('ui/PushButton', `${uiDir}/PushButton.tsx`), file('ui/chat-sw.js', `${root}public/chat-sw.js`))
+      // the module notifications brings the same worker, because a browser has one for the whole site
+      templates.push(file('ui/PushButton', `${uiDir}/PushButton.tsx`), file('ui/push-client', `${uiDir}/push-client.ts`), file('ui/push-sw.js', `${root}public/push-sw.js`))
     }
   }
 

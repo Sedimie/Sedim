@@ -8,9 +8,10 @@ import { type Database, install, type Orm, sleep, start } from './app.mts'
 import { auth } from './auth.mts'
 import { chat } from './chat.mts'
 import { jobs } from './jobs.mts'
+import { notifications } from './notifications.mts'
 import { type Rules, World } from './world.mts'
 
-const ALL: Record<string, Rules> = { auth, chat, jobs }
+const ALL: Record<string, Rules> = { auth, chat, jobs, notifications }
 
 const { values } = parseArgs({
   options: {

@@ -140,9 +140,9 @@ export async function collectEnvValues(
   if (envVars.length === 0) return collected
   if (unattended) {
     for (const { key, default: value } of envVars) if (value) collected.set(key, value)
-    // only this app uses it, so nobody has to choose it
-    if (envVars.some(v => v.key === 'AUTH_SECRET')) {
-      collected.set('AUTH_SECRET', randomBytes(32).toString('hex'))
+    // only this app uses them, so nobody has to choose them
+    for (const { key } of envVars) {
+      if (['AUTH_SECRET', 'NOTIFICATIONS_SECRET'].includes(key)) collected.set(key, randomBytes(32).toString('hex'))
     }
     return collected
   }

@@ -14,6 +14,7 @@ import { chatDb } from '../chat-adapter.js'
 import { type Bus, MemoryBus, RedisBus } from './bus.js'
 import { DiskFiles } from './files.js'
 import { type ChatConfig, createChatHandler } from './handler.js'
+import { chatLinks } from './links.js'
 // #if push
 import { createPush } from './push.js'
 // #endif
@@ -72,6 +73,9 @@ const chatConfig: ChatConfig = {
   // #if push
   push: createPush({ db: chatDb, secret: auth.secret, siteUrl: auth.appUrl, sessionOf, isLive }),
   // #endif
+  // Notifications open this page. Change it if your chat is somewhere else.
+  page: '/chat',
+  ...chatLinks,
   // Must be the path where the routes are mounted.
   basePath: '{{API_BASE_PATH}}',
   // #if own-users

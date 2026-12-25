@@ -1,0 +1,40 @@
+// ── Notifications ─────────────────────────────────────────────
+// sedim add and sedim upgrade put what is missing here into your Prisma schema. Then run: npx prisma migrate dev
+
+model InboxNotification {
+  id        String    @id
+  userId    String
+  kind      String
+  title     String    /// On MySQL add @db.Text
+  body      String    /// On MySQL add @db.Text
+  url       String?   /// On MySQL add @db.Text
+  createdAt DateTime
+  readAt    DateTime?
+
+  @@index([userId, createdAt])
+  @@index([createdAt])
+  @@map("notification_inbox")
+}
+
+model NotificationSetting {
+  userId  String
+  kind    String
+  channel String
+  isOn    Boolean
+
+  @@id([userId, kind, channel])
+  @@map("notification_settings")
+}
+// #if push
+
+model NotificationDevice {
+  endpoint  String @id   /// On MySQL add @db.VarChar(700)
+  userId    String
+  sessionId String
+  p256dh    String
+  auth      String
+
+  @@index([userId])
+  @@map("notification_devices")
+}
+// #endif

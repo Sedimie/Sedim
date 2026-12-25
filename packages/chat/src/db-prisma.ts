@@ -3,7 +3,7 @@
 
 import type { ChatDb, ChatFile, Conversation, Member, Message, Reaction } from './types.js'
 // #if push
-import type { PushDevice } from './types.js'
+import type { PushDevice } from './push.js'
 // #endif
 
 type Where = Record<string, unknown>

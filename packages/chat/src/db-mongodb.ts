@@ -4,7 +4,7 @@
 import type { Collection, Db } from 'mongodb'
 import type { ChatDb, ChatFile, Conversation, Member, Message, Reaction } from './types.js'
 // #if push
-import type { PushDevice } from './types.js'
+import type { PushDevice } from './push.js'
 // #endif
 
 const plain = { projection: { _id: 0 } } as const
