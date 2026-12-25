@@ -4,7 +4,7 @@ import type { DetectedContext } from '../planning/types'
 import { packagesRoot } from '../shared/module-files'
 import { stripFeatureBlocks } from './feature-blocks'
 
-const EXTENSIONS = ['ts', 'tsx', 'css', 'prisma', 'md']
+const EXTENSIONS = ['ts', 'tsx', 'css', 'prisma', 'md', 'js']
 
 async function readTemplate(moduleName: string, relPath: string): Promise<string | null> {
   const src = path.join(packagesRoot(), moduleName, 'src')

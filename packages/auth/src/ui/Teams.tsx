@@ -139,7 +139,7 @@ export function Teams() {
           {teams.length > 0 ? 'New team' : 'Name your first team'}
           <input value={name} onChange={e => setName(e.target.value)} required maxLength={60} style={s.input} />
         </label>
-        <button type="submit" style={{ ...s.quiet, padding: '0.625rem 1rem' }}>Create team</button>
+        <button type="submit" style={{ ...s.quiet, padding: '0.625rem 1rem', width: '100%' }}>Create team</button>
       </form>
 
       {mine === 'owner' && (

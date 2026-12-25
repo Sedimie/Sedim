@@ -117,7 +117,7 @@ async function checkChat(dir: string): Promise<void> {
     if (config._unsupportedReasons) throw new Error(config._unsupportedReasons.join('\n'))
     const plan = await buildPlan(ctx, config, selected)
     for (const file of plan.filesToCreate) await put(dir, file.path, file.content!)
-    if (plan.dependenciesToInstall.length > 0) await run('npm', ['install', '--ignore-scripts', '--legacy-peer-deps', '--no-audit', '--no-fund', '--prefer-offline', ...plan.dependenciesToInstall], { cwd: dir })
+    if (plan.dependenciesToInstall.length > 0) await run('npm', ['install', '--ignore-scripts', '--legacy-peer-deps', '--no-audit', '--no-fund', '--prefer-offline', ...plan.dependenciesToInstall, ...plan.devDependenciesToInstall], { cwd: dir })
     await run('npx', ['tsc', '--noEmit'], { cwd: dir }).catch(err => {
       throw new Error(`chat with ${selected.join(', ')}\n${err.stdout}`)
     })
