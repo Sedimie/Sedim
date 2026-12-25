@@ -1,5 +1,6 @@
 import { readdir } from 'node:fs/promises'
 import path from 'node:path'
+import { d1Of } from '../detector/detect-d1'
 import type { ConflictAction, DetectedContext, FileToCreate, InstallPlan } from '../planning/types'
 import { exists, readJSON, readText, writeText } from '../shared/fs'
 import { addToDrizzleConfig } from './drizzle-config'
@@ -43,7 +44,9 @@ export async function finishTables(ctx: DetectedContext, plan: InstallPlan): Pro
 
 /** Sedim never touches the database itself. */
 export const migrationNote = (ctx: DetectedContext) =>
-  ctx.orm.value === 'prisma'
+  d1Of(ctx)
+    ? `The tables changed. Update your database: npx drizzle-kit generate, then npx wrangler d1 migrations apply ${d1Of(ctx)} --local, and with --remote before you deploy`
+    : ctx.orm.value === 'prisma'
     ? 'The tables changed. Update your database: npx prisma migrate dev'
     : `The tables changed. Update your database: npx drizzle-kit push, or generate and migrate if you keep migrations${ctx.db.value === 'sqlite' ? '. Read what push shows you before you agree, and do not use --force on real data: on SQLite it can empty a table to change it' : ''}`
 
@@ -123,7 +126,11 @@ async function fitDrizzle(ctx: DetectedContext, schema: FileToCreate): Promise<F
         file,
         variable: variable!,
         // on SQLite, drizzle-kit push empties the table to add a NOT NULL column, even one with a default
-        columns: missing.map(c => ({ name: c.name, code: ctx.db.value === 'sqlite' ? c.code.replace('.notNull()', '') : c.code })),
+        // and MySQL has no value for the rows that are there if there is no default
+        columns: missing.map(c => {
+          const nullable = ctx.db.value === 'sqlite' || (ctx.db.value === 'mysql' && !c.code.includes('.default'))
+          return { name: c.name, code: nullable ? c.code.replace('.notNull()', '') : c.code }
+        }),
         required: required.map(c => c.name),
       }
       const from = path.posix.relative(path.posix.dirname(schema.path), file).replace(/\.\w+$/, '')

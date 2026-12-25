@@ -166,14 +166,16 @@ export function createChatDb(client: object): ChatDb {
       })) as Message[]
     },
 
+    // encoded, because to MySQL all emoji are the same in the tables Prisma makes
     async addReaction(reaction) {
-      await insert(chatReaction, reaction)
+      await insert(chatReaction, { ...reaction, emoji: encodeURIComponent(reaction.emoji) })
     },
     async removeReaction({ messageId, userId, emoji }) {
-      await chatReaction.deleteMany({ where: { messageId, userId, emoji } })
+      await chatReaction.deleteMany({ where: { messageId, userId, emoji: encodeURIComponent(emoji) } })
     },
     async listReactions(messageIds) {
-      return (await chatReaction.findMany({ where: { messageId: { in: messageIds } } })) as Reaction[]
+      const rows = (await chatReaction.findMany({ where: { messageId: { in: messageIds } } })) as Reaction[]
+      return rows.map(row => ({ ...row, emoji: decodeURIComponent(row.emoji) }))
     },
 
     async addFile(file) {

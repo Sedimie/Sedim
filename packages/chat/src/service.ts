@@ -120,6 +120,13 @@ function cleanText(value: unknown, max: number, code: string): string {
   return text
 }
 
+/** Vercel freezes a function once it has answered. This asks it to wait for work that is still going on. */
+function keepAlive(work: Promise<unknown>): void {
+  type Vercel = { get?(): { waitUntil?(work: Promise<unknown>): void } | undefined }
+  const vercel = (globalThis as Record<symbol, unknown>)[Symbol.for('@vercel/request-context')] as Vercel | undefined
+  vercel?.get?.()?.waitUntil?.(work.catch(() => {}))
+}
+
 /** The same for every copy of a message, so copies on two servers and tries after a crash find the same files. */
 async function idOf(conversationId: string, senderId: string, clientId: string): Promise<string> {
   const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify([conversationId, senderId, clientId])))
@@ -341,14 +348,14 @@ export function createChatService(config: ChatServiceConfig) {
     // #if push
     const preview = shown.body || 'Sent a file'
     const notice = conversation.title ? { title: conversation.title, body: `${member.name}: ${preview}` } : { title: member.name, body: preview }
-    void config.push
-      ?.notify(others, { ...notice, body: notice.body.slice(0, 200), conversationId })
-      .catch(err => console.error('[sedim/chat] push failed:', err))
+    if (config.push) {
+      const pushed = config.push.notify(others, { ...notice, body: notice.body.slice(0, 200), conversationId })
+      keepAlive(pushed.catch(err => console.error('[sedim/chat] push failed:', err)))
+    }
     // #endif
     // the message is stored, so a failing notification must not look like a failed send
-    void (async () => rules.afterSend?.({ message: shown, conversation, to: others }))().catch(err =>
-      console.error('[sedim/chat] afterSend failed:', err),
-    )
+    const after = (async () => rules.afterSend?.({ message: shown, conversation, to: others }))()
+    keepAlive(after.catch(err => console.error('[sedim/chat] afterSend failed:', err)))
     return shown
   }
 

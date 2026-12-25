@@ -10,7 +10,8 @@ function createChatPlanConfig(ctx, features) {
   const src = ctx.structure.srcDir ?? "src";
   const dir = `${src}/sedim/chat`;
   const framework = ctx.framework.value;
-  const orm = ctx.orm.value;
+  const isMongo = ctx.db.value === "mongodb" && ctx.orm.value === "none";
+  const orm = isMongo ? "mongodb" : ctx.orm.value;
   const mount = MOUNT[framework];
   const push = features.includes("push");
   const themed = features.includes("themed");
@@ -23,10 +24,13 @@ function createChatPlanConfig(ctx, features) {
     !ctx.supports?.includes("feature-blocks") && "Chat needs a newer Sedim: npm install -g @sedim/cli@latest",
     !ownUsers && !existsSync(path.join(ctx.projectRoot, src, "sedim/auth/config.ts")) && "Run `sedim add auth` first, or use the login you have: `sedim add chat --with own-users`.",
     ownUsers && push && "Notifications need Sedim auth, because they stop when a session ends.",
+    ctx.db.evidence.join().startsWith("D1 database") && "Chat does not run on Cloudflare Workers yet: it keeps connections open and stores files. It works on a server, also with Turso.",
     ctx.language.value === "javascript" && "JavaScript projects are not supported yet. Chat needs TypeScript.",
     framework !== "nextjs" && !mount && "Chat works with Next.js, Express, Hono and Fastify.",
-    orm !== "drizzle" && orm !== "prisma" && "Chat needs Drizzle or Prisma.",
-    orm === "drizzle" && ctx.db.value === "mysql" && "Chat with Drizzle needs Postgres or SQLite. MySQL works with Prisma."
+    orm !== "drizzle" && orm !== "prisma" && !isMongo && "Chat needs Drizzle or Prisma, or MongoDB.",
+    orm === "drizzle" && ctx.db.value === "mongodb" && "Found both Drizzle and MongoDB. Say which database Drizzle uses in sedim.config.ts: overrides: { db: 'postgres' }",
+    orm === "prisma" && ctx.db.value === "mongodb" && "With MongoDB, Sedim uses the mongodb driver, not Prisma.",
+    orm === "drizzle" && ctx.db.evidence.join().includes("@planetscale/database") && "The driver @planetscale/database is not supported. PlanetScale also works with mysql2, so install that instead."
   ].filter((problem) => typeof problem === "string");
   const file = (templateKey, outputPath, overwriteStrategy = "skip") => ({
     templateKey: `chat/${templateKey}`,
@@ -38,7 +42,7 @@ function createChatPlanConfig(ctx, features) {
     ...hasPeople ? [file("templates/check", `${dir}/check.ts`)] : [],
     ...["types", "bus", "files", "service", "handler"].map((name) => file(name, `${dir}/${name}.ts`)),
     file(`db-${orm}`, `${dir}/db.ts`),
-    orm === "prisma" ? file("schema.prisma", `${dir}/schema.prisma`) : file(ctx.db.value === "sqlite" ? "schema" : "schema-pg", `${dir}/schema.ts`),
+    ...isMongo ? [] : [orm === "prisma" ? file("schema.prisma", `${dir}/schema.prisma`) : file({ sqlite: "schema", mysql: "schema-mysql" }[ctx.db.value] ?? "schema-pg", `${dir}/schema.ts`)],
     file(`templates/adapter/${orm}`, `${src}/sedim/chat-adapter.ts`, "ask"),
     file("templates/config", `${dir}/config.ts`, "ask"),
     file("templates/rules", `${dir}/rules.ts`, "ask"),
@@ -52,7 +56,8 @@ function createChatPlanConfig(ctx, features) {
       )
     );
     const dbFile = `${src}/db/index.ts`;
-    if (orm === "prisma") templates.push({ templateKey: "auth/templates/db/prisma-client", outputPath: () => `${src}/lib/prisma.ts`, overwriteStrategy: "skip" });
+    if (isMongo) templates.push({ templateKey: "auth/templates/db/mongo", outputPath: () => `${src}/sedim/mongo.ts`, overwriteStrategy: "skip" });
+    else if (orm === "prisma") templates.push({ templateKey: "auth/templates/db/prisma-client", outputPath: () => `${src}/lib/prisma.ts`, overwriteStrategy: "skip" });
     else if ((ctx.structure.dbFile ?? dbFile) === dbFile) templates.push({ templateKey: "auth/db/client", outputPath: () => dbFile, overwriteStrategy: "skip" });
   }
   if (push) templates.push(file("push", `${dir}/push.ts`));
@@ -89,7 +94,7 @@ function createChatPlanConfig(ctx, features) {
       inject("import", { payload: `import { ${mount.name} } from './sedim/chat'`, anchor: "import", position: "after" }),
       inject("route", { payload: mount.route, anchor: mount.anchor, position: "before" })
     ] : [],
-    dependencies: [...features.includes("redis") ? ["ioredis"] : [], ...push ? ["web-push@3"] : []],
+    dependencies: [...isMongo ? ["mongodb"] : [], ...ownUsers && orm === "drizzle" && ctx.db.evidence.join().includes("needs @libsql/client") ? ["@libsql/client"] : [], ...features.includes("redis") ? ["ioredis"] : [], ...push ? ["web-push@3"] : []],
     devDependencies: push ? ["@types/web-push@3"] : [],
     envVars: [
       ...ownUsers ? [{ key: "DATABASE_URL", description: "Database connection string.", example: "postgresql://user:password@localhost:5432/mydb", required: true }] : [],

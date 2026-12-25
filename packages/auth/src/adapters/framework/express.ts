@@ -3,6 +3,7 @@ import type { Request, Response, NextFunction, Router, RequestHandler } from 'ex
 import { hashSessionToken } from '../../core/generate-token.js'
 import type { User } from '../types.js'
 import type { Session } from '../../core/session.js'
+import { publicUser } from './operations.js'
 import type { AuthConfig } from './framework-config.js'
 import { resolveConfig } from './framework-config.js'
 import { ACCOUNT_ROUTES, confirmEmailChange, handleAccount } from './account.js'
@@ -66,11 +67,6 @@ function getToken(req: Request, c: RC): string | null {
 
 function generateCsrfToken(): string {
   return Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url')
-}
-
-function sanitizeUser(user: User): Omit<User, 'passwordHash'> {
-  const { passwordHash: _, ...safe } = user
-  return safe
 }
 
 /**
@@ -147,7 +143,7 @@ export function createExpressAuthRouter(config: AuthConfig): Router {
     const r = await signupWithPassword(rc.db, ip, email, password, rc.rules, req.body)
     if (!r.ok) { res.status(r.status ?? (r.error === 'rate-limited' ? 429 : 409)).json({ error: r.error }); return }
     setSessionCookie(res, r.data.token, r.data.session.expiresAt, rc)
-    res.status(201).json({ user: sanitizeUser(r.data.user) })
+    res.status(201).json({ user: publicUser(r.data.user) })
   })
 
   router.post('/login', async (req: Request, res: Response) => {
@@ -164,7 +160,7 @@ export function createExpressAuthRouter(config: AuthConfig): Router {
     }
     // #endif
     setSessionCookie(res, r.data.token, r.data.session.expiresAt, rc)
-    res.status(200).json({ user: sanitizeUser(r.data.user) })
+    res.status(200).json({ user: publicUser(r.data.user) })
   })
   // #endif
 
@@ -178,7 +174,7 @@ export function createExpressAuthRouter(config: AuthConfig): Router {
   router.get('/session', async (req: Request, res: Response) => {
     const r = await validateRequest(rc.db, getToken(req, rc))
     if (!r) { res.status(401).json({ user: null, error: 'unauthorized' }); return }
-    res.status(200).json({ user: sanitizeUser(r.user) })
+    res.status(200).json({ user: publicUser(r.user) })
   })
 
   router.get('/sessions', async (req: Request, res: Response) => {
@@ -265,7 +261,7 @@ export function createExpressAuthRouter(config: AuthConfig): Router {
     }
     // #endif
     setSessionCookie(res, r.data.token, r.data.session.expiresAt, rc)
-    res.status(200).json({ user: sanitizeUser(r.data.user) })
+    res.status(200).json({ user: publicUser(r.data.user) })
   })
   // #endif
 
@@ -312,7 +308,7 @@ export function createExpressAuthRouter(config: AuthConfig): Router {
     if (!r.ok) { res.status(r.error === 'rate-limited' ? 429 : 401).json({ error: r.error }); return }
     res.clearCookie('auth_pending_mfa', { path: '/' })
     setSessionCookie(res, r.data.token, r.data.session.expiresAt, rc)
-    res.status(200).json({ user: sanitizeUser(r.data.user) })
+    res.status(200).json({ user: publicUser(r.data.user) })
   })
 
   router.post('/totp/backup', async (req: Request, res: Response) => {
@@ -323,7 +319,7 @@ export function createExpressAuthRouter(config: AuthConfig): Router {
     if (!r.ok) { res.status(r.error === 'rate-limited' ? 429 : 401).json({ error: r.error }); return }
     res.clearCookie('auth_pending_mfa', { path: '/' })
     setSessionCookie(res, r.data.token, r.data.session.expiresAt, rc)
-    res.status(200).json({ user: sanitizeUser(r.data.user) })
+    res.status(200).json({ user: publicUser(r.data.user) })
   })
 
   // Turning 2FA on: setup returns a secret for the authenticator app, enable checks its first code

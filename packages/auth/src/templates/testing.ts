@@ -3,12 +3,16 @@
 // #if sqlite
 // Every start gets a new, empty database.
 // #endif
-// #if postgres | mysql
-// It uses DATABASE_URL and updates its tables, so point that to a test database.
+// #if postgres | mysql | mongodb
+// It uses DATABASE_URL and updates what is there, so point that to a test database.
 // #endif
 
 import { execSync, spawn } from 'node:child_process'
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+// #if d1
+import { writeFileSync } from 'node:fs'
+import { createServer as createOutbox } from 'node:http'
+// #endif
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -18,7 +22,12 @@ const AUTH = '{{API_BASE_PATH}}'
 const START = 'npm run dev'
 // #endif
 // #if express | hono | fastify
+// #if server
 const START = 'npm start'
+// #endif
+// #endif
+// #if d1
+const START = 'npx wrangler dev'
 // #endif
 
 export interface Answer {
@@ -117,11 +126,28 @@ export async function startApp({ env = {}, command = START }: { env?: Record<str
     SEDIM_TEST_OUTBOX: outbox,
     CHAT_FILES_DIR: path.join(dir, 'chat-files'),
   }
+  // #if d1
+  // a Worker cannot write files here, so it sends its emails to this
+  let mails = 0
+  const post = createOutbox(async (req, res) => {
+    let mail = ''
+    for await (const part of req) mail += part
+    writeFileSync(path.join(outbox, `${String(++mails).padStart(6, '0')}.json`), mail)
+    res.end()
+  })
+  await new Promise<void>(resolve => post.listen(0, '127.0.0.1', resolve))
+  const address = post.address()
+  const vars = { AUTH_SECRET: all['AUTH_SECRET'], APP_URL: base, ...env, SEDIM_TEST_OUTBOX: `http://127.0.0.1:${typeof address === 'object' && address?.port}` }
+  command += ` --port ${port} --persist-to "${dir}"${Object.entries(vars).map(([name, value]) => ` --var "${name}:${value}"`).join('')}`
+  execSync(`npx wrangler d1 migrations apply {{D1}} --local --persist-to "${dir}"`, { env: { ...all, CI: '1' }, stdio: ['ignore', 'ignore', 'pipe'] })
+  // #endif
+  // #if server
   // #if drizzle
   execSync('npx drizzle-kit push --force', { env: all, stdio: ['ignore', 'ignore', 'pipe'] })
   // #endif
   // #if prisma
   execSync('npx prisma db push', { env: all, stdio: ['ignore', 'ignore', 'pipe'] })
+  // #endif
   // #endif
 
   const unix = process.platform !== 'win32'
@@ -129,6 +155,9 @@ export async function startApp({ env = {}, command = START }: { env?: Record<str
   let log = ''
   for (const stream of [app.stdout, app.stderr]) stream.on('data', data => (log += data))
   const stop = () => {
+    // #if d1
+    post.close()
+    // #endif
     // the command starts other processes, and all of them have to end
     try {
       if (unix) process.kill(-app.pid!, 'SIGKILL')

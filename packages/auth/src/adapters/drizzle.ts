@@ -94,19 +94,28 @@ interface DrizzleSelectFromBuilder {
   where(condition: unknown): Promise<unknown[]>
 }
 interface DrizzleInsertBuilder {
-  values(data: unknown): { returning(): Promise<unknown[]> }
+  values(data: unknown): Promise<unknown>
 }
+/** MySQL has no `returning`. */
+type DrizzleWrite = Promise<unknown> & { returning?(): Promise<unknown[]> }
 interface DrizzleUpdateBuilder {
   // Promise<unknown> (not Promise<void>) so drivers whose terminal operations resolve to
   // a query-result object (e.g. Neon's NeonHttpQueryResult) stay assignable. The adapter
   // discards these results.
-  set(data: unknown): { where(condition: unknown): Promise<unknown> & { returning(): Promise<unknown[]> } }
+  set(data: unknown): { where(condition: unknown): DrizzleWrite }
 }
 interface DrizzleDeleteBuilder {
-  where(condition: unknown): Promise<unknown> & { returning(): Promise<unknown[]> }
+  where(condition: unknown): DrizzleWrite
 }
 interface DrizzleGtBuilder {
   where(condition: unknown): Promise<unknown>
+}
+
+/** How many rows a write changed. MySQL counts them, the others return them. */
+async function changed(write: DrizzleWrite): Promise<number> {
+  if (write.returning) return (await write.returning()).length
+  const [result] = (await write) as [{ affectedRows: number }]
+  return result.affectedRows
 }
 
 // ── Factory ───────────────────────────────────────────────────
@@ -146,16 +155,17 @@ export function createDrizzleAdapter(
 
     async createUser(data) {
       const id = crypto.randomUUID()
-      const rows = await db
+      await db
         .insert(schema.users)
         .values({ id, ...data, emailVerified: false, failedLoginAttempts: 0, lockedAt: null, createdAt: new Date() })
-        .returning()
-      return rows[0] as User
+      // read again, for the defaults of the database
+      return (await db.select().from(schema.users).where(eq(schema.users['id'], id)))[0] as User
     },
 
     async findUserByEmail(email) {
       const rows = await db.select().from(schema.users).where(eq(schema.users['email'], email))
-      return (rows[0] as User) ?? null
+      // MySQL also finds "jose@" for "josé@", which is someone else
+      return (rows as User[]).find(user => user.email.toLowerCase() === email.toLowerCase()) ?? null
     },
 
     async findUserById(id) {
@@ -187,7 +197,7 @@ export function createDrizzleAdapter(
     // ── sessions ────────────────────────────────────────────
 
     async createSession(session) {
-      await db.insert(schema.sessions).values(session).returning()
+      await db.insert(schema.sessions).values(session)
     },
 
     async findSession(tokenHash) {
@@ -236,9 +246,9 @@ export function createDrizzleAdapter(
     // ── otp tokens ──────────────────────────────────────────
 
     async createOtpToken(data) {
-      const id = crypto.randomUUID()
-      const rows = await db.insert(schema.otpTokens).values({ id, ...data }).returning()
-      return rows[0] as OtpToken
+      const token: OtpToken = { id: crypto.randomUUID(), ...data }
+      await db.insert(schema.otpTokens).values(token)
+      return token
     },
 
     async findOtpToken(tokenHash, type) {
@@ -250,7 +260,7 @@ export function createDrizzleAdapter(
     },
 
     async deleteOtpToken(id) {
-      return (await db.delete(schema.otpTokens).where(eq(schema.otpTokens['id'], id)).returning()).length > 0
+      return (await changed(db.delete(schema.otpTokens).where(eq(schema.otpTokens['id'], id)))) > 0
     },
 
     async deleteOtpTokensOfType(userId, type) {
@@ -269,7 +279,7 @@ export function createDrizzleAdapter(
     // ── oauth accounts ──────────────────────────────────────
 
     async createOAuthAccount(data) {
-      await db.insert(schema.oauthAccounts).values(data).returning()
+      await db.insert(schema.oauthAccounts).values(data)
     },
 
     async findOAuthAccount(providerId, providerUserId) {
@@ -288,11 +298,9 @@ export function createDrizzleAdapter(
     // ── totp ────────────────────────────────────────────────
 
     async createTotpCredential(data) {
-      const rows = await db
-        .insert(schema.totpCredentials)
-        .values({ ...data, createdAt: new Date() })
-        .returning()
-      return rows[0] as TotpCredential
+      const credential: TotpCredential = { ...data, createdAt: new Date() }
+      await db.insert(schema.totpCredentials).values(credential)
+      return credential
     },
 
     async findTotpCredential(userId) {
@@ -305,12 +313,11 @@ export function createDrizzleAdapter(
 
     async updateTotpLastUsedCounter(userId, counter) {
       const last = schema.totpCredentials['lastUsedCounter']
-      const updated = await db
+      const update = db
         .update(schema.totpCredentials)
         .set({ lastUsedCounter: counter })
         .where(and(eq(schema.totpCredentials['userId'], userId), or(isNull(last), lt(last, counter) as SQL)))
-        .returning()
-      return updated.length > 0
+      return (await changed(update)) > 0
     },
 
     async deleteTotpCredential(userId) {
@@ -320,7 +327,7 @@ export function createDrizzleAdapter(
     // ── backup codes ────────────────────────────────────────
 
     async createBackupCodes(codes) {
-      await db.insert(schema.backupCodes).values(codes).returning()
+      await db.insert(schema.backupCodes).values(codes)
     },
 
     async findBackupCode(userId, codeHash) {
@@ -337,12 +344,11 @@ export function createDrizzleAdapter(
     },
 
     async markBackupCodeUsed(id) {
-      const updated = await db
+      const update = db
         .update(schema.backupCodes)
         .set({ usedAt: new Date() })
         .where(and(eq(schema.backupCodes['id'], id), isNull(schema.backupCodes['usedAt'])))
-        .returning()
-      return updated.length > 0
+      return (await changed(update)) > 0
     },
 
     async deleteAllBackupCodes(userId, exceptIds) {
@@ -357,8 +363,8 @@ export function createDrizzleAdapter(
     // ── teams ───────────────────────────────────────────────
 
     async createTeam(team, member) {
-      await db.insert(teams).values(team).returning()
-      await db.insert(teamMembers).values(member).returning()
+      await db.insert(teams).values(team)
+      await db.insert(teamMembers).values(member)
     },
     async findTeams(by) {
       if (Array.isArray(by) && by.length === 0) return []
@@ -367,7 +373,7 @@ export function createDrizzleAdapter(
     },
     async setTeamOwner(id, from, to) {
       const where = and(eq(teams['id'], id), eq(teams['ownerId'], from))
-      return (await db.update(teams).set({ ownerId: to }).where(where).returning()).length > 0
+      return (await changed(db.update(teams).set({ ownerId: to }).where(where))) > 0
     },
     async renameTeam(id, name) {
       await db.update(teams).set({ name }).where(eq(teams['id'], id))
@@ -390,7 +396,7 @@ export function createDrizzleAdapter(
       // empty once the invitation is used, so a copy of the request that comes late cannot add someone who has left again
       const teamId = sql`(select ${teamInvites['teamId']} from ${teamInvites} where ${teamInvites['id']} = ${inviteId})`
       try {
-        await db.insert(teamMembers).values({ ...member, teamId }).returning()
+        await db.insert(teamMembers).values({ ...member, teamId })
         return true
       } catch (err) {
         if (await isMember()) return true // another request was faster
@@ -399,13 +405,13 @@ export function createDrizzleAdapter(
       }
     },
     async setTeamRole(teamId, userId, role) {
-      return (await db.update(teamMembers).set({ role }).where(memberIs(teamId, userId)).returning()).length > 0
+      return (await changed(db.update(teamMembers).set({ role }).where(memberIs(teamId, userId)))) > 0
     },
     async removeTeamMember(teamId, userId) {
       await db.delete(teamMembers).where(memberIs(teamId, userId))
     },
     async createTeamInvite(invite) {
-      await db.insert(teamInvites).values(invite).returning()
+      await db.insert(teamInvites).values(invite)
     },
     async findTeamInvite(by) {
       const where = 'id' in by ? eq(teamInvites['id'], by.id) : eq(teamInvites['tokenHash'], by.tokenHash)
@@ -415,7 +421,7 @@ export function createDrizzleAdapter(
       return (await db.select().from(teamInvites).where(eq(teamInvites['teamId'], teamId))) as TeamInvite[]
     },
     async deleteTeamInvite(id) {
-      return (await db.delete(teamInvites).where(eq(teamInvites['id'], id)).returning()).length > 0
+      return (await changed(db.delete(teamInvites).where(eq(teamInvites['id'], id)))) > 0
     },
     // #endif
     // #if passkeys
@@ -423,7 +429,7 @@ export function createDrizzleAdapter(
     // ── passkeys ────────────────────────────────────────────
 
     async createPasskey(passkey) {
-      await db.insert(schema.passkeys).values(passkey).returning()
+      await db.insert(schema.passkeys).values(passkey)
     },
     async findPasskey(id) {
       return ((await db.select().from(schema.passkeys).where(eq(schema.passkeys['id'], id)))[0] as Passkey) ?? null

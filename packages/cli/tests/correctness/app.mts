@@ -5,8 +5,8 @@ import { connect, createServer, type Socket } from 'node:net'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-export type Database = 'sqlite' | 'postgres' | 'mysql'
-export type Orm = 'drizzle' | 'prisma'
+export type Database = 'sqlite' | 'postgres' | 'mysql' | 'mongodb'
+export type Orm = 'drizzle' | 'prisma' | 'none'
 export type Random = () => number
 export const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 
@@ -54,9 +54,9 @@ export function install(dir: string, database: Database, orm: Orm, modules: stri
       scripts: { start: 'tsx src/index.ts' },
       dependencies: {
         express: '^5.2.1',
-        ...(isPrisma ? { '@prisma/client': '^6.19.0' } : { 'drizzle-orm': '^0.45.2', ...(database === 'sqlite' ? { '@libsql/client': '^0.15.0' } : { pg: '^8.16.0' }) }),
+        ...(isPrisma ? { '@prisma/client': '^6.19.0' } : { ...(orm === 'drizzle' && { 'drizzle-orm': '^0.45.2' }), ...{ sqlite: { '@libsql/client': '^0.15.0' }, postgres: { pg: '^8.16.0' }, mysql: { mysql2: '^3.15.0' }, mongodb: { mongodb: '^7.0.0' } }[database] }),
       },
-      devDependencies: { typescript: '^5.9.0', tsx: '^4.20.0', ...(isPrisma ? { prisma: '^6.19.0' } : { 'drizzle-kit': '^0.31.0' }), '@types/express': '^5.0.6', '@types/node': '^22.0.0', '@types/pg': '^8.15.0' },
+      devDependencies: { typescript: '^5.9.0', tsx: '^4.20.0', ...(isPrisma && { prisma: '^6.19.0' }), ...(orm === 'drizzle' && { 'drizzle-kit': '^0.31.0' }), '@types/express': '^5.0.6', '@types/node': '^22.0.0', '@types/pg': '^8.15.0' },
     }),
     ...(database === 'sqlite' && !isPrisma && { 'src/db/index.ts': "import { drizzle } from 'drizzle-orm/libsql'\n\nexport const db = drizzle(process.env.DATABASE_URL!)\n" }),
   }
@@ -69,12 +69,7 @@ export function install(dir: string, database: Database, orm: Orm, modules: stri
   run('npm', 'install', '--no-audit', '--no-fund', '--prefer-offline', '--silent')
   // one after the other, as people add them
   for (const name of modules) run(process.execPath, CLI, 'add', name, '--with', FEATURES[name]!(database, modules.length === 1).join(','), '-y')
-  if (isPrisma) {
-    // as the comments in the stamped models say
-    const schema = path.join(dir, 'prisma/schema.prisma')
-    if (database === 'mysql') writeFileSync(schema, readFileSync(schema, 'utf8').replace(/\/\/\/? On MySQL add (@db\.\S+)/g, '$1'))
-    run('npx', 'prisma', 'generate')
-  }
+  if (isPrisma) run('npx', 'prisma', 'generate')
   run('npx', 'tsc', '--noEmit')
 
   // the limits have tests of their own. Here they would only stop the work
@@ -172,7 +167,7 @@ export async function start(dir: string, database: Database, orm: Orm, random: R
     proxy = await slowProxy(server.hostname, Number(server.port), random)
     server.host = `127.0.0.1:${proxy.port}`
     url = server.href
-  } else if (database === 'mysql') throw new Error('Set DATABASE_SERVER and REDIS_SERVER, see README.md')
+  } else if (database === 'mysql' || database === 'mongodb') throw new Error('Set DATABASE_SERVER and REDIS_SERVER, see README.md')
   else if (database === 'postgres') {
     const cluster = path.join(data, 'pg')
     execFileSync(find('initdb', 'PG_BIN'), ['-D', cluster, '-U', 'postgres', '-A', 'trust'], { stdio: 'ignore' })
@@ -186,7 +181,12 @@ export async function start(dir: string, database: Database, orm: Orm, random: R
     await sleep(1500)
   }
   const base = { ...process.env, AUTH_SECRET: 'only-for-tests-only-for-tests-only-for-tests', SEDIM_TEST_OUTBOX: outbox, CHAT_FILES_DIR: path.join(data, 'files'), REDIS_URL: redis }
-  execFileSync('npx', orm === 'prisma' ? ['prisma', 'db', 'push', '--skip-generate'] : ['drizzle-kit', 'push', '--force'], { cwd: dir, env: { ...base, DATABASE_URL: direct }, stdio: ['ignore', 'ignore', 'inherit'] })
+  if (database === 'mysql' && orm === 'drizzle') {
+    // drizzle-kit does not create the database, Prisma does
+    const create = "const [url, name] = process.argv.slice(1); const c = await (await import('mysql2/promise')).createConnection(url); await c.query('create database ' + name); await c.end()"
+    execFileSync(process.execPath, ['--input-type=module', '-e', create, new URL('/', direct).href, new URL(direct).pathname.slice(1)], { cwd: dir })
+  }
+  if (orm !== 'none') execFileSync('npx', orm === 'prisma' ? ['prisma', 'db', 'push', '--skip-generate'] : ['drizzle-kit', 'push', '--force'], { cwd: dir, env: { ...base, DATABASE_URL: direct }, stdio: ['ignore', 'ignore', 'inherit'] })
 
   let log = ''
   let stopping = false

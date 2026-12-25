@@ -14,7 +14,7 @@ const ALL: Record<string, Rules> = { auth, chat }
 const { values } = parseArgs({
   options: {
     db: { type: 'string', default: 'sqlite' },
-    orm: { type: 'string', default: 'drizzle' },
+    orm: { type: 'string' },
     modules: { type: 'string', default: Object.keys(ALL).join(',') },
     seconds: { type: 'string', default: '20' },
     seed: { type: 'string', default: String(Date.now() % 1_000_000) },
@@ -23,7 +23,7 @@ const { values } = parseArgs({
   },
 })
 const database = values.db as Database
-const orm = values.orm as Orm
+const orm = (values.orm ?? (database === 'mongodb' ? 'none' : 'drizzle')) as Orm
 const modules = values.modules.split(',')
 const seed = Number(values.seed)
 

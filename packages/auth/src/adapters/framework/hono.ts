@@ -4,6 +4,7 @@ import { getCookie, setCookie, deleteCookie } from 'hono/cookie'
 import { hashSessionToken } from '../../core/generate-token.js'
 import type { User } from '../types.js'
 import type { Session } from '../../core/session.js'
+import { publicUser } from './operations.js'
 import type { AuthConfig } from './framework-config.js'
 import { resolveConfig } from './framework-config.js'
 import { ACCOUNT_ROUTES, confirmEmailChange, handleAccount } from './account.js'
@@ -154,7 +155,7 @@ export function createHonoAuthRoutes(config: AuthConfig) {
     }
 
     setSessionCookie(c, result.data.token, result.data.session.expiresAt, resolved)
-    return c.json({ user: sanitizeUser(result.data.user) }, 201)
+    return c.json({ user: publicUser(result.data.user) }, 201)
   })
 
   // POST /login
@@ -173,7 +174,7 @@ export function createHonoAuthRoutes(config: AuthConfig) {
     // #endif
 
     setSessionCookie(c, result.data.token, result.data.session.expiresAt, resolved)
-    return c.json({ user: sanitizeUser(result.data.user) })
+    return c.json({ user: publicUser(result.data.user) })
   })
   // #endif
 
@@ -190,7 +191,7 @@ export function createHonoAuthRoutes(config: AuthConfig) {
     const token = getCookie(c, resolved.cookieName) ?? null
     const result = await validateRequest(resolved.db, token)
     if (!result) return c.json({ user: null, error: 'unauthorized' }, 401)
-    return c.json({ user: sanitizeUser(result.user) })
+    return c.json({ user: publicUser(result.user) })
   })
 
   // GET /sessions
@@ -345,7 +346,7 @@ export function createHonoAuthRoutes(config: AuthConfig) {
 
     deleteCookie(c, 'auth_pending_mfa', { path: '/' })
     setSessionCookie(c, result.data.token, result.data.session.expiresAt, resolved)
-    return c.json({ user: sanitizeUser(result.data.user) })
+    return c.json({ user: publicUser(result.data.user) })
   })
 
   // POST /totp/backup
@@ -359,7 +360,7 @@ export function createHonoAuthRoutes(config: AuthConfig) {
 
     deleteCookie(c, 'auth_pending_mfa', { path: '/' })
     setSessionCookie(c, result.data.token, result.data.session.expiresAt, resolved)
-    return c.json({ user: sanitizeUser(result.data.user) })
+    return c.json({ user: publicUser(result.data.user) })
   })
 
   // Turning 2FA on: setup returns a secret for the authenticator app, enable checks its first code
@@ -447,7 +448,3 @@ async function readJson<T>(req: { json(): Promise<unknown> }): Promise<T> {
   return ((await req.json().catch(() => null)) ?? {}) as T
 }
 
-function sanitizeUser(user: User): Omit<User, 'passwordHash'> {
-  const { passwordHash: _, ...safe } = user
-  return safe
-}

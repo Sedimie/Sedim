@@ -2,6 +2,7 @@ import fsPromises from 'node:fs/promises'
 import path from 'node:path'
 import type { DetectedContext } from '../planning/types'
 import { packagesRoot } from '../shared/module-files'
+import { d1Of } from '../detector/detect-d1'
 import { stripFeatureBlocks } from './feature-blocks'
 
 const EXTENSIONS = ['ts', 'tsx', 'css', 'prisma', 'md', 'js']
@@ -56,7 +57,10 @@ export async function resolveTemplate(
     ctx.orm.value,
     ctx.framework.value,
     ctx.db.value,
+    ...(d1Of(ctx) ? ['d1'] : ['server']),
   ])
+  // plain text has room for 191 characters there
+  if (relPath.endsWith('.prisma') && ctx.db.value === 'mysql') content = content.replace(/\/\/\/ On MySQL add (?=@db\.)/g, '')
   if (!relPath.endsWith('.css') && !relPath.endsWith('.prisma')) {
     content = stripRelativeJsExtensions(content)
   }
@@ -92,6 +96,10 @@ function applySubstitutions(
     FRAMEWORK: ctx.framework.value,
     ORM: ctx.orm.value,
     DB: ctx.db.value,
+    D1: d1Of(ctx) ?? '',
+    CREATE_TABLES: d1Of(ctx)
+      ? `Create them with \`npx drizzle-kit generate\` and \`npx wrangler d1 migrations apply ${d1Of(ctx)} --local\`, and with \`--remote\` before you deploy.`
+      : 'Create them with `npx drizzle-kit push`, or migrate.',
     ROUTE_TO_AUTH_IMPORT: routeToAuthImport(),
     MIDDLEWARE_TO_AUTH_IMPORT: middlewareToAuthImport(src),
     PROVIDERS_IMPORT: buildProvidersImport(selectedFeatures),
@@ -514,6 +522,17 @@ function buildResetPage(features: string[] = []): string {
 
 function buildDbClientFile(ctx: DetectedContext): string {
   const db = ctx.db.value
+  const d1 = d1Of(ctx)
+  if (d1) {
+    return [
+      `// src/db/index.ts`,
+      `// Drizzle client — Cloudflare D1, the binding "${d1}" of your wrangler config`,
+      `import { env } from 'cloudflare:workers'`,
+      `import { drizzle } from 'drizzle-orm/d1'`,
+      ``,
+      `export const db = drizzle((env as unknown as { ${d1}: D1Database }).${d1})`,
+    ].join('\n')
+  }
 
   // detect specific driver from evidence strings — the detector records
   // which package it found as evidence, e.g. '"@neondatabase/serverless" in dependencies'
@@ -557,25 +576,14 @@ function buildDbClientFile(ctx: DetectedContext): string {
   }
 
   if (db === 'mysql') {
-    if (evidence.includes('@planetscale/database')) {
-      return [
-        `// src/db/index.ts`,
-        `// Drizzle client — PlanetScale`,
-        `import { connect } from '@planetscale/database'`,
-        `import { drizzle } from 'drizzle-orm/planetscale-serverless'`,
-        ``,
-        `const connection = connect({ url: process.env['DATABASE_URL']! })`,
-        `export const db = drizzle(connection)`,
-      ].join('\n')
-    }
     return [
       `// src/db/index.ts`,
       `// Drizzle client — mysql2`,
       `import mysql from 'mysql2/promise'`,
       `import { drizzle } from 'drizzle-orm/mysql2'`,
       ``,
-      `const connection = await mysql.createConnection(process.env['DATABASE_URL']!)`,
-      `export const db = drizzle(connection)`,
+      `const pool = mysql.createPool({ uri: process.env['DATABASE_URL']! })`,
+      `export const db = drizzle(pool)`,
     ].join('\n')
   }
 

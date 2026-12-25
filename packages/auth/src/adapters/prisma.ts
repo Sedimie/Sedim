@@ -72,7 +72,9 @@ export function createPrismaAdapter(prisma: PrismaClient): DatabaseAdapter {
     },
 
     async findUserByEmail(email) {
-      return (prisma.user.findUnique({ where: { email } }) as Promise<User | null>)
+      const user = (await prisma.user.findUnique({ where: { email } })) as User | null
+      // MySQL also finds "jose@" for "josé@", which is someone else
+      return user?.email.toLowerCase() === email.toLowerCase() ? user : null
     },
 
     async findUserById(id) {

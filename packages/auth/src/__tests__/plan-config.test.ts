@@ -1,6 +1,9 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
 import { describe, it, expect } from 'vitest'
 import { createAuthPlanConfig } from '../plan-config.js'
-import type { DetectedContext } from '@sedim/core'
+import type { DetectedContext, PlanConfig } from '@sedim/core'
 
 function createMockContext(overrides: Partial<DetectedContext> = {}): DetectedContext {
   return {
@@ -30,13 +33,51 @@ function createMockContext(overrides: Partial<DetectedContext> = {}): DetectedCo
 }
 
 describe('createAuthPlanConfig template and feature mapping', () => {
-  it('refuses MySQL with Drizzle, and takes it with Prisma', () => {
-    const reasons = (orm: string) => {
-      const ctx = createMockContext({ db: { value: 'mysql', confidence: 'high', evidence: [] }, orm: { value: orm, confidence: 'high', evidence: [] } } as Partial<DetectedContext>)
+  it('takes MySQL, but not the driver of PlanetScale', () => {
+    const reasons = (evidence: string) => {
+      const ctx = createMockContext({ supports: ['feature-blocks'], db: { value: 'mysql', confidence: 'high', evidence: [evidence] } } as Partial<DetectedContext>)
       return (createAuthPlanConfig(ctx, ['email-password']) as { _unsupportedReasons?: string[] })._unsupportedReasons
     }
-    expect(reasons('drizzle')).toEqual([expect.stringContaining('Postgres or SQLite')])
-    expect(reasons('prisma')).toBeUndefined()
+    expect(reasons('"mysql2" in dependencies')).toBeUndefined()
+    expect(reasons('"@planetscale/database" in dependencies')).toEqual([expect.stringContaining('mysql2')])
+  })
+
+  it('brings queries of its own for MongoDB, which has no ORM', () => {
+    const plan = (orm: string, supports?: string[]) =>
+      createAuthPlanConfig(
+        createMockContext({ orm: { value: orm, confidence: 'high', evidence: [] }, db: { value: 'mongodb', confidence: 'high', evidence: [] }, supports } as Partial<DetectedContext>),
+        ['email-password'],
+      ) as PlanConfig & { _unsupportedReasons?: string[] }
+    const { templates, dependencies, _unsupportedReasons } = plan('none', ['feature-blocks'])
+    expect(_unsupportedReasons).toBeUndefined()
+    const keys = templates.map(t => t.templateKey)
+    expect(keys).toEqual(expect.arrayContaining(['auth/adapters/mongodb', 'auth/templates/adapter/mongodb', 'auth/templates/db/mongo']))
+    expect(keys.join()).not.toMatch(/schema|db\/client/)
+    expect(dependencies).toContain('mongodb')
+    expect(plan('none')._unsupportedReasons).toEqual([expect.stringContaining('newer Sedim')])
+    expect(plan('prisma', ['feature-blocks'])._unsupportedReasons).toEqual([expect.stringContaining('not Prisma')])
+  })
+
+  it('installs what a Worker can run when the database is D1', () => {
+    const projectRoot = mkdtempSync(path.join(tmpdir(), 'sedim-d1-'))
+    const plan = (flags: string, framework = 'hono') => {
+      writeFileSync(path.join(projectRoot, 'wrangler.toml'), flags)
+      const ctx = createMockContext({
+        projectRoot,
+        framework: { value: framework, confidence: 'high', evidence: [] },
+        db: { value: 'sqlite', confidence: 'high', evidence: ['D1 database "DB" in wrangler.toml'] },
+      } as Partial<DetectedContext>)
+      return createAuthPlanConfig(ctx, ['email-password']) as PlanConfig & { _unsupportedReasons?: string[] }
+    }
+    const { templates, dependencies, envVars, _unsupportedReasons } = plan('compatibility_date = "2026-01-15"\ncompatibility_flags = ["nodejs_compat"]')
+    expect(_unsupportedReasons).toBeUndefined()
+    expect(templates.map(t => t.templateKey)).toEqual(expect.arrayContaining(['auth/core/hash-password-workers', 'auth/templates/adapter/d1']))
+    expect(dependencies.join()).not.toContain('argon2')
+    expect(envVars.map(e => e.key)).not.toContain('DATABASE_URL')
+    expect(plan('')._unsupportedReasons).toEqual([expect.stringContaining('nodejs_compat')])
+    expect(plan('compatibility_date = "2024-09-23"\ncompatibility_flags = ["nodejs_compat"]')._unsupportedReasons).toEqual([expect.stringContaining('compatibility_date')])
+    expect(plan('compatibility_date = "2026-01-15" # nodejs_compat', 'express')._unsupportedReasons).toEqual([expect.stringContaining('Hono')])
+    rmSync(projectRoot, { recursive: true })
   })
 
   it('rejects unsupported javascript-only projects', () => {
@@ -55,7 +96,7 @@ describe('createAuthPlanConfig template and feature mapping', () => {
     })
     const plan = createAuthPlanConfig(ctx, ['email-password']) as any
     expect(plan._unsupportedReasons).toContain(
-      'No ORM detected. Auth requires Drizzle or Prisma.',
+      'No ORM detected. Auth requires Drizzle or Prisma, or MongoDB.',
     )
   })
 

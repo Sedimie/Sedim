@@ -9,6 +9,9 @@ Work in this order: compare what you need with this page, write `rules.ts`, then
 // #if drizzle
 1. `drizzle.config.ts` knows the tables. Create them with `npx drizzle-kit push`, or migrate.
 // #endif
+// #if mongodb
+1. The collections (`chat_*`) and their indexes are made when they are needed.
+// #endif
 // #if prisma
 1. `sedim add` put the models into your Prisma schema. Create the tables with `npx prisma migrate dev`.
 // #endif

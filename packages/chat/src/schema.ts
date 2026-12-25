@@ -99,4 +99,10 @@ export const chatPushDevices = sqliteTable(
 )
 
 // #endif
-export type Db = Pick<BaseSQLiteDatabase<'sync' | 'async', unknown>, 'select' | 'insert' | 'update' | 'delete'>
+export type Db = Pick<
+  BaseSQLiteDatabase<'sync' | 'async', unknown>,
+  | 'select' | 'insert' | 'update' | 'delete'
+  // #if mysql
+  | 'transaction' // never stamped: the queries are type checked with this file, those for MySQL too
+  // #endif
+>

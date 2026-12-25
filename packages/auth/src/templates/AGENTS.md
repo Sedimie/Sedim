@@ -7,12 +7,20 @@ Work in this order: compare what you need with this page, write `rules.ts`, then
 ## Finish the install
 
 // #if drizzle
-1. `drizzle.config.ts` knows the tables of Sedim. Put your own in `{{SRC_DIR}}/db/schema.ts`. Create them with `npx drizzle-kit push`, or migrate. If you had a `users` table, auth uses that one, and Sedim added its columns there.
+1. `drizzle.config.ts` knows the tables of Sedim. Put your own in `{{SRC_DIR}}/db/schema.ts`. {{CREATE_TABLES}} If you had a `users` table, auth uses that one, and Sedim added its columns there.
+// #endif
+// #if mongodb
+1. The collections and their indexes are made with the first signup. People are in `users`: if you had that collection, for example from Mongoose, auth uses it and adds its fields. It needs an `email` that is unique and in lower case. The rest is in `auth_*`.
 // #endif
 // #if prisma
 1. `sedim add` put the models into your Prisma schema. Create the tables with `npx prisma migrate dev`.
 // #endif
+// #if server
 2. Check `.env`: `AUTH_SECRET` (at least 32 characters), `APP_URL` (email links start with it), `DATABASE_URL` and the mail settings. Your app must load it.
+// #endif
+// #if d1
+2. Check `.env`, which `wrangler dev` reads: `AUTH_SECRET` (at least 32 characters), `APP_URL` (email links start with it) and the mail settings. For the deployed Worker set each one with `npx wrangler secret put <name>`.
+// #endif
 
 ## Where to change what
 
@@ -103,7 +111,7 @@ Routes of your own that change data and use the cookie need protection against o
 
 ## API
 
-JSON in and out. Errors are `{ "error": code }`, missing fields 400. First `GET {{API_BASE_PATH}}/csrf-token` gives `{ token }` and a cookie. Send the token as `x-csrf-token` on every POST, or get 403. One token works for a day. `user` is `{ id, email, emailVerified, createdAt, ... }`, never the password hash. The session is an httpOnly cookie.
+JSON in and out. Errors are `{ "error": code }`, missing fields 400. First `GET {{API_BASE_PATH}}/csrf-token` gives `{ token }` and a cookie. Send the token as `x-csrf-token` on every POST, or get 403. One token works for a day. `user` is `{ id, email, emailVerified, createdAt, ... }`: only the fields of auth, never other columns of your `users` table. Send those from a route of your own. The session is an httpOnly cookie.
 
 | Request | Body | Answer | Errors |
 |---|---|---|---|
@@ -223,7 +231,13 @@ Run it with `npx tsx --test test/*.test.ts`. The password of everyone from `app.
 
 ## What it already does
 
+// #if server
 - **Passwords:** Argon2id, 8 to 128 characters. A login takes as long and answers the same for an unknown email.
+// #endif
+// #if d1
+- **Passwords:** scrypt, because Workers cannot run Argon2. 8 to 128 characters. A login takes as long and answers the same for an unknown email. One hash needs far more than the 10 ms of CPU time of Cloudflare's free plan.
+- **Limits** are counted in the table `rate_limits`, so all copies of the Worker share them.
+// #endif
 - **Guessing:** 5 logins and 5 signups per address and email (refused ones count too, so use a new email for each try in your tests), 10 per email from all addresses in 15 minutes, 5 two-factor codes per user in 5 minutes. A reset lifts the lock.
 - **Codes and links** work once, also when two requests arrive at the same moment. A password reset ends all sessions and older links.
 - **Changes to an account** need the password again, and the old address gets an email about them.
