@@ -20,7 +20,7 @@ npx tsx tests/correctness/run.mts --modules chat --seed 7             # one modu
 | `--workers` | how many people act at the same moment, 12 |
 | `--app` | a folder to keep the app in. The next run with it skips the install, so empty it after changing a template |
 
-A broken rule prints what was expected and what was found. `history.log` and `server.log` in the app folder tell what happened before.
+A broken rule prints what was expected and what was found. `history.log` and `server.log` in the app folder tell what happened before. Without `--app`, the folder is deleted when all rules hold.
 
 A module that has no routes gets some for the test, see `jobs-app.mts` and `notifications-app.mts`.
 
@@ -33,6 +33,8 @@ Write `<module>.mts` with a `Rules` object, and name it in `run.mts` and in `FEA
 - `check` runs at the end. Compare that with what the app shows, and call `world.broken(rule, detail)`.
 
 An answer with status 0 means that nobody knows if it happened. Never count it as refused: either repeat it with `world.insist`, as a browser does, or accept both results in `check`.
+
+`S3_BUCKET_URL`, `S3_KEY` and `S3_SECRET` let uploads and the attachments of chat go into a bucket, such as one of MinIO. Without them, files go into a folder.
 
 `DATABASE_SERVER` and `REDIS_SERVER` name servers that run already, for example `mysql://root:test@db:3306` and `redis://redis:6379`. Each run makes its own database there. MySQL and MongoDB always need this.
 

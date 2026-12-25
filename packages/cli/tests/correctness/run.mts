@@ -1,6 +1,6 @@
 // Correctness tests: random actions on a real, installed app while servers crash and connections break.
 // At the end the rules of every module have to hold. See README.md.
-import { mkdirSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { parseArgs } from 'node:util'
@@ -9,9 +9,10 @@ import { auth } from './auth.mts'
 import { chat } from './chat.mts'
 import { jobs } from './jobs.mts'
 import { notifications } from './notifications.mts'
+import { uploads } from './uploads.mts'
 import { type Rules, World } from './world.mts'
 
-const ALL: Record<string, Rules> = { auth, chat, jobs, notifications }
+const ALL: Record<string, Rules> = { auth, chat, jobs, notifications, uploads }
 
 const { values } = parseArgs({
   options: {
@@ -94,4 +95,6 @@ writeFileSync(path.join(dir, 'history.log'), world.history.join('\n'))
 writeFileSync(path.join(dir, 'server.log'), app.log())
 for (const problem of world.problems.slice(0, 40)) console.log(`BROKEN  ${problem.slice(0, 1200)}`)
 console.log(world.problems.length === 0 ? 'All rules hold.' : `${world.problems.length} broken. Run again with --seed ${seed}. What happened: ${dir}/history.log`)
+// an app is 140 MB, so only one with a broken rule stays
+if (!values.app && world.problems.length === 0) rmSync(dir, { recursive: true, force: true })
 process.exit(world.problems.length === 0 ? 0 : 1)

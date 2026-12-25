@@ -4,6 +4,9 @@
 // #if notifications
 import { notifications } from '../notifications/index.js'
 // #endif
+// #if uploads
+import { uploadStore } from '../uploads/config.js'
+// #endif
 import type { ChatConfig } from './handler.js'
 
 export const chatLinks: Partial<ChatConfig> = {
@@ -19,5 +22,13 @@ export const chatLinks: Partial<ChatConfig> = {
     set: (...input) => notifications.push.set(...input),
   },
   // #endif
+  // #endif
+  // #if uploads
+  // new attachments go into the bucket of the module uploads. Older ones stay where they are, and can still be read
+  sharedFiles: {
+    save: (id, bytes) => uploadStore.save(`chat-${id}`, bytes),
+    read: id => uploadStore.read(`chat-${id}`),
+    remove: id => uploadStore.remove(`chat-${id}`),
+  },
   // #endif
 }

@@ -32,7 +32,7 @@ function createJobsPlanConfig(ctx, features) {
     outputPath: () => outputPath,
     overwriteStrategy
   });
-  const links = [["auth", "auth/links.ts"], ["notifications", "notifications/email.ts"], ["notifications", "notifications/push.ts"]];
+  const links = [["auth", "auth/links.ts"], ["notifications", "notifications/email.ts"], ["notifications", "notifications/push.ts"], ["uploads", "uploads/config.ts"]];
   const templates = [
     ...["types", "cron", "engine"].map((name) => file(name, `${dir}/${name}.ts`)),
     file(`db-${orm}`, `${dir}/db.ts`),

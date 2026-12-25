@@ -84,4 +84,4 @@ With one server process, events stay in memory. With several, pick Redis in the 
 - Signing out ends open streams: before the next message once 2 seconds have passed, and within 25 seconds if none arrives.
 - Chat does not run on Cloudflare Workers yet ([#112](https://github.com/Sedimie/Sedim/issues/112)). It runs on a normal server, also with Turso.
 - On SQLite, run `PRAGMA journal_mode = WAL` once when you connect. In our load test messages then arrived more than twice as fast.
-- Attachments are kept in a folder. For several servers, connect S3 or something like it: `AGENTS.md` in your project shows how.
+- Attachments are kept in a folder. For several servers, add the [uploads module](/reference/uploads/api) with a bucket, and new ones go there. `AGENTS.md` in your project also shows how to connect S3 without it.

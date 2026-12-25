@@ -125,6 +125,7 @@ export async function startApp({ env = {}, command = START }: { env?: Record<str
     PORT: String(port),
     SEDIM_TEST_OUTBOX: outbox,
     CHAT_FILES_DIR: path.join(dir, 'chat-files'),
+    UPLOADS_DIR: path.join(dir, 'upload-files'),
   }
   // #if d1
   // a Worker cannot write files here, so it sends its emails to this

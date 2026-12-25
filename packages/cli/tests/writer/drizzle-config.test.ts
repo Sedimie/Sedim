@@ -1,7 +1,7 @@
-import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { DetectedContext } from '../../src/planning/types'
 import { addToDrizzleConfig } from '../../src/writer/drizzle-config'
 
@@ -18,6 +18,7 @@ const given = (schema: string) => writeFile(path.join(root, 'drizzle.config.ts')
 beforeEach(async () => {
   root = await mkdtemp(path.join(tmpdir(), 'sedim-drizzle-'))
 })
+afterEach(() => rm(root, { recursive: true, force: true }))
 
 describe('drizzle config', () => {
   it('writes one that covers later modules too', async () => {

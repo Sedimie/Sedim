@@ -46,7 +46,7 @@ function createChatPlanConfig(ctx, features) {
     file(`templates/adapter/${orm}`, `${src}/sedim/chat-adapter.ts`, "ask"),
     file("templates/config", `${dir}/config.ts`, "ask"),
     // only notifications that can push take over those of chat
-    { ...file("templates/links", `${dir}/links.ts`), links: existsSync(path.join(ctx.projectRoot, src, "sedim/notifications/push.ts")) ? ["notifications"] : [] },
+    { ...file("templates/links", `${dir}/links.ts`), links: [["notifications", "notifications/push.ts"], ["uploads", "uploads/s3.ts"]].flatMap(([name, sign]) => existsSync(path.join(ctx.projectRoot, src, "sedim", sign)) ? [name] : []) },
     file("templates/rules", `${dir}/rules.ts`, "ask"),
     file("templates/AGENTS.md", `${dir}/AGENTS.md`)
   ];

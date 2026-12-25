@@ -6,6 +6,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { EFFECT_MODEL, hasTransactions, jobsApp } from './jobs-app.mts'
 import { notificationsApp } from './notifications-app.mts'
+import { MOST_BYTES } from './uploads.mts'
 
 export type Database = 'sqlite' | 'postgres' | 'mysql' | 'mongodb'
 export type Orm = 'drizzle' | 'prisma' | 'none'
@@ -18,6 +19,8 @@ const FEATURES: Record<string, (database: Database, hasAuth: boolean) => string[
   // two servers only reach each other's people through Redis
   chat: (database, hasAuth) => ['headless', database === 'sqlite' ? 'single-server' : 'redis', hasAuth ? 'sedim-auth' : 'own-users'],
   jobs: () => ['always-on'],
+  // with S3_BUCKET_URL, S3_KEY and S3_SECRET, files go into that bucket
+  uploads: (_, hasAuth) => [process.env['S3_BUCKET_URL'] ? 's3' : 'disk', 'headless', hasAuth ? 'sedim-auth' : 'own-users'],
   notifications: (_, hasAuth) => ['email', 'push', 'headless', hasAuth ? 'sedim-auth' : 'own-users'],
 }
 
@@ -87,6 +90,16 @@ export function install(dir: string, database: Database, orm: Orm, modules: stri
     put(notificationsApp(modules.includes('auth')))
     mount('./notifications-routes', 'notificationsTestRoutes', '/notify')
   }
+  if (modules.includes('uploads')) {
+    put({
+      'src/sedim/uploads/kinds.ts': `import type { Kinds } from './service'
+
+export const uploadKinds = { file: {}, open: { canRead: () => true } } satisfies Kinds
+export const limitsOf = async () => ({ files: 1e6, bytes: ${MOST_BYTES} })
+`,
+      ...(!modules.includes('auth') && { 'src/sedim/upload-users.ts': "export const uploadUsers = { getUserId: async (request: Request) => request.headers.get('x-user') }\n" }),
+    })
+  }
   if (modules.includes('jobs')) {
     put(jobsApp(database, orm))
     if (isPrisma) appendFileSync(path.join(dir, 'prisma/schema.prisma'), EFFECT_MODEL)
@@ -115,6 +128,7 @@ export function install(dir: string, database: Database, orm: Orm, modules: stri
     // there is no push service here, so it is written down, and sometimes it is away
     change('notifications/push.ts', /await webpush\.sendNotification\(.*/, "if (Math.random() < 0.1) throw Object.assign(new Error('away'), { statusCode: 503 })\n      const { appendFileSync } = await import('node:fs')\n      appendFileSync(process.env.PUSH_LOG!, JSON.stringify({ endpoint, p256dh, auth, options, notice }) + '\\n')")
   }
+  if (process.env['S3_BUCKET_URL']) change('uploads/config.ts', /process\.env\['SEDIM_TEST_OUTBOX'\] \? new DiskFiles\(folder\) : /, '')
   if (modules.includes('chat') && !modules.includes('auth')) {
     writeFileSync(
       path.join(dir, 'src/sedim/chat-users.ts'),
@@ -213,7 +227,7 @@ export async function start(dir: string, database: Database, orm: Orm, random: R
     redis = `redis://127.0.0.1:${redisPort}`
     await sleep(1500)
   }
-  const base = { ...process.env, AUTH_SECRET: 'only-for-tests-only-for-tests-only-for-tests', SEDIM_TEST_OUTBOX: outbox, CHAT_FILES_DIR: path.join(data, 'files'), JOBS_LOG: path.join(data, 'jobs.log'), PUSH_LOG: path.join(data, 'push.log'), NOTIFICATIONS_SECRET: 'only-for-tests', REDIS_URL: redis }
+  const base = { ...process.env, AUTH_SECRET: 'only-for-tests-only-for-tests-only-for-tests', SEDIM_TEST_OUTBOX: outbox, CHAT_FILES_DIR: path.join(data, 'files'), UPLOADS_DIR: path.join(data, 'uploads'), JOBS_LOG: path.join(data, 'jobs.log'), PUSH_LOG: path.join(data, 'push.log'), NOTIFICATIONS_SECRET: 'only-for-tests', REDIS_URL: redis }
   if (database === 'mysql' && orm === 'drizzle') {
     // drizzle-kit does not create the database, Prisma does
     const create = "const [url, name] = process.argv.slice(1); const c = await (await import('mysql2/promise')).createConnection(url); await c.query('create database ' + name); await c.end()"

@@ -79,6 +79,8 @@ export interface ChatServiceConfig {
   rules?: ChatRules
   /** Without it there are no attachments. */
   files?: FileStore
+  /** New attachments go here instead, such as into the bucket of the module uploads. Older ones are still read from `files`. */
+  sharedFiles?: FileStore
   /** Tells people about a message while their chat is closed. */
   notify?(to: string[], notice: ChatNotice, messageId: string): Promise<unknown>
   /** The page of the chat in your app. Notifications open it. */
@@ -151,7 +153,15 @@ function show(
 }
 
 export function createChatService(config: ChatServiceConfig) {
-  const { db, bus, limit, rules = {}, files: store, ...users } = config
+  const { db, bus, limit, rules = {}, files: ownFiles, sharedFiles, ...users } = config
+  const store: FileStore | undefined =
+    ownFiles && sharedFiles
+      ? {
+          save: (id, bytes) => sharedFiles.save(id, bytes),
+          read: async id => (await ownFiles.read(id)) ?? sharedFiles.read(id),
+          remove: async id => void (await Promise.all([sharedFiles.remove(id), ownFiles.remove(id)])),
+        }
+      : ownFiles
   const named = async (found: ChatPerson | null) =>
     found && rules.nameOf ? { ...found, name: await rules.nameOf({ id: found.id, email: found.email }) } : found
   const findUserById = async (id: string) => named(await users.findUserById(id))
@@ -476,8 +486,9 @@ export function createChatService(config: ChatServiceConfig) {
       if (!mayDelete) throw new ChatError(403, 'not-allowed')
       const changed = { ...message, body: '', deletedAt: message.deletedAt ?? new Date() }
       await db.updateMessage(messageId, changed)
-      await removeFiles(await db.listFiles([messageId]))
       await tellMessage('message-changed', changed, { files: [], reactions: [] })
+      // last, because the store can be away. Deleting once more tries again
+      await removeFiles(await db.listFiles([messageId]))
       return viewOne(changed, member.joinedSeq)
     },
 

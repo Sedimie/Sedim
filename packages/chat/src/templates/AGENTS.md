@@ -68,7 +68,7 @@ All of them may be async, so they can look into your own tables.
 beforeDelete: async user => (await import('../chat/config')).chat.removeUser(user.id), // import it here, not at the top
 ```
 
-Attachments are kept in `CHAT_FILES_DIR`, by default the folder `chat-files`. For S3 or anything that speaks its language, `npm install aws4fetch` and set in `config.ts`:
+Attachments are kept in `CHAT_FILES_DIR`, by default the folder `chat-files`. If the module `uploads` is installed with a bucket (`sedim add uploads --with s3`), new ones go there, and older ones are still read from the folder. Without that module, for S3 or anything that speaks its language, `npm install aws4fetch` and set in `config.ts`:
 
 ```ts
 const s3 = new AwsClient({ accessKeyId: process.env.S3_KEY!, secretAccessKey: process.env.S3_SECRET! })

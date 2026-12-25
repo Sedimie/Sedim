@@ -11,6 +11,7 @@ import { createAuthPlanConfig } from '../../../auth/src/plan-config'
 import { createChatPlanConfig } from '../../../chat/src/plan-config'
 import { createJobsPlanConfig } from '../../../jobs/src/plan-config'
 import { createNotificationsPlanConfig } from '../../../notifications/src/plan-config'
+import { createUploadsPlanConfig } from '../../../uploads/src/plan-config'
 import { detect } from '../../src/detector/index'
 import { buildPlan } from '../../src/thinker/index'
 import { addToPrisma } from '../../src/writer/own-tables'
@@ -187,6 +188,38 @@ async function checkNotifications(dir: string, stack: string): Promise<void> {
   await run('npx', ['tsx', '--test', 'src/sedim/notifications/check.ts'], { cwd: dir, env: { ...prismaEnv, AUTH_SECRET: 'x'.repeat(32) } })
 }
 
+// Uploads go on top of everything too. With a bucket, chat keeps its attachments there.
+async function checkUploads(dir: string, stack: string): Promise<void> {
+  const ctx = { ...(await detect(dir)), supports: ['feature-blocks' as const] }
+  const plans = {
+    chat: (selected: string[]) => createChatPlanConfig(ctx, selected),
+    jobs: (selected: string[]) => createJobsPlanConfig(ctx, selected),
+  }
+  await run('npm', ['install', '--ignore-scripts', '--legacy-peer-deps', '--no-audit', '--no-fund', '--prefer-offline', 'aws4fetch@1'], { cwd: dir })
+  for (const selected of [['own-users', 's3', 'headless'], ['sedim-auth', 's3', 'styled'], ['own-users', 'disk', 'headless'], ['sedim-auth', 'disk', 'styled']]) {
+    await rm(path.join(dir, 'src/sedim/uploads'), { recursive: true, force: true })
+    const config = createUploadsPlanConfig(ctx, selected)
+    if (config._unsupportedReasons) throw new Error(config._unsupportedReasons.join('\n'))
+    for (const file of (await buildPlan(ctx, config, selected)).filesToCreate) await put(dir, file.path, file.content!)
+    for (const [name, chosen] of [['chat', ['single-server', 'headless', 'sedim-auth']], ['jobs', ['always-on']]] as const) {
+      const other = await buildPlan(ctx, plans[name]([...chosen]), [...chosen])
+      for (const file of other.filesToCreate) if (file.path.endsWith(`${name}/links.ts`)) await put(dir, file.path, file.content!)
+      const isConnected = (await readFile(path.join(dir, `src/sedim/${name}/links.ts`), 'utf8')).includes('../uploads/')
+      if (isConnected !== (name === 'jobs' || selected.includes('s3'))) throw new Error(`${name} and uploads with ${selected.join(', ')}: connected is ${isConnected}`)
+    }
+    await run('npx', ['tsc', '--noEmit'], { cwd: dir }).catch(err => {
+      throw new Error(`uploads with ${selected.join(', ')}\n${err.stdout}`)
+    })
+  }
+  if (stack !== 'prisma') return
+  await addToPrisma(dir, await readFile(path.join(dir, 'src/sedim/uploads/schema.prisma'), 'utf8'))
+  await run('npx', ['prisma', 'db', 'push'], { cwd: dir, env: prismaEnv })
+  await run('npx', ['tsc', '--noEmit'], { cwd: dir })
+  const entry = path.join(dir, 'src/server.ts')
+  await write(entry, (await readFile(entry, 'utf8')).replace("import { chatRouter }", "import { uploadsRouter } from './sedim/uploads'\nimport { chatRouter }").replace("app.use('/chat', chatRouter)", "app.use('/chat', chatRouter)\napp.use('/uploads', uploadsRouter)"))
+  await run('npx', ['tsx', '--test', 'src/sedim/uploads/check.ts'], { cwd: dir, env: { ...prismaEnv, AUTH_SECRET: 'x'.repeat(32) } })
+}
+
 const server = `import express from 'express'
 import { authRouter } from './sedim/auth'
 import { chatRouter } from './sedim/chat'
@@ -246,6 +279,7 @@ async function check(stack: string): Promise<string> {
     if (stack === 'prisma') await runChat(dir)
     await checkJobs(dir, stack)
     await checkNotifications(dir, stack)
+    await checkUploads(dir, stack)
     return `${stack}: ${plan.filesToCreate.length} files, compiles${stack === 'prisma' ? ', all login and chat flows work' : ''}`
   } catch (err) {
     process.exitCode = 1

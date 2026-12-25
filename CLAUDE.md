@@ -26,6 +26,7 @@ Sedim/
 │   ├── chat/          @sedim/chat   — the chat module, built on auth's users and sessions
 │   ├── jobs/          @sedim/jobs   — background jobs, works alone
 │   ├── notifications/ @sedim/notifications: inbox, email, push and preferences
+│   ├── uploads/       @sedim/uploads: private files, in a folder or an S3 bucket
 │   ├── cli/           @sedim/cli    — the Sedim CLI engine (v1.0.0)
 │   └── core/          @sedim/core   — shared types used by both
 ├── apps/
@@ -38,6 +39,7 @@ Sedim/
 │   ├── chat/latest.json
 │   ├── jobs/latest.json
 │   ├── notifications/latest.json
+│   ├── uploads/latest.json
 │   └── auth/latest.json             Module manifest (loaded by CLI thinker)
 └── packages/cli/src/
     ├── commands/       8 commands: init, add, upgrade, check, continue, doctor, plan, diff
@@ -144,6 +146,18 @@ Routes, limits and known gaps: `apps/web/content/reference/chat/api.md`.
 - After changing `plan-config.ts`, run `pnpm --filter @sedim/notifications build:plan`.
 
 Routes, limits and known gaps: `apps/web/content/reference/notifications/api.md`.
+
+---
+
+## Uploads Module Architecture
+
+- **Three steps:** `start` adds a row and says where the bytes go, then they are sent, and `finish` checks them. Only finished files can be seen. With S3 the browser sends them straight to the bucket (`s3.ts`), otherwise to the app.
+- **A row changes only from pending to ready to removed.** Rows of removed files stay for a day after the upload began, because its address may still work. `cleanUp` then removes the bytes again, and the row.
+- **The row is added before the limits are counted**, so uploads at the same moment cannot pass them together.
+- **`files.ts` is one file for two modules**, `chat/files`. With a bucket, chat reaches it through `sharedFiles` in its `links.ts`.
+- After changing `plan-config.ts`, run `pnpm --filter @sedim/uploads build:plan`. `S3_BUCKET_URL`, `S3_KEY` and `S3_SECRET` turn on the test with a real bucket.
+
+Routes, limits and known gaps: `apps/web/content/reference/uploads/api.md`.
 
 ---
 

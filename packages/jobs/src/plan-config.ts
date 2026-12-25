@@ -40,7 +40,7 @@ export function createJobsPlanConfig(ctx: DetectedContext, features: string[]): 
   })
 
   // the modules that have work for jobs, and a file that shows it
-  const links = [['auth', 'auth/links.ts'], ['notifications', 'notifications/email.ts'], ['notifications', 'notifications/push.ts']] as const
+  const links = [['auth', 'auth/links.ts'], ['notifications', 'notifications/email.ts'], ['notifications', 'notifications/push.ts'], ['uploads', 'uploads/config.ts']] as const
   const templates = [
     ...['types', 'cron', 'engine'].map(name => file(name, `${dir}/${name}.ts`)),
     file(`db-${orm}`, `${dir}/db.ts`),
