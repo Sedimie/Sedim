@@ -186,8 +186,13 @@ export function createChatDb(client: object): ChatDb {
       return (await chatFile.findMany({ where: { messageId: { in: messageIds } } })) as ChatFile[]
     },
     async listUploads(uploaderId, unsentBefore) {
-      const files = (await chatFile.findMany({ where: { uploaderId, ...(unsentBefore && { createdAt: { lt: unsentBefore } }) } })) as ChatFile[]
-      if (!unsentBefore) return files
+      if (!unsentBefore) return (await chatFile.findMany({ where: { uploaderId } })) as ChatFile[]
+      // sending may have failed after the file was tied to its message
+      // shortcut: such files are found for 30 days, so this never reads everything a person sent. Older ones need a relation to the message
+      const recent = { gt: new Date(unsentBefore.getTime() - 30 * 86_400_000) }
+      const files = (await chatFile.findMany({
+        where: { uploaderId, createdAt: { lt: unsentBefore }, OR: [{ messageId: null }, { createdAt: recent }] },
+      })) as ChatFile[]
       const ids = files.flatMap(f => f.messageId ?? [])
       const sent = (await chatMessage.findMany({ where: { id: { in: ids } } })) as Message[]
       return files.filter(f => !sent.some(m => m.id === f.messageId))

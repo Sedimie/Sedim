@@ -157,6 +157,7 @@ export async function handleTeams(rc: ResolvedAuthConfig, route: string, user: U
       const wanted = body['role']
       if (wanted !== 'owner' && wanted !== 'admin' && wanted !== 'member') return refuse(400, 'role-invalid')
       if (target.userId === user.id) return refuse(403, 'owner-stays')
+      if (target.role === wanted) return done
       if (wanted !== 'owner') return (await db.setTeamRole(team.id, target.userId, wanted)) ? done : refuse(409, 'try-again')
       // only one of two handovers at the same moment gets past this
       if (!(await db.setTeamOwner(team.id, user.id, target.userId))) return refuse(403, 'not-allowed')
