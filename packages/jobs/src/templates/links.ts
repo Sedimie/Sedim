@@ -11,4 +11,8 @@ export const linkedJobs = {
   // tried for about 15 minutes, because nobody needs a late one
   'notifications.push': { attempts: 5, run: async (input: { sealed: string }) => (await import('../notifications/jobs.js')).runTask(input) },
   // #endif
+  // #if uploads
+  // removes uploads that were never finished, and what is left of removed ones
+  'uploads.clean-up': { cron: '17 * * * *', run: async () => (await import('../uploads/config.js')).uploads.cleanUp() },
+  // #endif
 }

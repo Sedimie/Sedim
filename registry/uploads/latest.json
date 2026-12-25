@@ -1,0 +1,149 @@
+{
+  "name": "uploads",
+  "version": "0.1.0",
+  "layers": {
+    "protocol": [
+      "http",
+      "s3"
+    ],
+    "logic": [
+      "private-files",
+      "limits",
+      "direct-upload",
+      "clean-up"
+    ],
+    "persistence": {
+      "tables": [
+        "upload_files"
+      ],
+      "requires": []
+    },
+    "contract": {
+      "types": "./src/types.ts"
+    },
+    "adapter": {
+      "frameworks": [
+        "nextjs",
+        "express",
+        "hono",
+        "fastify"
+      ],
+      "orms": [
+        "drizzle",
+        "prisma"
+      ]
+    },
+    "delivery": {
+      "stamps": [
+        "schema",
+        "config",
+        "routes"
+      ]
+    },
+    "ui": {
+      "headless": true,
+      "tailwind": false,
+      "themes": []
+    }
+  },
+  "features": {
+    "users": [
+      "sedim-auth",
+      "own-users"
+    ],
+    "storage": [
+      "disk",
+      "s3"
+    ],
+    "ui": [
+      "styled",
+      "headless"
+    ]
+  },
+  "featureMeta": {
+    "users": {
+      "prompt": "Who signs people in?",
+      "type": "select",
+      "options": {
+        "sedim-auth": {
+          "label": "Sedim auth",
+          "hint": "already connected"
+        },
+        "own-users": {
+          "label": "My own login",
+          "hint": "you connect it in one file, upload-users.ts"
+        }
+      }
+    },
+    "storage": {
+      "prompt": "Where are the files kept?",
+      "type": "select",
+      "options": {
+        "disk": {
+          "label": "In a folder",
+          "hint": "one server with a disk that stays"
+        },
+        "s3": {
+          "label": "In a bucket",
+          "hint": "S3, R2, MinIO. Needed for serverless, several servers and large files"
+        }
+      }
+    },
+    "ui": {
+      "prompt": "Upload button and list of files?",
+      "type": "select",
+      "options": {
+        "styled": {
+          "label": "Styled",
+          "hint": "plain CSS with your colors, light and dark, or those of your themed auth"
+        },
+        "headless": {
+          "label": "Unstyled",
+          "hint": "same screens, you write the CSS"
+        }
+      }
+    }
+  },
+  "requires": {
+    "envVars": [],
+    "peerModules": []
+  },
+  "envVarMeta": {
+    "S3_BUCKET_URL": {
+      "description": "Address of the bucket, with its name",
+      "example": "https://my-bucket.s3.eu-central-1.amazonaws.com",
+      "required": false,
+      "requiredFor": [
+        "s3"
+      ]
+    },
+    "S3_KEY": {
+      "description": "Access key id for that bucket only",
+      "example": "AKIA...",
+      "required": false,
+      "requiredFor": [
+        "s3"
+      ]
+    },
+    "S3_SECRET": {
+      "description": "Its secret access key",
+      "example": "...",
+      "required": false,
+      "requiredFor": [
+        "s3"
+      ]
+    }
+  },
+  "adapters": {
+    "frameworks": [
+      "nextjs",
+      "express",
+      "hono",
+      "fastify"
+    ],
+    "orms": [
+      "drizzle",
+      "prisma"
+    ]
+  }
+}

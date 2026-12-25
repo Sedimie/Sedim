@@ -1,0 +1,17 @@
+// ── Uploads ───────────────────────────────────────────────────
+// sedim add and sedim upgrade put what is missing here into your Prisma schema. Then run: npx prisma migrate dev
+
+model UploadFile {
+  id        String   @id
+  ownerId   String
+  kind      String
+  name      String
+  type      String
+  size      Float    /// Exact up to 9,000 TB, and Int ends at 2 GB
+  state     String   /// pending, ready or removed
+  createdAt DateTime
+
+  @@index([ownerId, createdAt])
+  @@index([state, createdAt])
+  @@map("upload_files")
+}
