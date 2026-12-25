@@ -462,7 +462,8 @@
 }
 
 .chat .chat-search {
-  margin: 0.5rem 0.75rem;
+  width: calc(100% - 2rem);
+  margin: 0.5rem 1rem;
 }
 
 .chat-list ul[hidden] {
@@ -492,7 +493,15 @@
   padding-top: 0.25rem;
 }
 
-.chat-message[data-own] :is(.chat-files, .chat-reactions) {
+.chat-files {
+  flex-direction: column;
+}
+
+.chat-message[data-own] .chat-files {
+  align-items: flex-end;
+}
+
+.chat-message[data-own] .chat-reactions {
   justify-content: flex-end;
 }
 
