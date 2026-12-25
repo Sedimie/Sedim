@@ -111,7 +111,7 @@ Routes of your own that change data and use the cookie need protection against o
 
 ## API
 
-JSON in and out. Errors are `{ "error": code }`, missing fields 400. First `GET {{API_BASE_PATH}}/csrf-token` gives `{ token }` and a cookie. Send the token as `x-csrf-token` on every POST, or get 403. One token works for a day. `user` is `{ id, email, emailVerified, createdAt, ... }`, never the password hash. The session is an httpOnly cookie.
+JSON in and out. Errors are `{ "error": code }`, missing fields 400. First `GET {{API_BASE_PATH}}/csrf-token` gives `{ token }` and a cookie. Send the token as `x-csrf-token` on every POST, or get 403. One token works for a day. `user` is `{ id, email, emailVerified, createdAt, ... }`: only the fields of auth, never other columns of your `users` table. Send those from a route of your own. The session is an httpOnly cookie.
 
 | Request | Body | Answer | Errors |
 |---|---|---|---|

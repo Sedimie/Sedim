@@ -1,5 +1,5 @@
 import path from 'node:path'
-import { d1Of } from '../detector/detect-d1'
+import { d1Of, findD1 } from '../detector/detect-d1'
 import type { DetectedContext } from '../planning/types'
 import { exists, readText, writeText } from '../shared/fs'
 
@@ -33,7 +33,7 @@ export async function addToDrizzleConfig(
   }
 
   // wrangler runs the migrations of D1, from the folder it knows
-  const connection = d1Of(ctx) ? "out: './migrations'" : "dbCredentials: { url: process.env['DATABASE_URL']! }"
+  const connection = d1Of(ctx) ? `out: './${findD1(ctx.projectRoot)?.migrations}'` : "dbCredentials: { url: process.env['DATABASE_URL']! }"
   const dialect = DIALECTS[ctx.db.value]
   if (!dialect) return `Add ./${schemaPath} to your drizzle-kit config`
   await writeText(

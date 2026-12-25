@@ -8,6 +8,7 @@ function generateCsrfToken(): string {
 }
 import type { User } from '../types.js'
 import type { Session } from '../../core/session.js'
+import { publicUser } from './operations.js'
 import type { AuthConfig } from './framework-config.js'
 import { resolveConfig } from './framework-config.js'
 import { ACCOUNT_ROUTES, confirmEmailChange, handleAccount } from './account.js'
@@ -140,7 +141,7 @@ export function createNextjsAuthHandlers(config: AuthConfig): {
       const token = await getSessionToken(resolved)
       const result = await validateRequest(resolved.db, token)
       if (!result) return NextResponse.json({ user: null, error: 'unauthorized' }, { status: 401 })
-      return NextResponse.json({ user: sanitizeUser(result.user) })
+      return NextResponse.json({ user: publicUser(result.user) })
     }
 
     // GET /api/auth/csrf-token — returns CSRF token, sets httpOnly cookie
@@ -301,7 +302,7 @@ export function createNextjsAuthHandlers(config: AuthConfig): {
       }
 
       await setSessionCookie(result.data.token, result.data.session.expiresAt, resolved)
-      return NextResponse.json({ user: sanitizeUser(result.data.user) }, { status: 201 })
+      return NextResponse.json({ user: publicUser(result.data.user) }, { status: 201 })
     }
 
     // POST /api/auth/login
@@ -324,7 +325,7 @@ export function createNextjsAuthHandlers(config: AuthConfig): {
       // #endif
 
       await setSessionCookie(result.data.token, result.data.session.expiresAt, resolved)
-      return NextResponse.json({ user: sanitizeUser(result.data.user) })
+      return NextResponse.json({ user: publicUser(result.data.user) })
     }
     // #endif
 
@@ -369,7 +370,7 @@ export function createNextjsAuthHandlers(config: AuthConfig): {
         return NextResponse.json({ error: result.error }, { status })
       }
 
-      const response = NextResponse.json({ user: sanitizeUser(result.data.user) })
+      const response = NextResponse.json({ user: publicUser(result.data.user) })
       response.cookies.delete('auth_pending_mfa')
       response.cookies.set(resolved.cookieName, result.data.token, {
         httpOnly: true, secure: resolved.secureCookies, sameSite: 'lax',
@@ -388,7 +389,7 @@ export function createNextjsAuthHandlers(config: AuthConfig): {
       const result = await verifyBackupCode(resolved.db, pending, code)
       if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.error === 'rate-limited' ? 429 : 401 })
 
-      const response = NextResponse.json({ user: sanitizeUser(result.data.user) })
+      const response = NextResponse.json({ user: publicUser(result.data.user) })
       response.cookies.delete('auth_pending_mfa')
       response.cookies.set(resolved.cookieName, result.data.token, {
         httpOnly: true, secure: resolved.secureCookies, sameSite: 'lax',

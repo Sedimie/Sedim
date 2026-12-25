@@ -46,7 +46,6 @@ export function createMongoAdapter(db: Db): DatabaseAdapter {
   async function createIndexes(): Promise<void> {
     const unique = { unique: true }
     await Promise.all([
-      users.createIndex({ email: 1 }, unique),
       sessions.createIndex({ id: 1 }, unique),
       sessions.createIndex({ userId: 1 }),
       otpTokens.createIndex({ tokenHash: 1 }, unique),
@@ -71,7 +70,17 @@ export function createMongoAdapter(db: Db): DatabaseAdapter {
     ])
   }
 
-  // The indexes keep emails and links unique, so nothing is added before they are there. If it fails, the next insert tries again
+  // Its own name and filter, so that it fits next to an index on email you may have
+  let emailIndex: Promise<unknown> | undefined
+  const uniqueEmails = () =>
+    (emailIndex ??= users
+      .createIndex({ email: 1 }, { name: 'auth_email', unique: true, partialFilterExpression: { email: { $type: 'string' } } })
+      .catch(err => {
+        emailIndex = undefined
+        throw new Error('Auth cannot keep emails unique in `users`. Are there two people with the same one?', { cause: err })
+      }))
+
+  // The indexes keep links and accounts unique, so nothing is added before they are there. If it fails, the next insert tries again
   let indexes: Promise<void> | undefined
   async function insert<T extends object>(collection: Collection<T>, rows: T[]): Promise<void> {
     indexes ??= createIndexes().catch(err => {
@@ -98,6 +107,7 @@ export function createMongoAdapter(db: Db): DatabaseAdapter {
         lockedAt: null,
         createdAt: new Date(),
       }
+      await uniqueEmails()
       await insert(users, [doc])
       return toUser(doc)!
     },

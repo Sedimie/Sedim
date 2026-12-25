@@ -69,13 +69,14 @@ describe('createAuthPlanConfig template and feature mapping', () => {
       } as Partial<DetectedContext>)
       return createAuthPlanConfig(ctx, ['email-password']) as PlanConfig & { _unsupportedReasons?: string[] }
     }
-    const { templates, dependencies, envVars, _unsupportedReasons } = plan('compatibility_flags = ["nodejs_compat"]')
+    const { templates, dependencies, envVars, _unsupportedReasons } = plan('compatibility_date = "2026-01-15"\ncompatibility_flags = ["nodejs_compat"]')
     expect(_unsupportedReasons).toBeUndefined()
     expect(templates.map(t => t.templateKey)).toEqual(expect.arrayContaining(['auth/core/hash-password-workers', 'auth/templates/adapter/d1']))
     expect(dependencies.join()).not.toContain('argon2')
     expect(envVars.map(e => e.key)).not.toContain('DATABASE_URL')
     expect(plan('')._unsupportedReasons).toEqual([expect.stringContaining('nodejs_compat')])
-    expect(plan('nodejs_compat', 'express')._unsupportedReasons).toEqual([expect.stringContaining('Hono')])
+    expect(plan('compatibility_date = "2024-09-23"\ncompatibility_flags = ["nodejs_compat"]')._unsupportedReasons).toEqual([expect.stringContaining('compatibility_date')])
+    expect(plan('compatibility_date = "2026-01-15" # nodejs_compat', 'express')._unsupportedReasons).toEqual([expect.stringContaining('Hono')])
     rmSync(projectRoot, { recursive: true })
   })
 
@@ -95,7 +96,7 @@ describe('createAuthPlanConfig template and feature mapping', () => {
     })
     const plan = createAuthPlanConfig(ctx, ['email-password']) as any
     expect(plan._unsupportedReasons).toContain(
-      'No ORM detected. Auth requires Drizzle or Prisma.',
+      'No ORM detected. Auth requires Drizzle or Prisma, or MongoDB.',
     )
   })
 

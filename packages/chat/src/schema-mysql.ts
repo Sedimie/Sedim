@@ -7,6 +7,8 @@ import type { MySql2Database } from 'drizzle-orm/mysql2'
 // The names of the primary keys are those drizzle-kit reads back. With others, every push would make the keys anew, and fail.
 // Keys need a length on MySQL. Text there ignores case and takes some emoji for the same, so where that matters it is varbinary.
 const key = (name: string) => varchar(name, { length: 255 })
+// "Ann" and "ann" can be two people
+const person = (name: string) => varbinary(name, { length: 255 })
 
 const time = (name: string) => datetime(name, { fsp: 3 })
 const conversationId = () =>
@@ -17,7 +19,7 @@ const conversationId = () =>
 export const chatConversations = mysqlTable('chat_conversations', {
   id: key('id').primaryKey(),
   title: text('title'),
-  directKey: varchar('direct_key', { length: 511 }).unique(),
+  directKey: varbinary('direct_key', { length: 511 }).unique(),
   announcement: boolean('announcement').notNull().default(false),
   lastSeq: int('last_seq').notNull().default(0),
   createdAt: time('created_at').notNull(),
@@ -28,7 +30,7 @@ export const chatMembers = mysqlTable(
   'chat_members',
   {
     conversationId: conversationId(),
-    userId: key('user_id').notNull(),
+    userId: person('user_id').notNull(),
     name: text('name').notNull(),
     role: varchar('role', { length: 255, enum: ['owner', 'member'] }).notNull(),
     joinedSeq: int('joined_seq').notNull(),
@@ -43,7 +45,7 @@ export const chatMessages = mysqlTable(
     id: key('id').primaryKey(),
     conversationId: conversationId(),
     seq: int('seq').notNull(),
-    senderId: key('sender_id').notNull(),
+    senderId: person('sender_id').notNull(),
     clientId: varbinary('client_id', { length: 64 }).notNull(),
     body: text('body').notNull(),
     replyToId: key('reply_to_id'),
@@ -63,7 +65,7 @@ export const chatReactions = mysqlTable(
     messageId: key('message_id')
       .notNull()
       .references(() => chatMessages.id, { onDelete: 'cascade' }),
-    userId: key('user_id').notNull(),
+    userId: person('user_id').notNull(),
     emoji: varbinary('emoji', { length: 255 }).notNull(),
   },
   t => ({ pk: primaryKey({ name: 'chat_reactions_message_id_user_id_emoji', columns: [t.messageId, t.userId, t.emoji] }) }),
@@ -74,7 +76,7 @@ export const chatFiles = mysqlTable(
   {
     id: key('id').primaryKey(),
     conversationId: conversationId(),
-    uploaderId: key('uploader_id').notNull(),
+    uploaderId: person('uploader_id').notNull(),
     messageId: key('message_id'),
     name: text('name').notNull(),
     type: text('type').notNull(),
@@ -86,7 +88,7 @@ export const chatFiles = mysqlTable(
 
 export const chatBlocks = mysqlTable(
   'chat_blocks',
-  { blockerId: key('blocker_id').notNull(), blockedId: key('blocked_id').notNull() },
+  { blockerId: person('blocker_id').notNull(), blockedId: person('blocked_id').notNull() },
   t => ({ pk: primaryKey({ name: 'chat_blocks_blocker_id_blocked_id', columns: [t.blockerId, t.blockedId] }) }),
 )
 
@@ -95,7 +97,7 @@ export const chatPushDevices = mysqlTable(
   'chat_push_devices',
   {
     endpoint: varbinary('endpoint', { length: 2048 }).primaryKey(),
-    userId: key('user_id').notNull(),
+    userId: person('user_id').notNull(),
     sessionId: key('session_id').notNull(),
     p256dh: text('p256dh').notNull(),
     auth: text('auth').notNull(),

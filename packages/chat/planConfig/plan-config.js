@@ -28,6 +28,7 @@ function createChatPlanConfig(ctx, features) {
     ctx.language.value === "javascript" && "JavaScript projects are not supported yet. Chat needs TypeScript.",
     framework !== "nextjs" && !mount && "Chat works with Next.js, Express, Hono and Fastify.",
     orm !== "drizzle" && orm !== "prisma" && !isMongo && "Chat needs Drizzle or Prisma, or MongoDB.",
+    orm === "drizzle" && ctx.db.value === "mongodb" && "Found both Drizzle and MongoDB. Say which database Drizzle uses in sedim.config.ts: overrides: { db: 'postgres' }",
     orm === "prisma" && ctx.db.value === "mongodb" && "With MongoDB, Sedim uses the mongodb driver, not Prisma.",
     orm === "drizzle" && ctx.db.evidence.join().includes("@planetscale/database") && "The driver @planetscale/database is not supported. PlanetScale also works with mysql2, so install that instead."
   ].filter((problem) => typeof problem === "string");
@@ -93,7 +94,7 @@ function createChatPlanConfig(ctx, features) {
       inject("import", { payload: `import { ${mount.name} } from './sedim/chat'`, anchor: "import", position: "after" }),
       inject("route", { payload: mount.route, anchor: mount.anchor, position: "before" })
     ] : [],
-    dependencies: [...isMongo ? ["mongodb"] : [], ...features.includes("redis") ? ["ioredis"] : [], ...push ? ["web-push@3"] : []],
+    dependencies: [...isMongo ? ["mongodb"] : [], ...ownUsers && orm === "drizzle" && ctx.db.evidence.join().includes("needs @libsql/client") ? ["@libsql/client"] : [], ...features.includes("redis") ? ["ioredis"] : [], ...push ? ["web-push@3"] : []],
     devDependencies: push ? ["@types/web-push@3"] : [],
     envVars: [
       ...ownUsers ? [{ key: "DATABASE_URL", description: "Database connection string.", example: "postgresql://user:password@localhost:5432/mydb", required: true }] : [],

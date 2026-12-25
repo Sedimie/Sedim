@@ -3,6 +3,7 @@ import type { FastifyInstance, FastifyPluginAsync, FastifyRequest, FastifyReply 
 import { hashSessionToken } from '../../core/generate-token.js'
 import type { User } from '../types.js'
 import type { Session } from '../../core/session.js'
+import { publicUser } from './operations.js'
 import type { AuthConfig } from './framework-config.js'
 import { resolveConfig } from './framework-config.js'
 import { ACCOUNT_ROUTES, confirmEmailChange, handleAccount } from './account.js'
@@ -105,11 +106,6 @@ function generateCsrfToken(): string {
   return Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url')
 }
 
-function sanitizeUser(user: User): Omit<User, 'passwordHash'> {
-  const { passwordHash: _, ...safe } = user
-  return safe
-}
-
 /**
  * Reads and validates the session on every request.
  * Attaches req.authUser and req.authSession if valid. Does not reject unauthenticated requests.
@@ -180,7 +176,7 @@ export function createFastifyAuthPlugin(config: AuthConfig): FastifyPluginAsync 
         return
       }
       setSessionCookie(reply, r.data.token, r.data.session.expiresAt, rc)
-      reply.status(201).send({ user: sanitizeUser(r.data.user) })
+      reply.status(201).send({ user: publicUser(r.data.user) })
     })
 
     fastify.post('/login', async (req: FastifyRequest, reply: FastifyReply) => {
@@ -202,7 +198,7 @@ export function createFastifyAuthPlugin(config: AuthConfig): FastifyPluginAsync 
       }
       // #endif
       setSessionCookie(reply, r.data.token, r.data.session.expiresAt, rc)
-      return { user: sanitizeUser(r.data.user) }
+      return { user: publicUser(r.data.user) }
     })
     // #endif
 
@@ -219,7 +215,7 @@ export function createFastifyAuthPlugin(config: AuthConfig): FastifyPluginAsync 
         reply.status(401).send({ user: null, error: 'unauthorized' })
         return
       }
-      return { user: sanitizeUser(r.user) }
+      return { user: publicUser(r.user) }
     })
 
     fastify.get('/sessions', async (req: FastifyRequest, reply: FastifyReply) => {
@@ -328,7 +324,7 @@ export function createFastifyAuthPlugin(config: AuthConfig): FastifyPluginAsync 
       }
       // #endif
       setSessionCookie(reply, r.data.token, r.data.session.expiresAt, rc)
-      return { user: sanitizeUser(r.data.user) }
+      return { user: publicUser(r.data.user) }
     })
     // #endif
 
@@ -396,7 +392,7 @@ export function createFastifyAuthPlugin(config: AuthConfig): FastifyPluginAsync 
       }
       clearCookie(reply, 'auth_pending_mfa', rc)
       setSessionCookie(reply, r.data.token, r.data.session.expiresAt, rc)
-      return { user: sanitizeUser(r.data.user) }
+      return { user: publicUser(r.data.user) }
     })
 
     fastify.post('/totp/backup', async (req: FastifyRequest, reply: FastifyReply) => {
@@ -413,7 +409,7 @@ export function createFastifyAuthPlugin(config: AuthConfig): FastifyPluginAsync 
       }
       clearCookie(reply, 'auth_pending_mfa', rc)
       setSessionCookie(reply, r.data.token, r.data.session.expiresAt, rc)
-      return { user: sanitizeUser(r.data.user) }
+      return { user: publicUser(r.data.user) }
     })
 
     // Turning 2FA on: setup returns a secret for the authenticator app, enable checks its first code

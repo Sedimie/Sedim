@@ -24,6 +24,8 @@ function dbTypeFromURL(url: string): DBType | null {
 
 export async function detectDB(projectRoot: string): Promise<Detected<DBType>> {
   const evidence: string[] = []
+  const binding = findD1(projectRoot)
+  const d1 = binding && ({ value: 'sqlite', confidence: 'high', evidence: [`D1 database "${binding.binding}" in ${binding.file}`] } satisfies Detected<DBType>)
 
   // deps are the most reliable — driver packages are explicit choices
   try {
@@ -52,6 +54,8 @@ export async function detectDB(projectRoot: string): Promise<Detected<DBType>> {
         return { value: 'mysql', confidence: 'high', evidence }
       }
     }
+    // before the drivers, which such projects have for local tools
+    if (d1) return d1
     for (const dep of sqliteDrivers) {
       if (hasDep(pkg, dep)) {
         evidence.push(`"${dep}" in dependencies`)
@@ -68,8 +72,7 @@ export async function detectDB(projectRoot: string): Promise<Detected<DBType>> {
     /* no package.json */
   }
 
-  const d1 = findD1(projectRoot)
-  if (d1) return { value: 'sqlite', confidence: 'high', evidence: [`D1 database "${d1.binding}" in ${d1.file}`] }
+  if (d1) return d1
 
   // drizzle.config.ts dialect field — read as text, regex is enough
   const drizzleConfigs = ['drizzle.config.ts', 'drizzle.config.js']
@@ -90,7 +93,7 @@ export async function detectDB(projectRoot: string): Promise<Detected<DBType>> {
           return { value: 'mysql', confidence: 'high', evidence }
         }
         if (/dialect: ['"](sqlite|turso)['"]/.test(content)) {
-          evidence.push(`dialect: sqlite in ${file}`)
+          evidence.push(content.includes('turso') ? `Turso in ${file} needs @libsql/client` : `dialect: sqlite in ${file}`)
           return { value: 'sqlite', confidence: 'high', evidence }
         }
       } catch {
@@ -116,7 +119,7 @@ export async function detectDB(projectRoot: string): Promise<Detected<DBType>> {
         if (match?.[1]) {
           const dbType = dbTypeFromURL(match[1])
           if (dbType) {
-            evidence.push(`DATABASE_URL prefix in ${file}`)
+            evidence.push(match[1].startsWith('libsql:') ? `Turso address in ${file} needs @libsql/client` : `DATABASE_URL prefix in ${file}`)
             return { value: dbType, confidence: 'medium', evidence }
           }
         }

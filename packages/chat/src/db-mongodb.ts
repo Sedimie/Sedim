@@ -70,7 +70,17 @@ export function createChatDb(db: Db): ChatDb {
     await members.updateOne({ conversationId, userId }, { $max: { lastReadSeq: seq } })
   }
 
-  const findSent = (conversationId: string, senderId: string, clientId: string) => messages.findOne({ conversationId, senderId, clientId }, plain)
+  async function follow({ conversationId, senderId, seq, createdAt }: Pick<Message, 'conversationId' | 'senderId' | 'seq' | 'createdAt'>): Promise<void> {
+    await conversations.updateOne({ id: conversationId }, { $max: { lastSeq: seq, updatedAt: createdAt } })
+    await setRead(conversationId, senderId, seq)
+  }
+
+  /** Asked when a message is sent again, so it also finishes a send that a crash cut in half. */
+  async function findSent(conversationId: string, senderId: string, clientId: string): Promise<Message | null> {
+    const sent = await messages.findOne({ conversationId, senderId, clientId }, plain)
+    if (sent) await follow(sent)
+    return sent
+  }
 
   // Messages of one conversation go one by one, so only another server can take the same number
   const last = new Map<string, Promise<unknown>>()
@@ -118,14 +128,11 @@ export function createChatDb(db: Db): ChatDb {
           // the sender's next try or the next message brings the conversation up to date
           const [newest] = await messages.find({ conversationId }, plain).sort({ seq: -1 }).limit(1).toArray()
           const seq = (newest?.seq ?? 0) + 1
-          const isAdded = await insert(messages, { ...draft, seq })
-          const sent = isAdded ? null : await findSent(conversationId, senderId, clientId)
-          if (isAdded || sent) {
-            const number = sent?.seq ?? seq
-            await conversations.updateOne({ id: conversationId }, { $max: { lastSeq: number, updatedAt: draft.createdAt } })
-            await setRead(conversationId, senderId, number)
-            return sent ? null : seq
+          if (await insert(messages, { ...draft, seq })) {
+            await follow({ ...draft, seq })
+            return seq
           }
+          if (await findSent(conversationId, senderId, clientId)) return null
           // another server took this number
           if (tries === 50) throw new Error('Too many messages at once')
         }

@@ -13,6 +13,10 @@ import type { AuthFeature } from './schema/index.js'
 //   - Schema lands at src/sedim/auth/schema.ts — user adds it to their schema barrel
 //   - User never has to hunt across their project to find auth code
 
+/** A Turso address without the driver for it. */
+const needsLibsql = (ctx: DetectedContext) => ctx.orm.value === 'drizzle' && ctx.db.evidence.join().includes('needs @libsql/client')
+const DRIZZLE_ON_MONGO = "Found both Drizzle and MongoDB. Say which database Drizzle uses in sedim.config.ts: overrides: { db: 'postgres' }"
+
 export function createAuthPlanConfig(
   ctx: DetectedContext,
   selectedFeatures: string[],
@@ -36,6 +40,7 @@ export function createAuthPlanConfig(
   if (framework === 'unknown') unsupportedReasons.push('Framework could not be detected. Run sedim init first.')
   if (orm === 'none') unsupportedReasons.push('No ORM detected. Auth requires Drizzle or Prisma, or MongoDB.')
   if (orm === 'unknown') unsupportedReasons.push('ORM could not be detected. Run sedim init first.')
+  if (orm === 'drizzle' && ctx.db.value === 'mongodb') unsupportedReasons.push(DRIZZLE_ON_MONGO)
   if (orm === 'prisma' && ctx.db.value === 'mongodb') {
     unsupportedReasons.push('With MongoDB, Sedim uses the mongodb driver, not Prisma.')
   }
@@ -54,8 +59,11 @@ export function createAuthPlanConfig(
   const d1 = ctx.db.evidence.join().match(/^D1 database "\w+" in (\S+)$/)?.[1]
   if (d1) {
     if (framework !== 'hono' || orm !== 'drizzle') unsupportedReasons.push('D1 works with Hono and Drizzle.')
-    if (!readFileSync(path.join(ctx.projectRoot, d1), 'utf8').includes('nodejs_compat')) {
-      unsupportedReasons.push(`Auth needs the crypto of Node. Add "nodejs_compat" to compatibility_flags in ${d1}.`)
+    const wrangler = readFileSync(path.join(ctx.projectRoot, d1), 'utf8').replace(/^\s*(\/\/|#).*$/gm, '')
+    const date = wrangler.match(/compatibility_date"?\s*[=:]\s*["']([\d-]+)/)?.[1] ?? ''
+    // since that date, settings are in process.env
+    if (!wrangler.includes('nodejs_compat') || date < '2025-04-01') {
+      unsupportedReasons.push(`Auth needs the crypto and settings of Node. In ${d1}, add "nodejs_compat" to compatibility_flags, and set compatibility_date to 2025-04-01 or later.`)
     }
   }
 
@@ -602,6 +610,7 @@ export function createAuthPlanConfig(
   // ── dependencies ──────────────────────────────────────────
   // argon2 0.45 crashes Node 20 (segfault on the first hash). Try newer versions on Node 20 before raising this.
   const dependencies: string[] = isMongo ? ['mongodb'] : []
+  if (needsLibsql(ctx)) dependencies.push('@libsql/client')
   if (core['hash-password'] && !d1) dependencies.push('argon2@0.44')
   if (core['oidc']) dependencies.push('jose')
   // 14 needs Node 22

@@ -45,6 +45,22 @@ export function isText(...values: unknown[]): boolean {
 }
 
 // one address must be one account, however it is typed
+/** What the browser gets to see. Your users table may have private columns, so only the fields of auth go out. */
+export function publicUser(user: User): Omit<User, 'passwordHash'> {
+  const { id, email, emailVerified, failedLoginAttempts, lockedAt, createdAt } = user
+  return {
+    id,
+    email,
+    emailVerified,
+    failedLoginAttempts,
+    lockedAt,
+    createdAt,
+    // #if rbac | abac
+    ...(user.role !== undefined && { role: user.role }),
+    // #endif
+  }
+}
+
 export const normalizeEmail = (email: string) => email.trim().toLowerCase()
 
 export const isEmail = (email: string) => email.length <= 254 && /^[^\s@]+@[^\s@]+$/.test(email)

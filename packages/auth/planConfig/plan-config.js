@@ -5009,6 +5009,8 @@ function getRequiredTables(features) {
 }
 
 // src/plan-config.ts
+var needsLibsql = (ctx) => ctx.orm.value === "drizzle" && ctx.db.evidence.join().includes("needs @libsql/client");
+var DRIZZLE_ON_MONGO = "Found both Drizzle and MongoDB. Say which database Drizzle uses in sedim.config.ts: overrides: { db: 'postgres' }";
 function createAuthPlanConfig(ctx, selectedFeatures) {
   const src = ctx.structure.srcDir ?? "src";
   const authDir = `${src}/sedim/auth`;
@@ -5026,6 +5028,7 @@ function createAuthPlanConfig(ctx, selectedFeatures) {
   if (framework === "unknown") unsupportedReasons.push("Framework could not be detected. Run sedim init first.");
   if (orm === "none") unsupportedReasons.push("No ORM detected. Auth requires Drizzle or Prisma, or MongoDB.");
   if (orm === "unknown") unsupportedReasons.push("ORM could not be detected. Run sedim init first.");
+  if (orm === "drizzle" && ctx.db.value === "mongodb") unsupportedReasons.push(DRIZZLE_ON_MONGO);
   if (orm === "prisma" && ctx.db.value === "mongodb") {
     unsupportedReasons.push("With MongoDB, Sedim uses the mongodb driver, not Prisma.");
   }
@@ -5041,8 +5044,10 @@ function createAuthPlanConfig(ctx, selectedFeatures) {
   const d1 = ctx.db.evidence.join().match(/^D1 database "\w+" in (\S+)$/)?.[1];
   if (d1) {
     if (framework !== "hono" || orm !== "drizzle") unsupportedReasons.push("D1 works with Hono and Drizzle.");
-    if (!readFileSync(path.join(ctx.projectRoot, d1), "utf8").includes("nodejs_compat")) {
-      unsupportedReasons.push(`Auth needs the crypto of Node. Add "nodejs_compat" to compatibility_flags in ${d1}.`);
+    const wrangler = readFileSync(path.join(ctx.projectRoot, d1), "utf8").replace(/^\s*(\/\/|#).*$/gm, "");
+    const date3 = wrangler.match(/compatibility_date"?\s*[=:]\s*["']([\d-]+)/)?.[1] ?? "";
+    if (!wrangler.includes("nodejs_compat") || date3 < "2025-04-01") {
+      unsupportedReasons.push(`Auth needs the crypto and settings of Node. In ${d1}, add "nodejs_compat" to compatibility_flags, and set compatibility_date to 2025-04-01 or later.`);
     }
   }
   const schemaTables = getRequiredTables(features);
@@ -5494,6 +5499,7 @@ function createAuthPlanConfig(ctx, selectedFeatures) {
     });
   }
   const dependencies = isMongo ? ["mongodb"] : [];
+  if (needsLibsql(ctx)) dependencies.push("@libsql/client");
   if (core["hash-password"] && !d1) dependencies.push("argon2@0.44");
   if (core["oidc"]) dependencies.push("jose");
   if (needs(has("passkeys"))) dependencies.push("@simplewebauthn/server@13");

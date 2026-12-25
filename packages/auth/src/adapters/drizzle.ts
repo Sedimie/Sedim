@@ -165,7 +165,7 @@ export function createDrizzleAdapter(
     async findUserByEmail(email) {
       const rows = await db.select().from(schema.users).where(eq(schema.users['email'], email))
       // MySQL also finds "jose@" for "josé@", which is someone else
-      return (rows as User[]).find(user => user.email === email) ?? null
+      return (rows as User[]).find(user => user.email.toLowerCase() === email.toLowerCase()) ?? null
     },
 
     async findUserById(id) {
