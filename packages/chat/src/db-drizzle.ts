@@ -1,12 +1,32 @@
 // src/sedim/chat/db.ts
 // The chat queries, written with Drizzle.
 
-import { and, asc, desc, eq, getTableColumns, gt, inArray, isNull, lt, notExists, or, type SQL, sql } from 'drizzle-orm'
+import { and, asc, type Column, desc, eq, getTableColumns, gt, inArray, isNull, lt, notExists, or, type SQL, sql } from 'drizzle-orm'
 import { chatBlocks, chatConversations, chatFiles, chatMembers, chatMessages, chatReactions, type Db } from './schema.js'
 // #if push
 import { chatPushDevices } from './schema.js'
 // #endif
 import type { ChatDb } from './types.js'
+
+// MySQL has its own way for two things: it does not know `onConflict`, and it counts the changed rows instead of returning them
+interface Insert {
+  onConflictDoNothing?(): PromiseLike<unknown>
+  onDuplicateKeyUpdate?(change: { set: object }): PromiseLike<unknown>
+}
+interface Update extends PromiseLike<unknown> {
+  returning?(): PromiseLike<unknown[]>
+}
+
+/** Leaves a row that is there already as it is. */
+async function ifNew(insert: Insert, column: Record<string, Column>): Promise<void> {
+  await (insert.onConflictDoNothing?.() ?? insert.onDuplicateKeyUpdate!({ set: column }))
+}
+
+async function countChanged(update: Update): Promise<number> {
+  if (update.returning) return (await update.returning()).length
+  const [result] = (await update) as [{ affectedRows: number }]
+  return result.affectedRows
+}
 
 export function createChatDb(db: Db): ChatDb {
   const memberIs = (conversationId: string, userId: string) =>
@@ -18,8 +38,10 @@ export function createChatDb(db: Db): ChatDb {
       .set({ lastReadSeq: seq })
       .where(and(memberIs(conversationId, userId), lt(chatMembers.lastReadSeq, seq)))
 
+  // #if sqlite | postgres | unknown
   // libSQL, D1 and Neon can run several statements as one write, which matters on a disk. Others run them one by one
   const batch = (db as { batch?: (queries: unknown[]) => Promise<unknown[]> }).batch?.bind(db)
+  // #endif
 
   async function findSent(conversationId: string, senderId: string, clientId: string) {
     const rows = await db
@@ -33,7 +55,7 @@ export function createChatDb(db: Db): ChatDb {
 
   return {
     async createConversation(conversation) {
-      await db.insert(chatConversations).values(conversation).onConflictDoNothing()
+      await ifNew(db.insert(chatConversations).values(conversation), { id: chatConversations.id })
     },
     async findConversation(id) {
       return (await db.select().from(chatConversations).where(eq(chatConversations.id, id)))[0] ?? null
@@ -53,7 +75,7 @@ export function createChatDb(db: Db): ChatDb {
     },
 
     async addMembers(members) {
-      await db.insert(chatMembers).values(members).onConflictDoNothing()
+      await ifNew(db.insert(chatMembers).values(members), { userId: chatMembers.userId })
     },
     async removeMember(conversationId, userId) {
       await db.delete(chatMembers).where(memberIs(conversationId, userId))
@@ -73,6 +95,7 @@ export function createChatDb(db: Db): ChatDb {
 
     async addMessage(draft) {
       const { conversationId, senderId, clientId } = draft
+      // #if sqlite | postgres | unknown
       const number = db
         .update(chatConversations)
         .set({ lastSeq: sql`${chatConversations.lastSeq} + 1`, updatedAt: new Date() })
@@ -104,6 +127,30 @@ export function createChatDb(db: Db): ChatDb {
         if (await findSent(conversationId, senderId, clientId)) return null
         throw err
       }
+      // #endif
+      // #if mysql
+      for (let tries = 1; ; tries++) {
+        try {
+          // together, so a crash or a copy never leaves a number without a message
+          return await db.transaction(async tx => {
+            const inConversation = eq(chatConversations.id, conversationId)
+            // this waits until nobody else is adding to the conversation
+            await tx.update(chatConversations).set({ lastSeq: sql`${chatConversations.lastSeq} + 1`, updatedAt: new Date() }).where(inConversation)
+            const [conversation] = await tx.select({ seq: chatConversations.lastSeq }).from(chatConversations).where(inConversation)
+            if (!conversation) throw new Error('Conversation is gone')
+            const { seq } = conversation
+            await tx.insert(chatMessages).values({ ...draft, seq })
+            await tx.update(chatMembers).set({ lastReadSeq: seq }).where(memberIs(conversationId, senderId))
+            return seq
+          })
+        } catch (err) {
+          if (await findSent(conversationId, senderId, clientId)) return null
+          // two writes waited for each other, and MySQL ended this one
+          const { code, cause } = err as { code?: string; cause?: { code?: string } }
+          if (tries === 5 || (cause?.code ?? code) !== 'ER_LOCK_DEADLOCK') throw err
+        }
+      }
+      // #endif
     },
     async findMessages(ids) {
       return db.select().from(chatMessages).where(inArray(chatMessages.id, ids))
@@ -137,7 +184,7 @@ export function createChatDb(db: Db): ChatDb {
 
     // shortcut: reads every message of the user's conversations, add a full-text index at some 100,000 per person
     async searchMessages(userId, text, { conversationId, before, limit }) {
-      const pattern = `%${text.replace(/[\\%_]/g, '\\$&')}%`
+      const pattern = `%${text.replace(/[!%_]/g, '!$&')}%`
       return db
         .select(getTableColumns(chatMessages))
         .from(chatMessages)
@@ -148,7 +195,7 @@ export function createChatDb(db: Db): ChatDb {
             isNull(chatMessages.deletedAt),
             conversationId === undefined ? undefined : eq(chatMessages.conversationId, conversationId),
             before && lt(chatMessages.createdAt, before),
-            sql`lower(${chatMessages.body}) like lower(${pattern}) escape '\\'`,
+            sql`lower(${chatMessages.body}) like lower(${pattern}) escape '!'`,
           ),
         )
         .orderBy(desc(chatMessages.createdAt))
@@ -156,7 +203,7 @@ export function createChatDb(db: Db): ChatDb {
     },
 
     async addReaction(reaction) {
-      await db.insert(chatReactions).values(reaction).onConflictDoNothing()
+      await ifNew(db.insert(chatReactions).values(reaction), { userId: chatReactions.userId })
     },
     async removeReaction({ messageId, userId, emoji }) {
       await db
@@ -184,7 +231,7 @@ export function createChatDb(db: Db): ChatDb {
     },
     async attachFiles(ids, { id: messageId, conversationId, senderId }) {
       const own = and(eq(chatFiles.uploaderId, senderId), eq(chatFiles.conversationId, conversationId), or(isNull(chatFiles.messageId), eq(chatFiles.messageId, messageId)))
-      return (await db.update(chatFiles).set({ messageId }).where(and(inArray(chatFiles.id, ids), own)).returning({ id: chatFiles.id })).length
+      return countChanged(db.update(chatFiles).set({ messageId }).where(and(inArray(chatFiles.id, ids), own)))
     },
     async detachFiles(messageId) {
       await db.update(chatFiles).set({ messageId: null }).where(eq(chatFiles.messageId, messageId))
@@ -195,7 +242,8 @@ export function createChatDb(db: Db): ChatDb {
 
     // #if push
     async savePushDevice(device) {
-      await db.insert(chatPushDevices).values(device).onConflictDoUpdate({ target: chatPushDevices.endpoint, set: device })
+      await ifNew(db.insert(chatPushDevices).values(device), { endpoint: chatPushDevices.endpoint })
+      await db.update(chatPushDevices).set(device).where(eq(chatPushDevices.endpoint, device.endpoint))
     },
     async removePushDevice(endpoint) {
       await db.delete(chatPushDevices).where(eq(chatPushDevices.endpoint, endpoint))
@@ -215,7 +263,7 @@ export function createChatDb(db: Db): ChatDb {
     },
 
     async block(blockerId, blockedId) {
-      await db.insert(chatBlocks).values({ blockerId, blockedId }).onConflictDoNothing()
+      await ifNew(db.insert(chatBlocks).values({ blockerId, blockedId }), { blockedId: chatBlocks.blockedId })
     },
     async unblock(blockerId, blockedId) {
       await db.delete(chatBlocks).where(and(eq(chatBlocks.blockerId, blockerId), eq(chatBlocks.blockedId, blockedId)))

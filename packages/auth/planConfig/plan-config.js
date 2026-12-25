@@ -3933,6 +3933,56 @@ function year(name) {
   return new MySqlYearBuilder(name ?? "");
 }
 
+// ../../node_modules/.pnpm/drizzle-orm@0.45.2_@electric-sql+pglite@0.3.16_@libsql+client@0.15.15_@prisma+client@7.8.0_typescript@6.0.3_/node_modules/drizzle-orm/mysql-core/indexes.js
+var IndexBuilderOn2 = class {
+  constructor(name, unique) {
+    this.name = name;
+    this.unique = unique;
+  }
+  static [entityKind] = "MySqlIndexBuilderOn";
+  on(...columns) {
+    return new IndexBuilder2(this.name, columns, this.unique);
+  }
+};
+var IndexBuilder2 = class {
+  static [entityKind] = "MySqlIndexBuilder";
+  /** @internal */
+  config;
+  constructor(name, columns, unique) {
+    this.config = {
+      name,
+      columns,
+      unique
+    };
+  }
+  using(using) {
+    this.config.using = using;
+    return this;
+  }
+  algorithm(algorithm) {
+    this.config.algorithm = algorithm;
+    return this;
+  }
+  lock(lock) {
+    this.config.lock = lock;
+    return this;
+  }
+  /** @internal */
+  build(table) {
+    return new Index2(this.config, table);
+  }
+};
+var Index2 = class {
+  static [entityKind] = "MySqlIndex";
+  config;
+  constructor(config, table) {
+    this.config = { ...config, table };
+  }
+};
+function index2(name) {
+  return new IndexBuilderOn2(name, false);
+}
+
 // ../../node_modules/.pnpm/drizzle-orm@0.45.2_@electric-sql+pglite@0.3.16_@libsql+client@0.15.15_@prisma+client@7.8.0_typescript@6.0.3_/node_modules/drizzle-orm/mysql-core/columns/all.js
 function getMySqlColumnBuilders() {
   return {
@@ -4005,47 +4055,151 @@ var mysqlTable = (name, columns, extraConfig) => {
   return mysqlTableWithSchema(name, columns, extraConfig, void 0, name);
 };
 
+// ../../node_modules/.pnpm/drizzle-orm@0.45.2_@electric-sql+pglite@0.3.16_@libsql+client@0.15.15_@prisma+client@7.8.0_typescript@6.0.3_/node_modules/drizzle-orm/mysql-core/primary-keys.js
+function primaryKey2(...config) {
+  if (config[0].columns) {
+    return new PrimaryKeyBuilder2(config[0].columns, config[0].name);
+  }
+  return new PrimaryKeyBuilder2(config);
+}
+var PrimaryKeyBuilder2 = class {
+  static [entityKind] = "MySqlPrimaryKeyBuilder";
+  /** @internal */
+  columns;
+  /** @internal */
+  name;
+  constructor(columns, name) {
+    this.columns = columns;
+    this.name = name;
+  }
+  /** @internal */
+  build(table) {
+    return new PrimaryKey2(table, this.columns, this.name);
+  }
+};
+var PrimaryKey2 = class {
+  constructor(table, columns, name) {
+    this.table = table;
+    this.columns = columns;
+    this.name = name;
+  }
+  static [entityKind] = "MySqlPrimaryKey";
+  columns;
+  name;
+  getName() {
+    return this.name ?? `${this.table[MySqlTable.Symbol.Name]}_${this.columns.map((column) => column.name).join("_")}_pk`;
+  }
+};
+
 // src/schema/drizzle-mysql.ts
+var key = (name) => varchar2(name, { length: 255 });
+var time3 = (name) => datetime(name, { fsp: 3 });
 var users2 = mysqlTable("users", {
-  id: text2("id").primaryKey(),
-  email: text2("email").notNull().unique(),
+  id: varchar2("id", { length: 255 }).primaryKey(),
+  email: varchar2("email", { length: 255 }).notNull().unique(),
+  // #if rbac | abac
+  role: varchar2("role", { length: 255 }).notNull().default("user"),
+  // #endif
   emailVerified: boolean2("email_verified").notNull().default(false),
   passwordHash: text2("password_hash"),
+  /** Consecutive failed login attempts. Reset to 0 on success. */
   failedLoginAttempts: int("failed_login_attempts").notNull().default(0),
-  lockedAt: datetime("locked_at"),
-  createdAt: datetime("created_at").notNull()
+  /** If locked, the timestamp when the lock expires. Null = not locked. */
+  lockedAt: datetime("locked_at", { fsp: 3 }),
+  createdAt: datetime("created_at", { fsp: 3 }).notNull()
 });
-var sessions2 = mysqlTable("sessions", {
-  id: text2("id").primaryKey(),
-  userId: text2("user_id").notNull(),
-  expiresAt: datetime("expires_at").notNull(),
-  fresh: boolean2("fresh").notNull().default(true),
-  createdAt: datetime("created_at").notNull()
-});
-var otpTokens2 = mysqlTable("otp_tokens", {
-  id: text2("id").primaryKey(),
-  userId: text2("user_id").notNull(),
-  tokenHash: text2("token_hash").notNull().unique(),
-  type: text2("type").notNull(),
-  expiresAt: datetime("expires_at").notNull()
-});
-var oauthAccounts2 = mysqlTable("oauth_accounts", {
-  providerId: text2("provider_id").notNull(),
-  providerUserId: text2("provider_user_id").notNull(),
-  userId: text2("user_id").notNull()
-});
+var sessions2 = mysqlTable(
+  "sessions",
+  {
+    id: key("id").primaryKey(),
+    userId: key("user_id").notNull(),
+    expiresAt: time3("expires_at").notNull(),
+    fresh: boolean2("fresh").notNull().default(true),
+    createdAt: time3("created_at").notNull()
+  },
+  (t) => ({ byUser: index2("sessions_user").on(t.userId) })
+);
+var otpTokens2 = mysqlTable(
+  "otp_tokens",
+  {
+    id: key("id").primaryKey(),
+    userId: key("user_id").notNull(),
+    tokenHash: key("token_hash").notNull().unique(),
+    type: key("type").notNull(),
+    expiresAt: time3("expires_at").notNull()
+  },
+  (t) => ({ byUser: index2("otp_tokens_user").on(t.userId) })
+);
+var oauthAccounts2 = mysqlTable(
+  "oauth_accounts",
+  {
+    providerId: key("provider_id").notNull(),
+    providerUserId: varbinary("provider_user_id", { length: 255 }).notNull(),
+    userId: key("user_id").notNull()
+  },
+  (t) => ({ pk: primaryKey2({ name: "oauth_accounts_provider_id_provider_user_id", columns: [t.providerId, t.providerUserId] }), byUser: index2("oauth_accounts_user").on(t.userId) })
+);
 var totpCredentials2 = mysqlTable("totp_credentials", {
-  userId: text2("user_id").primaryKey(),
+  userId: key("user_id").primaryKey(),
   secret: text2("secret").notNull(),
   lastUsedCounter: int("last_used_counter"),
-  createdAt: datetime("created_at").notNull()
+  createdAt: time3("created_at").notNull()
 });
-var backupCodes2 = mysqlTable("backup_codes", {
-  id: text2("id").primaryKey(),
-  userId: text2("user_id").notNull(),
-  codeHash: text2("code_hash").notNull(),
-  usedAt: datetime("used_at")
-});
+var backupCodes2 = mysqlTable(
+  "backup_codes",
+  {
+    id: key("id").primaryKey(),
+    userId: key("user_id").notNull(),
+    codeHash: key("code_hash").notNull(),
+    usedAt: time3("used_at")
+  },
+  (t) => ({ byUser: index2("backup_codes_user").on(t.userId) })
+);
+var teams2 = mysqlTable(
+  "teams",
+  {
+    id: key("id").primaryKey(),
+    name: text2("name").notNull(),
+    ownerId: key("owner_id").notNull(),
+    createdAt: time3("created_at").notNull()
+  },
+  (t) => ({ byOwner: index2("teams_owner").on(t.ownerId) })
+);
+var teamMembers2 = mysqlTable(
+  "team_members",
+  {
+    teamId: key("team_id").notNull(),
+    userId: key("user_id").notNull(),
+    role: key("role").notNull(),
+    joinedAt: time3("joined_at").notNull()
+  },
+  (t) => ({ pk: primaryKey2({ name: "team_members_team_id_user_id", columns: [t.teamId, t.userId] }), byUser: index2("team_members_user").on(t.userId) })
+);
+var teamInvites2 = mysqlTable(
+  "team_invites",
+  {
+    id: key("id").primaryKey(),
+    teamId: key("team_id").notNull(),
+    email: key("email").notNull(),
+    role: key("role").notNull(),
+    tokenHash: key("token_hash").notNull().unique(),
+    expiresAt: time3("expires_at").notNull()
+  },
+  (t) => ({ byTeam: index2("team_invites_team").on(t.teamId) })
+);
+var passkeys2 = mysqlTable(
+  "passkeys",
+  {
+    // a passkey id has up to 1023 bytes, written as base64url
+    id: varbinary("id", { length: 1400 }).primaryKey(),
+    userId: key("user_id").notNull(),
+    publicKey: text2("public_key").notNull(),
+    counter: int("counter", { unsigned: true }).notNull(),
+    name: text2("name").notNull(),
+    createdAt: time3("created_at").notNull()
+  },
+  (t) => ({ byUser: index2("passkeys_user").on(t.userId) })
+);
 
 // ../../node_modules/.pnpm/drizzle-orm@0.45.2_@electric-sql+pglite@0.3.16_@libsql+client@0.15.15_@prisma+client@7.8.0_typescript@6.0.3_/node_modules/drizzle-orm/sqlite-core/foreign-keys.js
 var ForeignKeyBuilder3 = class {
@@ -4651,17 +4805,17 @@ var sqliteTable = (name, columns, extraConfig) => {
 };
 
 // ../../node_modules/.pnpm/drizzle-orm@0.45.2_@electric-sql+pglite@0.3.16_@libsql+client@0.15.15_@prisma+client@7.8.0_typescript@6.0.3_/node_modules/drizzle-orm/sqlite-core/indexes.js
-var IndexBuilderOn2 = class {
+var IndexBuilderOn3 = class {
   constructor(name, unique) {
     this.name = name;
     this.unique = unique;
   }
   static [entityKind] = "SQLiteIndexBuilderOn";
   on(...columns) {
-    return new IndexBuilder2(this.name, columns, this.unique);
+    return new IndexBuilder3(this.name, columns, this.unique);
   }
 };
-var IndexBuilder2 = class {
+var IndexBuilder3 = class {
   static [entityKind] = "SQLiteIndexBuilder";
   /** @internal */
   config;
@@ -4682,28 +4836,28 @@ var IndexBuilder2 = class {
   }
   /** @internal */
   build(table) {
-    return new Index2(this.config, table);
+    return new Index3(this.config, table);
   }
 };
-var Index2 = class {
+var Index3 = class {
   static [entityKind] = "SQLiteIndex";
   config;
   constructor(config, table) {
     this.config = { ...config, table };
   }
 };
-function index2(name) {
-  return new IndexBuilderOn2(name, false);
+function index3(name) {
+  return new IndexBuilderOn3(name, false);
 }
 
 // ../../node_modules/.pnpm/drizzle-orm@0.45.2_@electric-sql+pglite@0.3.16_@libsql+client@0.15.15_@prisma+client@7.8.0_typescript@6.0.3_/node_modules/drizzle-orm/sqlite-core/primary-keys.js
-function primaryKey2(...config) {
+function primaryKey3(...config) {
   if (config[0].columns) {
-    return new PrimaryKeyBuilder2(config[0].columns, config[0].name);
+    return new PrimaryKeyBuilder3(config[0].columns, config[0].name);
   }
-  return new PrimaryKeyBuilder2(config);
+  return new PrimaryKeyBuilder3(config);
 }
-var PrimaryKeyBuilder2 = class {
+var PrimaryKeyBuilder3 = class {
   static [entityKind] = "SQLitePrimaryKeyBuilder";
   /** @internal */
   columns;
@@ -4715,10 +4869,10 @@ var PrimaryKeyBuilder2 = class {
   }
   /** @internal */
   build(table) {
-    return new PrimaryKey2(table, this.columns, this.name);
+    return new PrimaryKey3(table, this.columns, this.name);
   }
 };
-var PrimaryKey2 = class {
+var PrimaryKey3 = class {
   constructor(table, columns, name) {
     this.table = table;
     this.columns = columns;
@@ -4777,13 +4931,13 @@ var backupCodes3 = sqliteTable("backup_codes", {
   codeHash: text3("code_hash").notNull(),
   usedAt: integer2("used_at", { mode: "timestamp_ms" })
 });
-var teams2 = sqliteTable("teams", {
+var teams3 = sqliteTable("teams", {
   id: text3("id").primaryKey(),
   name: text3("name").notNull(),
   ownerId: text3("owner_id").notNull(),
   createdAt: integer2("created_at", { mode: "timestamp_ms" }).notNull()
-}, (t) => ({ byOwner: index2("teams_owner").on(t.ownerId) }));
-var teamMembers2 = sqliteTable(
+}, (t) => ({ byOwner: index3("teams_owner").on(t.ownerId) }));
+var teamMembers3 = sqliteTable(
   "team_members",
   {
     teamId: text3("team_id").notNull(),
@@ -4791,9 +4945,9 @@ var teamMembers2 = sqliteTable(
     role: text3("role").notNull(),
     joinedAt: integer2("joined_at", { mode: "timestamp_ms" }).notNull()
   },
-  (t) => ({ pk: primaryKey2({ columns: [t.teamId, t.userId] }), byUser: index2("team_members_user").on(t.userId) })
+  (t) => ({ pk: primaryKey3({ columns: [t.teamId, t.userId] }), byUser: index3("team_members_user").on(t.userId) })
 );
-var teamInvites2 = sqliteTable(
+var teamInvites3 = sqliteTable(
   "team_invites",
   {
     id: text3("id").primaryKey(),
@@ -4803,9 +4957,9 @@ var teamInvites2 = sqliteTable(
     tokenHash: text3("token_hash").notNull().unique(),
     expiresAt: integer2("expires_at", { mode: "timestamp_ms" }).notNull()
   },
-  (t) => ({ byTeam: index2("team_invites_team").on(t.teamId) })
+  (t) => ({ byTeam: index3("team_invites_team").on(t.teamId) })
 );
-var passkeys2 = sqliteTable(
+var passkeys3 = sqliteTable(
   "passkeys",
   {
     id: text3("id").primaryKey(),
@@ -4815,7 +4969,7 @@ var passkeys2 = sqliteTable(
     name: text3("name").notNull(),
     createdAt: integer2("created_at", { mode: "timestamp_ms" }).notNull()
   },
-  (t) => ({ byUser: index2("passkeys_user").on(t.userId) })
+  (t) => ({ byUser: index3("passkeys_user").on(t.userId) })
 );
 
 // src/schema/index.ts
@@ -4868,8 +5022,8 @@ function createAuthPlanConfig(ctx, selectedFeatures) {
   if (orm !== "drizzle" && orm !== "prisma") {
     unsupportedReasons.push(`ORM "${orm}" is not supported yet. Use Drizzle or Prisma.`);
   }
-  if (orm === "drizzle" && ctx.db.value === "mysql") {
-    unsupportedReasons.push("Auth with Drizzle needs Postgres or SQLite. MySQL works with Prisma.");
+  if (orm === "drizzle" && ctx.db.evidence.join().includes("@planetscale/database")) {
+    unsupportedReasons.push("The driver @planetscale/database is not supported. PlanetScale also works with mysql2, so install that instead.");
   }
   const schemaTables = getRequiredTables(features);
   const templates = [];

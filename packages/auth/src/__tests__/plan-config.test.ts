@@ -30,13 +30,13 @@ function createMockContext(overrides: Partial<DetectedContext> = {}): DetectedCo
 }
 
 describe('createAuthPlanConfig template and feature mapping', () => {
-  it('refuses MySQL with Drizzle, and takes it with Prisma', () => {
-    const reasons = (orm: string) => {
-      const ctx = createMockContext({ db: { value: 'mysql', confidence: 'high', evidence: [] }, orm: { value: orm, confidence: 'high', evidence: [] } } as Partial<DetectedContext>)
+  it('takes MySQL, but not the driver of PlanetScale', () => {
+    const reasons = (evidence: string) => {
+      const ctx = createMockContext({ db: { value: 'mysql', confidence: 'high', evidence: [evidence] } } as Partial<DetectedContext>)
       return (createAuthPlanConfig(ctx, ['email-password']) as { _unsupportedReasons?: string[] })._unsupportedReasons
     }
-    expect(reasons('drizzle')).toEqual([expect.stringContaining('Postgres or SQLite')])
-    expect(reasons('prisma')).toBeUndefined()
+    expect(reasons('"mysql2" in dependencies')).toBeUndefined()
+    expect(reasons('"@planetscale/database" in dependencies')).toEqual([expect.stringContaining('mysql2')])
   })
 
   it('rejects unsupported javascript-only projects', () => {

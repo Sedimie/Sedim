@@ -31,7 +31,7 @@ export function createChatPlanConfig(ctx: DetectedContext, features: string[]): 
     ctx.language.value === 'javascript' && 'JavaScript projects are not supported yet. Chat needs TypeScript.',
     framework !== 'nextjs' && !mount && 'Chat works with Next.js, Express, Hono and Fastify.',
     orm !== 'drizzle' && orm !== 'prisma' && 'Chat needs Drizzle or Prisma.',
-    orm === 'drizzle' && ctx.db.value === 'mysql' && 'Chat with Drizzle needs Postgres or SQLite. MySQL works with Prisma.',
+    orm === 'drizzle' && ctx.db.evidence.join().includes('@planetscale/database') && 'The driver @planetscale/database is not supported. PlanetScale also works with mysql2, so install that instead.',
   ].filter(problem => typeof problem === 'string')
 
   const file = (templateKey: string, outputPath: string, overwriteStrategy: 'skip' | 'ask' = 'skip'): TemplateConfig => ({
@@ -45,7 +45,7 @@ export function createChatPlanConfig(ctx: DetectedContext, features: string[]): 
     ...(hasPeople ? [file('templates/check', `${dir}/check.ts`)] : []),
     ...['types', 'bus', 'files', 'service', 'handler'].map(name => file(name, `${dir}/${name}.ts`)),
     file(`db-${orm}`, `${dir}/db.ts`),
-    orm === 'prisma' ? file('schema.prisma', `${dir}/schema.prisma`) : file(ctx.db.value === 'sqlite' ? 'schema' : 'schema-pg', `${dir}/schema.ts`),
+    orm === 'prisma' ? file('schema.prisma', `${dir}/schema.prisma`) : file({ sqlite: 'schema', mysql: 'schema-mysql' }[ctx.db.value as string] ?? 'schema-pg', `${dir}/schema.ts`),
     file(`templates/adapter/${orm}`, `${src}/sedim/chat-adapter.ts`, 'ask'),
     file('templates/config', `${dir}/config.ts`, 'ask'),
     file('templates/rules', `${dir}/rules.ts`, 'ask'),

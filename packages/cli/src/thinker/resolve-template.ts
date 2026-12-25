@@ -57,6 +57,8 @@ export async function resolveTemplate(
     ctx.framework.value,
     ctx.db.value,
   ])
+  // plain text has room for 191 characters there
+  if (relPath.endsWith('.prisma') && ctx.db.value === 'mysql') content = content.replace(/\/\/\/ On MySQL add (?=@db\.)/g, '')
   if (!relPath.endsWith('.css') && !relPath.endsWith('.prisma')) {
     content = stripRelativeJsExtensions(content)
   }
@@ -557,25 +559,14 @@ function buildDbClientFile(ctx: DetectedContext): string {
   }
 
   if (db === 'mysql') {
-    if (evidence.includes('@planetscale/database')) {
-      return [
-        `// src/db/index.ts`,
-        `// Drizzle client — PlanetScale`,
-        `import { connect } from '@planetscale/database'`,
-        `import { drizzle } from 'drizzle-orm/planetscale-serverless'`,
-        ``,
-        `const connection = connect({ url: process.env['DATABASE_URL']! })`,
-        `export const db = drizzle(connection)`,
-      ].join('\n')
-    }
     return [
       `// src/db/index.ts`,
       `// Drizzle client — mysql2`,
       `import mysql from 'mysql2/promise'`,
       `import { drizzle } from 'drizzle-orm/mysql2'`,
       ``,
-      `const connection = await mysql.createConnection(process.env['DATABASE_URL']!)`,
-      `export const db = drizzle(connection)`,
+      `const pool = mysql.createPool({ uri: process.env['DATABASE_URL']! })`,
+      `export const db = drizzle(pool)`,
     ].join('\n')
   }
 

@@ -12,7 +12,7 @@ npx tsx tests/correctness/run.mts --modules chat --seed 7             # one modu
 
 | Option | |
 |---|---|
-| `--db` | `sqlite`, `postgres`, or `mysql` with Prisma. Postgres and Redis are started for the test, from `PATH`, `PG_BIN` and `REDIS_BIN` |
+| `--db` | `sqlite`, `postgres` or `mysql`. Postgres and Redis are started for the test, from `PATH`, `PG_BIN` and `REDIS_BIN` |
 | `--orm` | `drizzle` or `prisma` |
 | `--modules` | names with commas, installed in this order |
 | `--seconds` | how long things break. Long runs find rarer problems |

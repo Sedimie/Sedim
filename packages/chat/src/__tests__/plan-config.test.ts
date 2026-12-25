@@ -16,7 +16,7 @@ const context = (framework: Framework, change: object = {}) =>
     language: { value: 'typescript' },
     framework: { value: framework },
     orm: { value: 'drizzle' },
-    db: { value: 'postgres' },
+    db: { value: 'postgres', evidence: [] },
     structure: { srcDir: 'src' },
     supports: ['feature-blocks'],
     ...change,
@@ -49,7 +49,7 @@ describe('createChatPlanConfig', () => {
     expect(problems({})).toBeUndefined()
     expect(problems({ projectRoot: tmpdir() })).toContain('sedim add auth')
     expect(problems({ supports: undefined })).toContain('newer Sedim')
-    expect(problems({ db: { value: 'mysql' } })).toContain('MySQL works with Prisma')
+    expect(problems({ db: { value: 'mysql', evidence: ['"@planetscale/database" in dependencies'] } })).toContain('mysql2')
     expect(problems({ language: { value: 'javascript' } })).toContain('TypeScript')
   })
 

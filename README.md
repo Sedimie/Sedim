@@ -206,7 +206,7 @@ Auth is the first Sedim module. It ships with everything, none of it is a black 
 |---|:---:|:---:|
 | PostgreSQL | ✓ | ✓ |
 | SQLite | ✓ | ✓ |
-| MySQL | not yet | ✓ |
+| MySQL | ✓ | ✓ |
 
 ### UI Tiers
 

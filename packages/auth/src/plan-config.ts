@@ -37,8 +37,8 @@ export function createAuthPlanConfig(
     unsupportedReasons.push(`ORM "${orm}" is not supported yet. Use Drizzle or Prisma.`)
   }
 
-  if (orm === 'drizzle' && ctx.db.value === 'mysql') {
-    unsupportedReasons.push('Auth with Drizzle needs Postgres or SQLite. MySQL works with Prisma.')
+  if (orm === 'drizzle' && ctx.db.evidence.join().includes('@planetscale/database')) {
+    unsupportedReasons.push('The driver @planetscale/database is not supported. PlanetScale also works with mysql2, so install that instead.')
   }
 
   // ── schema tables — only what selected features need ──────

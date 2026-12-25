@@ -123,7 +123,11 @@ async function fitDrizzle(ctx: DetectedContext, schema: FileToCreate): Promise<F
         file,
         variable: variable!,
         // on SQLite, drizzle-kit push empties the table to add a NOT NULL column, even one with a default
-        columns: missing.map(c => ({ name: c.name, code: ctx.db.value === 'sqlite' ? c.code.replace('.notNull()', '') : c.code })),
+        // and MySQL has no value for the rows that are there if there is no default
+        columns: missing.map(c => {
+          const nullable = ctx.db.value === 'sqlite' || (ctx.db.value === 'mysql' && !c.code.includes('.default'))
+          return { name: c.name, code: nullable ? c.code.replace('.notNull()', '') : c.code }
+        }),
         required: required.map(c => c.name),
       }
       const from = path.posix.relative(path.posix.dirname(schema.path), file).replace(/\.\w+$/, '')

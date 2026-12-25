@@ -126,7 +126,7 @@ model TeamInvite {
 // #if passkeys
 
 model Passkey {
-  id        String   @id
+  id        String   @id /// On MySQL add @db.VarChar(700)
   userId    String
   publicKey String   /// On MySQL add @db.Text
   counter   Int

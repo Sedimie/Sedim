@@ -16,7 +16,7 @@ function hasDep(pkg: PkgJSON, name: string): boolean {
 function dbTypeFromURL(url: string): DBType | null {
   if (url.startsWith('postgres://') || url.startsWith('postgresql://')) return 'postgres'
   if (url.startsWith('mysql://')) return 'mysql'
-  if (url.startsWith('file:') || url.startsWith('sqlite://')) return 'sqlite'
+  if (/^(file:|sqlite:\/\/|libsql:\/\/)/.test(url)) return 'sqlite'
   if (url.startsWith('mongodb://') || url.startsWith('mongodb+srv://')) return 'mongodb'
   return null
 }
@@ -85,7 +85,7 @@ export async function detectDB(projectRoot: string): Promise<Detected<DBType>> {
           evidence.push(`dialect: mysql in ${file}`)
           return { value: 'mysql', confidence: 'high', evidence }
         }
-        if (content.includes("dialect: 'sqlite'") || content.includes('dialect: "sqlite"')) {
+        if (/dialect: ['"](sqlite|turso)['"]/.test(content)) {
           evidence.push(`dialect: sqlite in ${file}`)
           return { value: 'sqlite', confidence: 'high', evidence }
         }
