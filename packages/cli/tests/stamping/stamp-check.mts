@@ -95,7 +95,7 @@ async function checkCombinations(dir: string, ctx: Awaited<ReturnType<typeof det
     const withUi = selected.includes('themed') || selected.includes('tailwind') ? selected : [...selected, 'headless']
     const config = createAuthPlanConfig({ ...ctx, supports: ['feature-blocks'] }, withUi as never)
     const plan = await buildPlan(ctx, config, withUi)
-    for (const folder of ['src/sedim', 'src/app/login', 'src/app/signup', 'src/app/two-factor', 'src/app/forgot-password', 'src/app/reset-password'])
+    for (const folder of ['src/sedim', 'src/app/login', 'src/app/signup', 'src/app/two-factor', 'src/app/passkeys', 'src/app/teams', 'src/app/join', 'src/app/forgot-password', 'src/app/reset-password'])
       await rm(path.join(dir, folder), { recursive: true, force: true })
     for (const file of plan.filesToCreate) await writeFile(dir, file)
     await run('npx', ['tsc', '--noEmit'], { cwd: dir }).catch(err => {

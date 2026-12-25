@@ -164,6 +164,18 @@ JSON in and out. Errors are `{ "error": code }`, missing fields 400. First `GET 
 
 People without a password (magic link, OAuth) send none: they need to have signed in within 10 minutes, or get 403 `sign-in-again`.
 
+// #if rbac | abac
+**Roles:** everyone starts with `role` `user` on the users table. Only your code changes it: `db.update(users).set({ role: 'admin' }).where(eq(users.email, 'me@example.com'))`.
+// #endif
+// #if rbac
+What each role may do stands in `ROLE_DEFINITIONS` in `core/rbac.ts`, which is yours to edit. In a route: `if (!requireRole(user, 'admin'))` or `if (!hasPermission(user, 'delete', 'post'))`, then answer 403. Both come from `sedim/auth`.
+// #endif
+// #if abac
+Policies are a list you pass to `requireAbac(user, {}, resource, action, policies)`. It answers `{ allowed, reason }`. `core/abac.ts` shows their form.
+// #endif
+// #if rbac | abac
+
+// #endif
 // #if teams
 **Data of a team:** give your own tables a `teamId`, and check the role in every route that takes one: `const role = await teamRole(authConfig.db, user.id, teamId)` from `sedim/auth` is `owner`, `admin`, `member` or null. Answer 404 when it is null. Before a team is deleted, nothing removes your rows: delete them first, or add it to `teams/delete` in `adapters/framework/teams.ts`. Someone who owns a team with other people gets 409 `team-needs-owner` on `account/delete`.
 

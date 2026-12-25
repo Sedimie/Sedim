@@ -12,6 +12,10 @@ export interface User {
   /** If locked, the timestamp when the lock expires. Null if not locked. */
   lockedAt: Date | null
   createdAt: Date
+  // #if rbac | abac
+  /** 'user' for everyone who signs up. Only your own code changes it, never a request. */
+  role?: string
+  // #endif
 }
 
 // ── OTP tokens (magic links, email verification, password reset) ──

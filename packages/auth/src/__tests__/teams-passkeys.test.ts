@@ -10,6 +10,7 @@ import { confirmPasswordReset, createPasswordResetToken, signupWithPassword, val
 import type { DatabaseAdapter } from '../adapters/types.js'
 import { InMemoryRateLimitStore } from '../core/rate-limit-store.js'
 import { setRateLimitStore } from '../core/rate-limit.js'
+import { hasPermission, requireRole } from '../core/rbac.js'
 import * as schema from '../schema/drizzle-sqlite.js'
 import { passkeyDevice } from '../templates/passkey-device.js'
 
@@ -202,4 +203,15 @@ describe('passkeys', () => {
     expect((await confirmPasswordReset(db, reset.data.token, 'a brand new password')).ok).toBe(true)
     expect((await visit('passkeys/login', { response: device.signIn(await options()) })).status).toBe(401)
   })
+})
+
+it('everyone starts as user, and a role you set in the database counts', async () => {
+  const ann = await person('ann')
+  const read = async () => (await validateRequest(db, ann.token))!.user
+  expect(requireRole(await read(), 'admin')).toBe(false)
+  await signupWithPassword(db, 'ip-role', 'role@example.com', password, {}, { role: 'admin' })
+  expect((await db.findUserByEmail('role@example.com'))?.role).toBe('user')
+  await db.updateUser(ann.id, { role: 'admin' } as never)
+  expect(requireRole(await read(), 'admin')).toBe(true)
+  expect(hasPermission(await read(), 'delete', 'post')).toBe(true)
 })

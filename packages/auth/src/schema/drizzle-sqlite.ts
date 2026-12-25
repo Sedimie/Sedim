@@ -13,6 +13,9 @@ import { primaryKey } from 'drizzle-orm/sqlite-core'
 export const users = sqliteTable('users', {
   id: text('id').primaryKey(),
   email: text('email').notNull().unique(),
+  // #if rbac | abac
+  role: text('role').notNull().default('user'),
+  // #endif
   emailVerified: integer('email_verified', { mode: 'boolean' }).notNull().default(false),
   passwordHash: text('password_hash'),
   failedLoginAttempts: integer('failed_login_attempts').notNull().default(0),

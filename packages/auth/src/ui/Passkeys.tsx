@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from 'react'
 import { addPasskey, listPasskeys, loginWithPasskey, removePasskey } from './auth-client'
-import type { AuthError, PasskeyInfo } from './auth-client'
+import type { AuthError, AuthResult, PasskeyInfo } from './auth-client'
 import { s } from './form-styles'
 
 /** For the login page. The browser shows the passkeys it has for this site. */
@@ -45,7 +45,7 @@ export function PasskeyList() {
   }
   useEffect(() => { void load() }, [])
 
-  async function run(action: () => ReturnType<typeof removePasskey>) {
+  async function run(action: () => Promise<AuthResult<unknown>>) {
     setError(null)
     setLoading(true)
     const result = await action()

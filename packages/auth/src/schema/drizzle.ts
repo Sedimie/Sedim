@@ -13,6 +13,9 @@ import { primaryKey } from 'drizzle-orm/pg-core'
 export const users = pgTable('users', {
   id: text('id').primaryKey(),
   email: text('email').notNull().unique(),
+  // #if rbac | abac
+  role: text('role').notNull().default('user'),
+  // #endif
   emailVerified: boolean('email_verified').notNull().default(false),
   passwordHash: text('password_hash'),
   /** Consecutive failed login attempts. Reset to 0 on success. */

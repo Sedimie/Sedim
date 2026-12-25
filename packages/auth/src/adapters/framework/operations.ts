@@ -766,6 +766,6 @@ export function requireAbac(
   context?: AbacContext,
 ): AbacResult {
   if (!user) return { allowed: false, reason: 'no-user' }
-  return evaluateAbac(policies, { ...subjectAttrs, role: (user as any)['role'] ?? 'user' }, resourceAttrs, action, context)
+  return evaluateAbac(policies, { ...subjectAttrs, role: user.role ?? 'user' }, resourceAttrs, action, context)
 }
 // #endif

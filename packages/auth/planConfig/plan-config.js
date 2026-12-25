@@ -2673,6 +2673,9 @@ var PrimaryKey = class {
 var users = pgTable("users", {
   id: text("id").primaryKey(),
   email: text("email").notNull().unique(),
+  // #if rbac | abac
+  role: text("role").notNull().default("user"),
+  // #endif
   emailVerified: boolean("email_verified").notNull().default(false),
   passwordHash: text("password_hash"),
   /** Consecutive failed login attempts. Reset to 0 on success. */
@@ -4729,6 +4732,9 @@ var PrimaryKey2 = class {
 var users3 = sqliteTable("users", {
   id: text3("id").primaryKey(),
   email: text3("email").notNull().unique(),
+  // #if rbac | abac
+  role: text3("role").notNull().default("user"),
+  // #endif
   emailVerified: integer2("email_verified", { mode: "boolean" }).notNull().default(false),
   passwordHash: text3("password_hash"),
   failedLoginAttempts: integer2("failed_login_attempts").notNull().default(0),

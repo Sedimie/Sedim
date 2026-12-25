@@ -73,7 +73,7 @@ export function hasPermission(
   action: Action,
   resource: Resource,
 ): boolean {
-  const role = (user as any)['role'] as string | undefined ?? 'user'
+  const role = user.role ?? 'user'
   const def = ROLE_DEFINITIONS[role]
 
   if (!def) return false
@@ -97,11 +97,11 @@ export function hasPermission(
 }
 
 /**
- * Throws if the user doesn't have the required role.
+ * True if the user has one of the roles.
  * Use in route handlers: if (!requireRole(user, 'admin')) ...
  */
 export function requireRole(user: User, ...roles: string[]): boolean {
-  const userRole = (user as any)['role'] as string | undefined ?? 'user'
+  const userRole = user.role ?? 'user'
   return roles.includes(userRole)
 }
 
@@ -119,7 +119,7 @@ export function hasPermissions(user: User, checks: Permission[]): boolean {
  */
 export function hasMinimumRole(user: User, targetRole: string): boolean {
   const roleHierarchy = ['user', 'moderator', 'admin']
-  const userRole = (user as any)['role'] as string | undefined ?? 'user'
+  const userRole = user.role ?? 'user'
   const userIdx = roleHierarchy.indexOf(userRole)
   const targetIdx = roleHierarchy.indexOf(targetRole)
   if (userIdx < 0 || targetIdx < 0) return false
