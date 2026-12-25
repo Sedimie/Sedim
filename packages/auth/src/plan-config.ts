@@ -20,7 +20,9 @@ export function createAuthPlanConfig(
   const src = ctx.structure.srcDir ?? 'src'
   const authDir = `${src}/sedim/auth`
   const framework = ctx.framework.value
-  const orm = ctx.orm.value
+  // without an ORM, MongoDB has queries of its own
+  const isMongo = ctx.db.value === 'mongodb' && ctx.orm.value === 'none'
+  const orm = isMongo ? 'mongodb' : ctx.orm.value
   const features = selectedFeatures as AuthFeature[]
 
   // ── unsupported stack — surface clearly ───────────────────
@@ -32,9 +34,16 @@ export function createAuthPlanConfig(
     unsupportedReasons.push('People need a way to create an account: add email-password, magic-link or an oauth provider.')
   }
   if (framework === 'unknown') unsupportedReasons.push('Framework could not be detected. Run sedim init first.')
-  if (orm === 'none') unsupportedReasons.push('No ORM detected. Auth requires Drizzle or Prisma.')
+  if (orm === 'none') unsupportedReasons.push('No ORM detected. Auth requires Drizzle or Prisma, or MongoDB.')
   if (orm === 'unknown') unsupportedReasons.push('ORM could not be detected. Run sedim init first.')
-  if (orm !== 'drizzle' && orm !== 'prisma') {
+  if (orm === 'prisma' && ctx.db.value === 'mongodb') {
+    unsupportedReasons.push('With MongoDB, Sedim uses the mongodb driver, not Prisma.')
+  }
+  // the published CLI 1.0.3 would connect to them in a way that breaks
+  if (['mysql', 'mongodb'].includes(ctx.db.value) && orm !== 'prisma' && !ctx.supports?.includes('feature-blocks')) {
+    unsupportedReasons.push('This database needs a newer Sedim: npm install -g @sedim/cli@latest')
+  }
+  if (orm !== 'drizzle' && orm !== 'prisma' && !isMongo) {
     unsupportedReasons.push(`ORM "${orm}" is not supported yet. Use Drizzle or Prisma.`)
   }
 
@@ -93,7 +102,12 @@ export function createAuthPlanConfig(
   })
 
   // ORM adapter
-  if (orm === 'drizzle') {
+  if (isMongo) {
+    templates.push(
+      { templateKey: 'auth/adapters/mongodb', outputPath: () => `${authDir}/adapters/mongodb.ts`, overwriteStrategy: 'skip' },
+      { templateKey: 'auth/templates/db/mongo', outputPath: () => `${src}/sedim/mongo.ts`, overwriteStrategy: 'skip' },
+    )
+  } else if (orm === 'drizzle') {
     templates.push({
       templateKey: 'auth/adapters/drizzle',
       outputPath: () => `${authDir}/adapters/drizzle.ts`,
@@ -587,7 +601,7 @@ export function createAuthPlanConfig(
 
   // ── dependencies ──────────────────────────────────────────
   // argon2 0.45 crashes Node 20 (segfault on the first hash). Try newer versions on Node 20 before raising this.
-  const dependencies: string[] = []
+  const dependencies: string[] = isMongo ? ['mongodb'] : []
   if (core['hash-password'] && !d1) dependencies.push('argon2@0.44')
   if (core['oidc']) dependencies.push('jose')
   // 14 needs Node 22

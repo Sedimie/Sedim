@@ -5013,7 +5013,8 @@ function createAuthPlanConfig(ctx, selectedFeatures) {
   const src = ctx.structure.srcDir ?? "src";
   const authDir = `${src}/sedim/auth`;
   const framework = ctx.framework.value;
-  const orm = ctx.orm.value;
+  const isMongo = ctx.db.value === "mongodb" && ctx.orm.value === "none";
+  const orm = isMongo ? "mongodb" : ctx.orm.value;
   const features = selectedFeatures;
   const unsupportedReasons = [];
   if (ctx.language.value === "javascript") {
@@ -5023,9 +5024,15 @@ function createAuthPlanConfig(ctx, selectedFeatures) {
     unsupportedReasons.push("People need a way to create an account: add email-password, magic-link or an oauth provider.");
   }
   if (framework === "unknown") unsupportedReasons.push("Framework could not be detected. Run sedim init first.");
-  if (orm === "none") unsupportedReasons.push("No ORM detected. Auth requires Drizzle or Prisma.");
+  if (orm === "none") unsupportedReasons.push("No ORM detected. Auth requires Drizzle or Prisma, or MongoDB.");
   if (orm === "unknown") unsupportedReasons.push("ORM could not be detected. Run sedim init first.");
-  if (orm !== "drizzle" && orm !== "prisma") {
+  if (orm === "prisma" && ctx.db.value === "mongodb") {
+    unsupportedReasons.push("With MongoDB, Sedim uses the mongodb driver, not Prisma.");
+  }
+  if (["mysql", "mongodb"].includes(ctx.db.value) && orm !== "prisma" && !ctx.supports?.includes("feature-blocks")) {
+    unsupportedReasons.push("This database needs a newer Sedim: npm install -g @sedim/cli@latest");
+  }
+  if (orm !== "drizzle" && orm !== "prisma" && !isMongo) {
     unsupportedReasons.push(`ORM "${orm}" is not supported yet. Use Drizzle or Prisma.`);
   }
   if (orm === "drizzle" && ctx.db.evidence.join().includes("@planetscale/database")) {
@@ -5072,7 +5079,12 @@ function createAuthPlanConfig(ctx, selectedFeatures) {
     outputPath: () => `${authDir}/adapters/types.ts`,
     overwriteStrategy: "skip"
   });
-  if (orm === "drizzle") {
+  if (isMongo) {
+    templates.push(
+      { templateKey: "auth/adapters/mongodb", outputPath: () => `${authDir}/adapters/mongodb.ts`, overwriteStrategy: "skip" },
+      { templateKey: "auth/templates/db/mongo", outputPath: () => `${src}/sedim/mongo.ts`, overwriteStrategy: "skip" }
+    );
+  } else if (orm === "drizzle") {
     templates.push({
       templateKey: "auth/adapters/drizzle",
       outputPath: () => `${authDir}/adapters/drizzle.ts`,
@@ -5481,7 +5493,7 @@ function createAuthPlanConfig(ctx, selectedFeatures) {
       }
     });
   }
-  const dependencies = [];
+  const dependencies = isMongo ? ["mongodb"] : [];
   if (core["hash-password"] && !d1) dependencies.push("argon2@0.44");
   if (core["oidc"]) dependencies.push("jose");
   if (needs(has("passkeys"))) dependencies.push("@simplewebauthn/server@13");

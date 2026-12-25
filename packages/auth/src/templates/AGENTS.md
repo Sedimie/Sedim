@@ -9,6 +9,9 @@ Work in this order: compare what you need with this page, write `rules.ts`, then
 // #if drizzle
 1. `drizzle.config.ts` knows the tables of Sedim. Put your own in `{{SRC_DIR}}/db/schema.ts`. {{CREATE_TABLES}} If you had a `users` table, auth uses that one, and Sedim added its columns there.
 // #endif
+// #if mongodb
+1. The collections and their indexes are made with the first signup. People are in `users`: if you had that collection, for example from Mongoose, auth uses it and adds its fields. It needs an `email` that is unique and in lower case. The rest is in `auth_*`.
+// #endif
 // #if prisma
 1. `sedim add` put the models into your Prisma schema. Create the tables with `npx prisma migrate dev`.
 // #endif

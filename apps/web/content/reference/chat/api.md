@@ -17,7 +17,7 @@ With a login of your own, fill in three functions in `src/sedim/chat-users.ts`: 
 sedim add chat --with own-users
 ```
 
-It works with Next.js, Express, Hono and Fastify, in TypeScript, with Drizzle or Prisma, on Postgres, MySQL or SQLite. The code lands in `src/sedim/chat` and is yours. Sedim adds the `chat_*` tables to your Drizzle config or Prisma schema. Create them with your normal migration command.
+It works with Next.js, Express, Hono and Fastify, in TypeScript, with Drizzle or Prisma, on Postgres, MySQL or SQLite, and with MongoDB. The code lands in `src/sedim/chat` and is yours. Sedim adds the `chat_*` tables to your Drizzle config or Prisma schema. Create them with your normal migration command.
 
 On Next.js you get a page at `/chat`. For a screen of your own, pick headless and use `useChat()`.
 

@@ -35,11 +35,27 @@ function createMockContext(overrides: Partial<DetectedContext> = {}): DetectedCo
 describe('createAuthPlanConfig template and feature mapping', () => {
   it('takes MySQL, but not the driver of PlanetScale', () => {
     const reasons = (evidence: string) => {
-      const ctx = createMockContext({ db: { value: 'mysql', confidence: 'high', evidence: [evidence] } } as Partial<DetectedContext>)
+      const ctx = createMockContext({ supports: ['feature-blocks'], db: { value: 'mysql', confidence: 'high', evidence: [evidence] } } as Partial<DetectedContext>)
       return (createAuthPlanConfig(ctx, ['email-password']) as { _unsupportedReasons?: string[] })._unsupportedReasons
     }
     expect(reasons('"mysql2" in dependencies')).toBeUndefined()
     expect(reasons('"@planetscale/database" in dependencies')).toEqual([expect.stringContaining('mysql2')])
+  })
+
+  it('brings queries of its own for MongoDB, which has no ORM', () => {
+    const plan = (orm: string, supports?: string[]) =>
+      createAuthPlanConfig(
+        createMockContext({ orm: { value: orm, confidence: 'high', evidence: [] }, db: { value: 'mongodb', confidence: 'high', evidence: [] }, supports } as Partial<DetectedContext>),
+        ['email-password'],
+      ) as PlanConfig & { _unsupportedReasons?: string[] }
+    const { templates, dependencies, _unsupportedReasons } = plan('none', ['feature-blocks'])
+    expect(_unsupportedReasons).toBeUndefined()
+    const keys = templates.map(t => t.templateKey)
+    expect(keys).toEqual(expect.arrayContaining(['auth/adapters/mongodb', 'auth/templates/adapter/mongodb', 'auth/templates/db/mongo']))
+    expect(keys.join()).not.toMatch(/schema|db\/client/)
+    expect(dependencies).toContain('mongodb')
+    expect(plan('none')._unsupportedReasons).toEqual([expect.stringContaining('newer Sedim')])
+    expect(plan('prisma', ['feature-blocks'])._unsupportedReasons).toEqual([expect.stringContaining('not Prisma')])
   })
 
   it('installs what a Worker can run when the database is D1', () => {

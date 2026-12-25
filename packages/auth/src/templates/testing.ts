@@ -3,8 +3,8 @@
 // #if sqlite
 // Every start gets a new, empty database.
 // #endif
-// #if postgres | mysql
-// It uses DATABASE_URL and updates its tables, so point that to a test database.
+// #if postgres | mysql | mongodb
+// It uses DATABASE_URL and updates what is there, so point that to a test database.
 // #endif
 
 import { execSync, spawn } from 'node:child_process'
