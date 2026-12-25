@@ -4,10 +4,7 @@
 
 import type { Bus } from './bus.js'
 import type { FileStore } from './files.js'
-// #if push
-import type { Push } from './push.js'
-// #endif
-import type { ChatDb, ChatEvent, ChatFile, Conversation, Member, Message, MessageView, Reaction } from './types.js'
+import type { ChatDb, ChatEvent, ChatFile, ChatNotice, Conversation, Member, Message, MessageView, Reaction } from './types.js'
 
 export const PAGE_SIZE = 50
 const MAX_TITLE_LENGTH = 100
@@ -82,9 +79,10 @@ export interface ChatServiceConfig {
   rules?: ChatRules
   /** Without it there are no attachments. */
   files?: FileStore
-  // #if push
-  push?: Push
-  // #endif
+  /** Tells people about a message while their chat is closed. */
+  notify?(to: string[], notice: ChatNotice, messageId: string): Promise<unknown>
+  /** The page of the chat in your app. Notifications open it. */
+  page?: string
 }
 
 export class ChatError extends Error {
@@ -345,14 +343,13 @@ export function createChatService(config: ChatServiceConfig) {
     const readers = await tellMessage('message', message, more)
     const shown = show(message, answered ?? undefined, member.joinedSeq, more)
     const others = readers.filter(id => id !== userId)
-    // #if push
-    const preview = shown.body || 'Sent a file'
-    const notice = conversation.title ? { title: conversation.title, body: `${member.name}: ${preview}` } : { title: member.name, body: preview }
-    if (config.push) {
-      const pushed = config.push.notify(others, { ...notice, body: notice.body.slice(0, 200), conversationId })
-      keepAlive(pushed.catch(err => console.error('[sedim/chat] push failed:', err)))
+    if (config.notify && others.length > 0) {
+      const preview = shown.body || 'Sent a file'
+      const text = conversation.title ? { title: conversation.title, body: `${member.name}: ${preview}` } : { title: member.name, body: preview }
+      const url = `${config.page ?? '/chat'}?conversation=${encodeURIComponent(conversationId)}`
+      const told = config.notify(others, { ...text, url, tag: conversationId, live: true }, id)
+      keepAlive(told.catch(err => console.error('[sedim/chat] notify failed:', err)))
     }
-    // #endif
     // the message is stored, so a failing notification must not look like a failed send
     const after = (async () => rules.afterSend?.({ message: shown, conversation, to: others }))()
     keepAlive(after.catch(err => console.error('[sedim/chat] afterSend failed:', err)))

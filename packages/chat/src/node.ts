@@ -1,13 +1,11 @@
-// src/sedim/chat/node.ts
-// Lets servers built on Node's http, such as Express and Fastify, use the chat handler.
+// Lets servers built on Node's http, such as Express and Fastify, use a handler from Request to Response.
 
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { Readable } from 'node:stream'
 import type { ReadableStream as NodeWebStream } from 'node:stream/web'
-import type { ChatHandler } from './handler.js'
 
 export async function handleNodeRequest(
-  handler: ChatHandler,
+  handler: (request: Request) => Promise<Response>,
   req: IncomingMessage & { originalUrl?: string; body?: unknown },
   res: ServerResponse,
 ): Promise<void> {

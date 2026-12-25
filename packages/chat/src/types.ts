@@ -1,5 +1,9 @@
 // src/sedim/chat/types.ts
 
+// #if push
+import type { PushDb } from './push.js'
+// #endif
+
 export interface Conversation {
   id: string
   title: string | null
@@ -71,19 +75,22 @@ export interface MessageRange {
   limit: number
 }
 
-/** What chat needs from the database. */
-// #if push
-/** A browser that gets notifications. */
-export interface PushDevice {
-  /** Where its push service takes them. */
-  endpoint: string
-  userId: string
-  sessionId: string
-  p256dh: string
-  auth: string
+/** What people hear about a message while their chat is closed. */
+export interface ChatNotice {
+  title: string
+  body: string
+  /** The page of the conversation. */
+  url: string
+  /** The conversation: a newer message takes the place of the one before. */
+  tag: string
+  /** An open chat shows the message by itself. */
+  live: true
 }
 
+// #if push
+export interface ChatDb extends PushDb {}
 // #endif
+/** What chat needs from the database. */
 export interface ChatDb {
   createConversation(conversation: Conversation): Promise<void>
   findConversation(id: string): Promise<Conversation | null>
@@ -130,13 +137,6 @@ export interface ChatDb {
   detachFiles(messageId: string): Promise<void>
   removeFiles(ids: string[]): Promise<void>
 
-  // #if push
-  /** Replaces what is stored for the same endpoint. */
-  savePushDevice(device: PushDevice): Promise<void>
-  removePushDevice(endpoint: string): Promise<void>
-  listPushDevices(userIds: string[]): Promise<PushDevice[]>
-
-  // #endif
   /** Empties all messages of a person and removes their reactions, blocks and devices. */
   erasePerson(userId: string): Promise<void>
 

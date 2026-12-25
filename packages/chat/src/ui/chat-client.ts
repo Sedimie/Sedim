@@ -1,9 +1,13 @@
 // src/sedim/chat/ui/chat-client.ts
 // Typed calls to the chat API, for the browser.
 
+// #if push
+import { readPush, switchPush } from './push-client'
+// #endif
+
 // If you change basePath in config.ts, change it here too. If the API is on another origin,
 // it must allow this one with CORS and credentials.
-const env = (import.meta as { env?: Record<string, string | undefined> }).env
+const env = (import.meta as unknown as { env?: Record<string, string | undefined> }).env
 const API_URL = (typeof process === 'undefined' ? undefined : process.env['NEXT_PUBLIC_API_URL']) ?? env?.['VITE_API_URL'] ?? ''
 const BASE = `${API_URL}{{API_BASE_PATH}}`
 
@@ -128,36 +132,10 @@ export const chatApi = {
 }
 
 // #if push
-export type PushState = 'on' | 'off' | 'blocked' | 'unsupported'
-
-const browserPush = async () => (await navigator.serviceWorker.register('/chat-sw.js')).pushManager
-
-export async function pushState(): Promise<PushState> {
-  // on iPhones it exists only after the site was added to the home screen
-  if (!('serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window)) return 'unsupported'
-  if (Notification.permission === 'denied') return 'blocked'
-  const subscription = await (await browserPush()).getSubscription()
-  if (!subscription) return 'off'
-  await call('POST', '/push', { subscription }) // the server forgets it at sign-out
-  return 'on'
-}
-
+export type { PushState } from './push-client'
+export const pushState = () => readPush(call)
 /** Has to run on a click, because the browser asks for permission. */
-export async function setPush(on: boolean): Promise<PushState> {
-  const push = await browserPush()
-  const known = await push.getSubscription()
-  if (known) {
-    // also before turning it on: it may be from an older key
-    await call('POST', '/push', { subscription: known, on: false })
-    await known.unsubscribe()
-  }
-  if (!on) return 'off'
-  if ((await Notification.requestPermission()) !== 'granted') return pushState()
-  const { publicKey } = await call<{ publicKey: string }>('GET', '/push')
-  const subscription = await push.subscribe({ userVisibleOnly: true, applicationServerKey: publicKey })
-  await call('POST', '/push', { subscription })
-  return 'on'
-}
+export const setPush = (on: boolean) => switchPush(call, on)
 // #endif
 
 const version = (m: ChatMessage) => `${m.deletedAt ? 1 : 0}${m.editedAt ?? ''}`

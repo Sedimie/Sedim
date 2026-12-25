@@ -43,7 +43,7 @@ describe.each<Dialect>(['sqlite', 'postgres'])('push on %s', dialect => {
     await turnOn(app, 'ben') // the same device again
     await app.send('ann', group.id, 'x'.repeat(500))
     await soon()
-    expect(app.sent).toMatchObject([{ to: 'ben', title: 'Plans', conversationId: group.id }])
+    expect(app.sent).toMatchObject([{ to: 'ben', title: 'Plans', tag: group.id, url: `/chat?conversation=${group.id}` }])
     expect(app.sent[0]!.body).toHaveLength(200)
     expect((await app.call('ben', 'POST', '/push', { subscription: subscription('ben'), on: false })).status).toBe(200)
     await app.send('ann', group.id, 'again')
