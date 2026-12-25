@@ -34,4 +34,6 @@ An answer with status 0 means that nobody knows if it happened. Never count it a
 
 `DATABASE_SERVER` and `REDIS_SERVER` name servers that run already, for example `mysql://root:test@db:3306` and `redis://redis:6379`. Each run makes its own database there. MySQL always needs this.
 
+After the database drops its connections, Prisma 6 answers with P1017 for up to 15 seconds. That is Prisma, and the tests wait for it.
+
 Not covered: frameworks other than Express, a power cut of the database itself.

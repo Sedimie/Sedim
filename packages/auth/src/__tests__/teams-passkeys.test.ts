@@ -141,6 +141,39 @@ describe('teams', () => {
     unchanged.mockRestore()
   })
 
+  it('a team stays when the next owner leaves at that moment, also if a crash took the owner off the list', async () => {
+    const [ann, ben] = [await person('ann'), await person('ben')]
+    const teamId = await team(ann)
+    await join(ann, teamId, ben)
+    await db.removeTeamMember(teamId, ann.id)
+    // ben was still a member when his request to leave came in
+    const { removeTeamMember, setTeamOwner } = db
+    let handover: Promise<{ status: number }> | undefined
+    db.removeTeamMember = async (...args) => {
+      db.removeTeamMember = removeTeamMember
+      let handedOver = () => {}
+      const isHis = new Promise<void>(resolve => (handedOver = resolve))
+      let hasLeft = () => {}
+      const isGone = new Promise<void>(resolve => (hasLeft = resolve))
+      gone = hasLeft
+      db.setTeamOwner = async (...owner) => {
+        db.setTeamOwner = setTeamOwner
+        const isDone = await setTeamOwner(...owner)
+        handedOver()
+        await isGone
+        return isDone
+      }
+      handover = ann.post('teams/role', { teamId, userId: ben.id, role: 'owner' })
+      await isHis
+      await removeTeamMember(...args)
+    }
+    let gone = () => {}
+    expect((await ben.post('teams/remove', { teamId, userId: ben.id })).status).toBe(200)
+    gone()
+    expect((await handover!).status).toBe(409)
+    expect((await ann.get('teams/members', teamId)).body.members).toMatchObject([{ userId: ann.id, role: 'owner' }])
+  })
+
   it('two handovers at once leave one owner', async () => {
     const [ann, bob, cat] = [await person('ann'), await person('bob'), await person('cat')]
     const teamId = await team(ann)

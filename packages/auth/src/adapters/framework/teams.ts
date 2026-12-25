@@ -192,7 +192,8 @@ export async function passOnTeams(db: DatabaseAdapter, userId: string, onlyTeamI
     const members = await db.listTeamMembers({ teamId: team.id })
     const next = members.find(m => m.role === 'admin') ?? members[0]
     if (next) await db.setTeamOwner(team.id, userId, next.userId)
-    else await db.deleteTeam(team.id)
+    // when they only left, the handover gives it back to an owner who is not in the list, see membersOf
+    else if (!onlyTeamId) await db.deleteTeam(team.id)
   }
 }
 

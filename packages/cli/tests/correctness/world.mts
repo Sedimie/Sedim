@@ -115,9 +115,11 @@ export class World {
 
   /** Asks again until there is a clear answer, as a browser does. */
   async insist(ask: () => Promise<Answer>): Promise<Answer> {
-    for (let i = 0; ; i++) {
+    // Prisma uses lost connections for up to 15 seconds
+    const end = Date.now() + 30_000
+    for (;;) {
       const answer = await ask()
-      if (answer.status !== 0 || i === 40) return answer
+      if (answer.status !== 0 || Date.now() > end) return answer
       await sleep(this.random() * 200)
     }
   }
