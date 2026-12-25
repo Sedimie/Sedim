@@ -59,7 +59,7 @@ sedim add auth
 The CLI walks you through:
 
 - **Environment detection**: confirms your framework, ORM, and language
-- **Feature selection**: email/password, OAuth providers, TOTP, magic links, JWT, RBAC/ABAC
+- **Feature selection**: email/password, OAuth providers, TOTP, passkeys, magic links, teams, JWT, RBAC/ABAC
 - **Frontend style**: headless, Tailwind styled, or themed with CSS tokens
 - **Confirm the plan**: review exactly what files will be stamped before anything is written
 - **Stamp**: files land in `src/sedim/auth/`
@@ -76,6 +76,15 @@ npx prisma migrate dev --name add_auth
 
 npm run dev
 ```
+
+### 5. Check it, and keep it up to date
+
+```bash
+sedim check      # starts your app and tests every installed feature through it
+sedim upgrade    # merges a newer Sedim into the files, your edits included
+```
+
+Commit the `.sedim` folder: `sedim upgrade` needs it to tell your changes from its own. `npx @sedim/cli@<version> upgrade` picks the version. After an upgrade, migrate your database, because new features can bring tables.
 
 ---
 
@@ -164,9 +173,12 @@ Auth is the first Sedim module. It ships with everything, none of it is a black 
 | **Session management** | SHA-256 hashed tokens, httpOnly cookies, full revocation |
 | **OAuth** | Google, GitHub, Discord: PKCE (RFC 7636) on all flows |
 | **TOTP** | RFC 6238, AES-256-GCM encrypted secrets at rest, backup codes |
+| **Passkeys** | Sign in with a fingerprint, face or security key |
+| **Teams** | Owner, admin and member roles, invitations by email |
+| **Account changes** | New password, new email address, delete the account |
 | **Magic links** | No email enumeration, supports SMTP / Resend / Postmark / SES |
 | **JWT** | 15-minute signed tokens for your other services, handed out by the session |
-| **RBAC / ABAC** | Role and attribute-based access control middleware |
+| **RBAC / ABAC** | Role and attribute-based checks for your own routes |
 | **Rate limiting** | In-memory or Redis store |
 
 ### Stack Support
@@ -227,7 +239,6 @@ AWS_SECRET_ACCESS_KEY=
 
 # Optional
 REDIS_URL=                      # if using Redis for rate limiting or sessions
-TOTP_ENCRYPTION_KEY=           # required if TOTP is enabled, 32-byte hex
 ```
 
 ---

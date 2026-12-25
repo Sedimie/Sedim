@@ -32,6 +32,10 @@ They are mounted at `/api/chat` on Next.js and at `/chat` elsewhere. Every reque
 | `DELETE /conversations/:id/members/:userId` | | Leave, or remove someone as the owner |
 | `PATCH /messages/:id` | `body` | `{ message }`. Your own messages |
 | `DELETE /messages/:id` | | Your own, or any as the owner of the group. The text is really removed |
+| `POST /conversations/:id/files`, `GET /files/:id` | the file | Attachments, up to 10 MB. Send their ids in `files` of a message |
+| `POST /messages/:id/reactions`, `DELETE /messages/:id/reactions/:emoji` | `emoji` | |
+| `GET /search?text=&conversation=&before=` | | `{ messages, next }`, only what you may see |
+| `GET /push`, `POST /push` | `subscription, on?` | Notifications for this device, if you picked push |
 | `GET /blocks`, `POST /blocks`, `DELETE /blocks/:userId` | `userId` | Stops one-to-one messages in both directions |
 
 Errors are `{ error }` with a short code. A conversation you are not in gives the same 404 as one that does not exist.
@@ -72,4 +76,4 @@ With one server process, events stay in memory. With several, pick Redis in the 
 - Anyone signed in can find out whether an email address has an account by starting a conversation with it. That is why lookups are limited.
 - Signing out ends open streams: before the next message once 2 seconds have passed, and within 25 seconds if none arrives.
 - On SQLite, run `PRAGMA journal_mode = WAL` once when you connect. In our load test messages then arrived more than twice as fast.
-- There are no attachments, reactions, search or push notifications yet.
+- Attachments are kept in a folder. For several servers, connect S3 or something like it: `AGENTS.md` in your project shows how.

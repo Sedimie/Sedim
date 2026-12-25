@@ -35,7 +35,16 @@ Every `POST` needs the token from `GET /csrf-token` in an `x-csrf-token` header.
 | `POST /totp/disable` | `code` | Takes an authenticator or backup code |
 | `POST /totp/verify` | `code` | Second step of signing in |
 | `POST /totp/backup` | `code` | The same with a backup code |
-| `POST /refresh`, `POST /refresh/revoke` | | JWT refresh token |
+| `POST /password/change` | `password, newPassword` | Ends your other sessions |
+| `POST /email/change` | `email, password` | Emails a link to the new address. It changes when you open it |
+| `POST /account/delete` | `password` | Deletes the account |
+| `POST /refresh` | | `{ accessToken, expiresAt }`, a JWT for your other services, for 15 minutes |
+| `GET /passkeys`, `POST /passkeys/options`, `/passkeys/add`, `/passkeys/remove` | | Your passkeys. Changes need the password |
+| `POST /passkeys/login/options`, `POST /passkeys/login` | `response` | Signs in without a password or 2FA code |
+| `GET /teams`, `GET /teams/members?teamId=` | | Your teams, and one with its members and invitations |
+| `POST /teams/create`, `/teams/rename`, `/teams/delete` | `name`, `teamId` | Only the owner deletes |
+| `POST /teams/invite`, `/teams/invite/cancel`, `/teams/join` | `teamId, email, role` | Invitations by email, for 7 days, for that address only |
+| `POST /teams/role`, `/teams/remove` | `teamId, userId` | Change roles, remove someone or leave |
 
 Errors are `{ error }` with a short code, such as `invalid-credentials`, `rate-limited` (429) or `totp-invalid`. The full list is `AuthError` in `adapters/framework/operations.ts`.
 

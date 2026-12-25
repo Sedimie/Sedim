@@ -36,7 +36,7 @@ Sedim/
 │   ├── chat/latest.json
 │   └── auth/latest.json             Module manifest (loaded by CLI thinker)
 └── packages/cli/src/
-    ├── commands/       6 commands: init, add, continue, doctor, plan, diff
+    ├── commands/       8 commands: init, add, upgrade, check, continue, doctor, plan, diff
     ├── detector/       Stack detection (framework, ORM, language, DB)
     ├── thinker/        Planning engine (manifest → plan → file ops)
     ├── writer/         Plan executor (writes files, patches, injects)
@@ -94,6 +94,9 @@ Sedim/
 | `src/adapters/framework/nextjs.ts` | Next.js App Router handler factory |
 | `src/adapters/framework/express.ts` | Express router |
 | `src/adapters/framework/hono.ts` | Hono route registration |
+| `src/adapters/framework/account.ts` | Password, email and account changes. Teams and passkeys hang on its route list, so all frameworks mount them |
+| `src/adapters/framework/teams.ts` | Teams, roles and invitations |
+| `src/adapters/framework/passkeys.ts` | Passkeys (WebAuthn) |
 | `src/plan-config.ts` | Stamping rules for the auth module |
 
 ### Schema (auto-selected per feature)
@@ -106,6 +109,7 @@ Sedim/
 | totp | `totp_credentials`, `backup_codes` |
 | teams | `teams`, `team_members`, `team_invites` |
 | passkeys | `passkeys` |
+| rbac, abac | `role` on `users` |
 
 ---
 
@@ -131,6 +135,8 @@ Routes, limits and known gaps: `apps/web/content/reference/chat/api.md`.
 3. `load-module-manifest.ts` → loads the manifest from `registry/`
 4. `thinker/index.ts` → builds `InstallPlan` from manifest + detected context
 5. `writer/apply-plan.ts` → executes file operations
+
+**Upgrades:** `.sedim/base` keeps what was stamped. `writer/merge-edits.ts` merges a newer version into edited files with `git merge-file`. `sedim check` runs the stamped `check.ts` of each module.
 
 **Local registry:** `registry/<module>/latest.json` — `pnpm build` copies it and the module sources into the npm package. CLI 1.0.3 and older still download from `main`, so what is on `main` must keep working for them.
 
