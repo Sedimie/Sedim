@@ -71,11 +71,14 @@ It does not matter which module you add first.
 
 ## Limits
 
-- Not on Cloudflare Workers.
+- Not on Cloudflare Workers, and not for JavaScript projects.
 - In a folder: for one server, and a file is held in memory while it goes in or out. Use a bucket for files over about 50 MB, for several servers, and on Vercel.
 - One file goes up in one piece, so S3 takes at most 5 GB, and a broken upload starts again from the beginning.
 - `types` is what the browser says. Nothing looks into the files: no virus scan, no smaller versions of pictures.
 - Changing from a folder to a bucket or back does not move files. Copy them once, under the same names.
 - With a bucket, attachments of the chat still go through your server, and Vercel takes at most 4.5 MB for one.
+- If the bucket is away while someone deletes a chat message, its attachment stays in the bucket. Nobody can open it, and deleting the message again removes it.
+- The bucket must understand the header `If-None-Match`. If yours refuses it, `AGENTS.md` in `src/sedim/uploads` says which line to change, and what you lose.
+- With Prisma on MySQL, user ids that differ only in capital letters count as one person, until you run the line in `AGENTS.md`.
 - A browser may show a file for 4 more minutes after someone lost the right to read it, and a link into the bucket works for 5.
 - Tested on one computer with MinIO, not yet with accounts of Amazon or Cloudflare.
