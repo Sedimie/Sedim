@@ -168,6 +168,7 @@ export async function loginWithPassword(
   }
 
   // silently rehash if parameters have been upgraded, unless the password was changed meanwhile
+  // shortcut: a change between this read and write is lost, needs a conditional update before ARGON2_OPTIONS is raised
   if (needsRehash(user.passwordHash)) {
     const passwordHash = await rehashPassword(user.passwordHash, password)
     if ((await db.findUserById(user.id))?.passwordHash === user.passwordHash) await db.updateUser(user.id, { passwordHash })
@@ -211,7 +212,7 @@ export async function logout(db: DatabaseAdapter, tokenHash: string): Promise<vo
 export async function validateRequest(
   db: DatabaseAdapter,
   rawToken: string | null,
-): Promise<{ user: User; session: Session } | null> {
+): Promise<{ user: User; session: Session; extended: boolean } | null> {
   if (!rawToken) return null
 
   const tokenHash = hashSessionToken(rawToken)
@@ -236,19 +237,21 @@ export async function validateRequest(
     return null
   }
 
-  return { user, session: result.session }
+  return { user, session: result.session, extended: result.extended }
 }
 
 /**
  * Changes the password. Sessions of the old one stop working with it, because their token carries its tag.
  * Their rows go too, so they are not listed any more and get no notifications.
+ * `sessionId` is the one that asked. It goes last, so they are still signed in if the change fails.
  */
 export async function replacePassword(
   db: DatabaseAdapter,
   userId: string,
   change: Partial<Pick<User, 'passwordHash' | 'emailVerified' | 'failedLoginAttempts' | 'lockedAt'>>,
+  sessionId?: string,
 ): Promise<User> {
-  await db.deleteAllUserSessions(userId)
+  for (const s of await db.findAllUserSessions(userId)) if (s.id !== sessionId) await db.deleteSessionById(s.id)
   const user = await db.updateUser(userId, change)
   await db.deleteAllUserSessions(userId)
   return user

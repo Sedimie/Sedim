@@ -133,7 +133,7 @@ export async function handleAccount(
     if (problem) return problem
     const passwordHash = await hashPassword(newPassword as string)
     await rc.db.deleteOtpTokensOfType(user.id, 'password-reset')
-    const signedIn = await startSession(rc.db, await replacePassword(rc.db, user.id, { passwordHash }))
+    const signedIn = await startSession(rc.db, await replacePassword(rc.db, user.id, { passwordHash }, session.id))
     void notify('The password of your account was changed.')
     return { ...done, session: { token: signedIn.token, expiresAt: signedIn.session.expiresAt } }
   }

@@ -122,7 +122,8 @@ export function createFastifySessionHook(config: AuthConfig) {
     if (result) {
       req.authUser = result.user
       req.authSession = result.session
-      if (result.session.expiresAt > new Date(Date.now() + 1000 * 60 * 60 * 24 * 15)) {
+      // only then: a slow answer must not bring back a cookie that a password change has replaced
+      if (result.extended) {
         setSessionCookie(reply, token!, result.session.expiresAt, rc)
       }
     }

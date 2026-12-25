@@ -39,7 +39,7 @@ describe('detectDB', () => {
     fs.mkdirSync(path.join(dir, 'prisma'))
     fs.writeFileSync(
       path.join(dir, 'prisma/schema.prisma'),
-      'generator client {\n  provider = "prisma-client-js"\n}\ndatasource db {\n  provider = "postgresql"\n  url = env("DATABASE_URL")\n}\n',
+      'generator client {\n  provider = "prisma-client-js"\n}\ndatasource db {\n  // provider = "sqlite"\n  provider = "postgresql"\n  url = env("DATABASE_URL")\n}\n',
     )
     expect((await detectDB(dir)).value).toBe('postgres')
     fs.rmSync(dir, { recursive: true })

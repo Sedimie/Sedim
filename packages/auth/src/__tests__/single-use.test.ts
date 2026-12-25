@@ -6,7 +6,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { createDrizzleAdapter } from '../adapters/drizzle.js'
 import {
   completeTotpLogin, confirmPasswordReset, createMagicLink, createPasswordResetToken, enableTotp, loginWithPassword, pendingMfaKey, pendingMfaUser, replacePassword,
-  signupWithPassword, startTotpSetup, validateRequest, verifyBackupCode, verifyMagicLink,
+  signupWithPassword, startTotpSetup, startSession, validateRequest, verifyBackupCode, verifyMagicLink,
 } from '../adapters/framework/operations.js'
 import type { DatabaseAdapter } from '../adapters/types.js'
 import { hashPassword, rehashPassword } from '../core/hash-password.js'
@@ -161,4 +161,18 @@ it('a signup works when only the answer of the database was lost', async () => {
   }
   expect((await signupWithPassword(db, 'ip', 'lost@example.com', PASSWORD)).ok).toBe(true)
   expect(await signupWithPassword(db, 'ip', 'lost@example.com', PASSWORD)).toMatchObject({ error: 'email-taken' })
+})
+
+it('a password change that fails leaves the one who asked signed in', async () => {
+  const u = await user()
+  const { token, session } = await startSession(db, u)
+  const other = await startSession(db, u)
+  const { updateUser } = db
+  db.updateUser = async () => {
+    db.updateUser = updateUser
+    throw new Error('connection lost')
+  }
+  await expect(replacePassword(db, u.id, { passwordHash: 'new' }, session.id)).rejects.toThrow('connection lost')
+  expect(await validateRequest(db, token)).toMatchObject({ extended: false })
+  expect(await validateRequest(db, other.token)).toBeNull()
 })
