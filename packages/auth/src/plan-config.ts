@@ -1,3 +1,4 @@
+import path from 'node:path'
 import type { DetectedContext, PlanConfig } from '@sedim/core'
 import { getRequiredTables } from './schema/index.js'
 import type { AuthFeature } from './schema/index.js'
@@ -189,7 +190,8 @@ export function createAuthPlanConfig(
   // we stamp UI components into the frontend so it can talk to the backend API.
   if (ctx.frontend && ctx.frontend.framework === 'react' && framework !== 'nextjs') {
     const fe = ctx.frontend
-    const feAuthDir = `${fe.absPath}/src/sedim/auth`
+    // files are written relative to the project, and the frontend can be next to it
+    const feAuthDir = `${path.relative(ctx.projectRoot, fe.absPath).replaceAll('\\', '/')}/src/sedim/auth`
 
     // auth-client — API calls to the backend (uses APP_URL env var)
     templates.push({
@@ -583,10 +585,9 @@ export function createAuthPlanConfig(
   if (needs(has('passkeys')) && templates.some(t => t.templateKey === 'auth/ui/auth-client')) dependencies.push('@simplewebauthn/browser@13')
   // email features use nodemailer (lazy-imported) as the default SMTP transport
   const devDependencies: string[] = []
-  if (features.includes('magic-link') || features.includes('email-password') || features.includes('teams')) {
-    dependencies.push('nodemailer')
-    devDependencies.push('@types/nodemailer')
-  }
+  // every install sends notices and links about the account
+  dependencies.push('nodemailer')
+  devDependencies.push('@types/nodemailer')
 
   // the 2FA setup form draws the QR code in the browser, so the secret is never sent to a QR service
   if (templates.some(t => t.templateKey === 'auth/ui/TotpSetupForm')) {
@@ -635,15 +636,13 @@ export function createAuthPlanConfig(
       { key: 'DISCORD_CLIENT_SECRET', description: 'Discord OAuth client secret', required: true },
     )
   }
-  if (features.includes('magic-link') || features.includes('email-password') || features.includes('teams')) {
-    envVars.push(
-      { key: 'SMTP_HOST', description: 'SMTP server hostname (e.g. smtp.resend.com)', required: true },
-      { key: 'SMTP_PORT', description: 'SMTP port — 587 for TLS, 465 for SSL', example: '587', default: '587', required: true },
-      { key: 'SMTP_USER', description: 'SMTP username', required: true },
-      { key: 'SMTP_PASS', description: 'SMTP password or API key', required: true },
-      { key: 'SMTP_FROM', description: 'From address for auth emails', example: 'auth@yourdomain.com', required: true },
-    )
-  }
+  envVars.push(
+    { key: 'SMTP_HOST', description: 'SMTP server hostname (e.g. smtp.resend.com)', required: true },
+    { key: 'SMTP_PORT', description: 'SMTP port — 587 for TLS, 465 for SSL', example: '587', default: '587', required: true },
+    { key: 'SMTP_USER', description: 'SMTP username', required: true },
+    { key: 'SMTP_PASS', description: 'SMTP password or API key', required: true },
+    { key: 'SMTP_FROM', description: 'From address for auth emails', example: 'auth@yourdomain.com', required: true },
+  )
 
   return {
     moduleName: 'auth',

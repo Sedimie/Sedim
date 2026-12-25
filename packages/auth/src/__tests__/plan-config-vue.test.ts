@@ -65,7 +65,7 @@ describe('createAuthPlanConfig with frontend companions', () => {
 
     // Verify React UI templates are NOT stamped into Vue frontend dir
     const frontendTemplates = planConfig.templates.filter(t =>
-      t.outputPath(ctx).includes('/frontend/'),
+      t.outputPath(ctx).startsWith('frontend/'),
     )
     expect(frontendTemplates.length).toBe(0)
   })
@@ -85,7 +85,7 @@ describe('createAuthPlanConfig with frontend companions', () => {
     expect(planConfig).not.toHaveProperty('_unsupportedReasons')
 
     const frontendTemplates = planConfig.templates.filter(t =>
-      t.outputPath(ctx).includes('/frontend/'),
+      t.outputPath(ctx).startsWith('frontend/'),
     )
     expect(frontendTemplates.length).toBeGreaterThan(0)
     expect(

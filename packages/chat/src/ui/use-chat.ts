@@ -18,6 +18,8 @@ export interface OutgoingMessage {
   body: string
   replyTo?: string | undefined
   files?: File[] | undefined
+  /** Ids of the files that have arrived, so a second try does not send them again. */
+  uploaded?: string[]
   /** Why it was not sent. Undefined while sending. */
   error?: string
 }
@@ -174,18 +176,20 @@ export function useChat() {
   const open = useCallback(
     async (id: string | null) => {
       setActiveId(id)
-      if (id && !now.current.messages[id]) await loadNewest(id)
+      if (!id) return
+      // found by a search, and older than the ones in the list
+      if (!now.current.conversations.some(c => c.id === id)) put(await chatApi.conversation(id))
+      if (!now.current.messages[id]) await loadNewest(id)
     },
-    [loadNewest],
+    [loadNewest, put],
   )
 
   const deliver = useCallback(
-    async ({ clientId, conversationId, body, replyTo, files }: OutgoingMessage) => {
-      setOutgoing(list => [...list.filter(o => o.clientId !== clientId), { clientId, conversationId, body, replyTo, files }])
+    async ({ clientId, conversationId, body, replyTo, files, uploaded = [] }: OutgoingMessage) => {
+      setOutgoing(list => [...list.filter(o => o.clientId !== clientId), { clientId, conversationId, body, replyTo, files, uploaded }])
       try {
-        const ids: string[] = []
-        for (const file of files ?? []) ids.push((await chatApi.upload(conversationId, file)).id)
-        add(conversationId, [await chatApi.send(conversationId, body, clientId, replyTo, ids)])
+        for (const file of files?.slice(uploaded.length) ?? []) uploaded.push((await chatApi.upload(conversationId, file)).id)
+        add(conversationId, [await chatApi.send(conversationId, body, clientId, replyTo, uploaded)])
       } catch (err) {
         const error = err instanceof ChatRequestError ? err.code : 'server-error'
         setOutgoing(list => list.map(o => (o.clientId === clientId ? { ...o, error } : o)))

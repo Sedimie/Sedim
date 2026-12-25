@@ -21,9 +21,13 @@ async function read(projectRoot: string): Promise<Stamped> {
   return { ...empty, ...(await readJSON<Partial<Stamped>>(file(projectRoot)).catch(() => ({}))) }
 }
 
+/** A file of a frontend next to the project starts with ../, which must not lead out of .sedim. */
+export const sedimPath = (projectRoot: string, folder: 'base' | 'new', filePath: string) =>
+  path.join(projectRoot, SEDIM_DIR, folder, filePath.replaceAll('../', '_up/'))
+
 /** What Sedim wrote last, to merge a newer version into an edited file. .txt keeps linters and compilers out. */
 export const basePath = (projectRoot: string, filePath: string) =>
-  path.join(projectRoot, SEDIM_DIR, 'base', `${filePath}.txt`)
+  sedimPath(projectRoot, 'base', `${filePath}.txt`)
 
 const hash = (content: string) =>
   createHash('sha256').update(content.replace(/\r\n/g, '\n')).digest('hex')
@@ -144,7 +148,7 @@ export function mergeFeatures(
 export function editedFilesNote(files: string[]): string {
   return [
     'These files have changes of yours that Sedim could not merge, so they were kept. The Sedim versions are in .sedim/new:',
-    ...files.map(f => `  git diff --no-index ${f} .sedim/new/${f}`),
-    'Bring over what you need, or new features may not work.',
+    ...files.map(f => `  git diff --no-index ${f} ${sedimPath('', 'new', f)}`),
+    'Bring over what you need now, or new features may not work. Sedim does not tell you about these changes again.',
   ].join('\n')
 }

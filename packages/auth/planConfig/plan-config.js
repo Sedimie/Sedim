@@ -1,3 +1,6 @@
+// src/plan-config.ts
+import path from "path";
+
 // ../../node_modules/.pnpm/drizzle-orm@0.45.2_@electric-sql+pglite@0.3.16_@libsql+client@0.15.15_@prisma+client@7.8.0_typescript@6.0.3_/node_modules/drizzle-orm/entity.js
 var entityKind = /* @__PURE__ */ Symbol.for("drizzle:entityKind");
 function is(value, type) {
@@ -4983,7 +4986,7 @@ function createAuthPlanConfig(ctx, selectedFeatures) {
   const extraForms = [has("totp") && "TotpSetupForm", has("passkeys") && "Passkeys", has("teams") && "Teams"].filter((f) => f !== false);
   if (ctx.frontend && ctx.frontend.framework === "react" && framework !== "nextjs") {
     const fe = ctx.frontend;
-    const feAuthDir = `${fe.absPath}/src/sedim/auth`;
+    const feAuthDir = `${path.relative(ctx.projectRoot, fe.absPath).replaceAll("\\", "/")}/src/sedim/auth`;
     templates.push({
       templateKey: "auth/ui/auth-client",
       outputPath: () => `${feAuthDir}/auth-client.ts`,
@@ -5025,8 +5028,8 @@ function createAuthPlanConfig(ctx, selectedFeatures) {
     }
     if (extraForms.length > 0) {
       for (const file of [...extraForms, "form-styles"]) {
-        const path = `${feAuthDir}/${file}.${file === "form-styles" ? "ts" : "tsx"}`;
-        templates.push({ templateKey: `auth/ui/${file}`, outputPath: () => path, overwriteStrategy: "skip" });
+        const path2 = `${feAuthDir}/${file}.${file === "form-styles" ? "ts" : "tsx"}`;
+        templates.push({ templateKey: `auth/ui/${file}`, outputPath: () => path2, overwriteStrategy: "skip" });
       }
     }
     if (uiStyle === "themed") {
@@ -5080,8 +5083,8 @@ function createAuthPlanConfig(ctx, selectedFeatures) {
     }
     if (extraForms.length > 0) {
       for (const file of [...extraForms, "form-styles"]) {
-        const path = `${authDir}/ui/${file}.${file === "form-styles" ? "ts" : "tsx"}`;
-        templates.push({ templateKey: `auth/ui/${file}`, outputPath: () => path, overwriteStrategy: "skip" });
+        const path2 = `${authDir}/ui/${file}.${file === "form-styles" ? "ts" : "tsx"}`;
+        templates.push({ templateKey: `auth/ui/${file}`, outputPath: () => path2, overwriteStrategy: "skip" });
       }
     }
     if (uiStyle === "themed") {
@@ -5313,10 +5316,8 @@ function createAuthPlanConfig(ctx, selectedFeatures) {
   if (needs(has("passkeys"))) dependencies.push("@simplewebauthn/server@13");
   if (needs(has("passkeys")) && templates.some((t) => t.templateKey === "auth/ui/auth-client")) dependencies.push("@simplewebauthn/browser@13");
   const devDependencies = [];
-  if (features.includes("magic-link") || features.includes("email-password") || features.includes("teams")) {
-    dependencies.push("nodemailer");
-    devDependencies.push("@types/nodemailer");
-  }
+  dependencies.push("nodemailer");
+  devDependencies.push("@types/nodemailer");
   if (templates.some((t) => t.templateKey === "auth/ui/TotpSetupForm")) {
     dependencies.push("qrcode");
     devDependencies.push("@types/qrcode");
@@ -5360,15 +5361,13 @@ function createAuthPlanConfig(ctx, selectedFeatures) {
       { key: "DISCORD_CLIENT_SECRET", description: "Discord OAuth client secret", required: true }
     );
   }
-  if (features.includes("magic-link") || features.includes("email-password") || features.includes("teams")) {
-    envVars.push(
-      { key: "SMTP_HOST", description: "SMTP server hostname (e.g. smtp.resend.com)", required: true },
-      { key: "SMTP_PORT", description: "SMTP port \u2014 587 for TLS, 465 for SSL", example: "587", default: "587", required: true },
-      { key: "SMTP_USER", description: "SMTP username", required: true },
-      { key: "SMTP_PASS", description: "SMTP password or API key", required: true },
-      { key: "SMTP_FROM", description: "From address for auth emails", example: "auth@yourdomain.com", required: true }
-    );
-  }
+  envVars.push(
+    { key: "SMTP_HOST", description: "SMTP server hostname (e.g. smtp.resend.com)", required: true },
+    { key: "SMTP_PORT", description: "SMTP port \u2014 587 for TLS, 465 for SSL", example: "587", default: "587", required: true },
+    { key: "SMTP_USER", description: "SMTP username", required: true },
+    { key: "SMTP_PASS", description: "SMTP password or API key", required: true },
+    { key: "SMTP_FROM", description: "From address for auth emails", example: "auth@yourdomain.com", required: true }
+  );
   return {
     moduleName: "auth",
     version: "0.1.0",

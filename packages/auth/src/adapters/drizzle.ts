@@ -386,8 +386,9 @@ export function createDrizzleAdapter(
         if (!(await isMember())) throw err // else another request was faster
       }
     },
-    async setTeamRole(teamId, userId, role) {
-      await db.update(teamMembers).set({ role }).where(memberIs(teamId, userId))
+    async setTeamRole(teamId, userId, from, to) {
+      const where = and(memberIs(teamId, userId), eq(teamMembers['role'], from))
+      return (await db.update(teamMembers).set({ role: to }).where(where).returning()).length > 0
     },
     async removeTeamMember(teamId, userId) {
       await db.delete(teamMembers).where(memberIs(teamId, userId))

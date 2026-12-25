@@ -130,6 +130,15 @@ describe('teams', () => {
     expect((await bob.get('teams/members', teamId)).body.members).toHaveLength(1)
   })
 
+  it('two handovers at once leave one owner', async () => {
+    const [ann, bob, cat] = [await person('ann'), await person('bob'), await person('cat')]
+    const teamId = await team(ann)
+    for (const p of [bob, cat]) await join(ann, teamId, p)
+    const tries = await Promise.all([bob, cat].map(p => ann.post('teams/role', { teamId, userId: p.id, role: 'owner' })))
+    expect(tries.map(t => t.status).sort()).toEqual([200, 403])
+    expect((await db.listTeamMembers({ teamId })).filter(m => m.role === 'owner')).toHaveLength(1)
+  })
+
   it('keeps the teams when your beforeDelete rule fails', async () => {
     const ann = await person('ann')
     const teamId = await team(ann)

@@ -133,9 +133,13 @@ export async function handleTeams(rc: ResolvedAuthConfig, route: string, user: U
       const wanted = body['role']
       if (wanted !== 'owner' && wanted !== 'admin' && wanted !== 'member') return refuse(400, 'role-invalid')
       if (target.userId === user.id) return refuse(403, 'owner-stays')
-      await db.setTeamRole(team.id, target.userId, wanted)
-      if (wanted === 'owner') await db.setTeamRole(team.id, user.id, 'admin')
-      return done
+      if (wanted !== 'owner') return (await db.setTeamRole(team.id, target.userId, target.role, wanted)) ? done : refuse(409, 'try-again')
+      // only one of two handovers at the same moment gets past this
+      if (!(await db.setTeamRole(team.id, user.id, 'owner', 'admin'))) return refuse(403, 'not-allowed')
+      const isHandedOver = await db.setTeamRole(team.id, target.userId, target.role, 'owner').catch(() => false)
+      if (isHandedOver) return done
+      await db.setTeamRole(team.id, user.id, 'admin', 'owner')
+      return refuse(409, 'try-again')
     }
 
     case 'teams/delete':

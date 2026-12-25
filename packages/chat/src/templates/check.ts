@@ -8,7 +8,9 @@ import { newPerson, type App } from '../people'
 import { startApp, type Answer, type Person } from '../testing'
 
 const CHAT = '{{API_BASE_PATH}}'
-const emails = ['ann@example.com', 'ben@example.com', 'cat@example.com'] as const
+/** New addresses in each run, because Postgres and MySQL keep the ones of the last. */
+const RUN = Date.now().toString(36)
+const emails = [`ann-${RUN}@example.com`, `ben-${RUN}@example.com`, `cat-${RUN}@example.com`] as const
 
 let app: App
 let ann: Person
@@ -114,7 +116,7 @@ test('block and unblock', async () => {
 // #if push
 
 test('notifications can be turned on and off', async () => {
-  const ann = await newPerson(app, 'chat-push@example.com')
+  const ann = await newPerson(app, `push-${RUN}@example.com`)
   const { publicKey } = (await ann.get(`${CHAT}/push`)).body
   assert.equal(Buffer.from(publicKey, 'base64url').length, 65)
   const subscription = { endpoint: 'https://fcm.googleapis.com/fcm/send/check', keys: { p256dh: publicKey, auth: 'AAAAAAAAAAAAAAAAAAAAAA' } }

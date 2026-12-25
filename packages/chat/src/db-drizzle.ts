@@ -173,7 +173,10 @@ export function createChatDb(db: Db): ChatDb {
     },
     async attachFiles(ids, { id: messageId, conversationId, senderId }) {
       const own = and(eq(chatFiles.uploaderId, senderId), eq(chatFiles.conversationId, conversationId), isNull(chatFiles.messageId))
-      await db.update(chatFiles).set({ messageId }).where(and(inArray(chatFiles.id, ids), own))
+      return (await db.update(chatFiles).set({ messageId }).where(and(inArray(chatFiles.id, ids), own)).returning({ id: chatFiles.id })).length
+    },
+    async detachFiles(messageId) {
+      await db.update(chatFiles).set({ messageId: null }).where(eq(chatFiles.messageId, messageId))
     },
     async removeFiles(ids) {
       await db.delete(chatFiles).where(inArray(chatFiles.id, ids))

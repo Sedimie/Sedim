@@ -14,6 +14,9 @@ import { passkeyDevice } from './passkey-device'
 // #endif
 
 const AUTH = '{{API_BASE_PATH}}'
+/** New addresses in each run, because Postgres and MySQL keep the ones of the last. */
+const RUN = Date.now().toString(36)
+const mail = (name: string) => `${name}-${RUN}@example.com`
 const PASSWORD = 'correct horse battery'
 
 let app: App
@@ -35,10 +38,10 @@ const login = async (email: string, password = PASSWORD) => {
 }
 
 test('signup, login, session and logout', async () => {
-  const ann = await newPerson(app, 'login@example.com')
-  assert.equal((await ann.get(`${AUTH}/session`)).body.user.email, 'login@example.com')
-  assert.equal((await login('login@example.com', 'not the password')).answer.status, 401)
-  const { visitor, answer } = await login('login@example.com')
+  const ann = await newPerson(app, mail('login'))
+  assert.equal((await ann.get(`${AUTH}/session`)).body.user.email, mail('login'))
+  assert.equal((await login(mail('login'), 'not the password')).answer.status, 401)
+  const { visitor, answer } = await login(mail('login'))
   assert.equal(answer.status, 200)
   assert.equal((await visitor.post(`${AUTH}/logout`)).status, 200)
   assert.equal((await visitor.get(`${AUTH}/session`)).status, 401)
@@ -46,46 +49,46 @@ test('signup, login, session and logout', async () => {
 })
 
 test('sessions are listed and can be ended', async () => {
-  const ann = await newPerson(app, 'sessions@example.com')
-  const { visitor } = await login('sessions@example.com')
+  const ann = await newPerson(app, mail('sessions'))
+  const { visitor } = await login(mail('sessions'))
   assert.equal((await ann.get(`${AUTH}/sessions`)).body.sessions.length, 2)
   assert.equal((await ann.post(`${AUTH}/sessions/revoke-all`)).status, 200)
   assert.equal((await visitor.get(`${AUTH}/session`)).status, 401)
 })
 
 test('password reset', async () => {
-  const ann = await newPerson(app, 'reset@example.com')
-  assert.equal((await ann.post(`${AUTH}/password-reset/request`, { email: 'reset@example.com' })).status, 200)
-  const token = (await link('reset@example.com')).searchParams.get('token')
+  const ann = await newPerson(app, mail('reset'))
+  assert.equal((await ann.post(`${AUTH}/password-reset/request`, { email: mail('reset') })).status, 200)
+  const token = (await link(mail('reset'))).searchParams.get('token')
   assert.equal((await app.visitor().post(`${AUTH}/password-reset/confirm`, { token, password: 'a brand new password' })).status, 200)
   assert.equal((await ann.get(`${AUTH}/session`)).status, 401)
-  assert.equal((await login('reset@example.com', 'a brand new password')).answer.status, 200)
+  assert.equal((await login(mail('reset'), 'a brand new password')).answer.status, 200)
 })
 
 test('password change', async () => {
-  const ann = await newPerson(app, 'change@example.com')
+  const ann = await newPerson(app, mail('change'))
   assert.equal((await ann.post(`${AUTH}/password/change`, { password: PASSWORD, newPassword: 'a brand new password' })).status, 200)
-  assert.equal((await login('change@example.com', 'a brand new password')).answer.status, 200)
+  assert.equal((await login(mail('change'), 'a brand new password')).answer.status, 200)
 })
 
 test('email change', async () => {
-  const ann = await newPerson(app, 'old@example.com')
-  const asked = await ann.post(`${AUTH}/email/change`, { email: 'new@example.com', password: PASSWORD })
+  const ann = await newPerson(app, mail('old'))
+  const asked = await ann.post(`${AUTH}/email/change`, { email: mail('new'), password: PASSWORD })
   assert.equal(asked.status, 200, `${asked.body.error}: with a beforeSignup rule, this needs beforeEmailChange in rules.ts`)
-  const { pathname, search } = await link('new@example.com')
+  const { pathname, search } = await link(mail('new'))
   await ann.get(pathname + search)
-  assert.equal((await ann.get(`${AUTH}/session`)).body.user.email, 'new@example.com')
+  assert.equal((await ann.get(`${AUTH}/session`)).body.user.email, mail('new'))
 })
 
 test('account deletion', async () => {
-  const ann = await newPerson(app, 'delete@example.com')
+  const ann = await newPerson(app, mail('delete'))
   assert.equal((await ann.post(`${AUTH}/account/delete`, { password: PASSWORD })).status, 200)
-  assert.equal((await login('delete@example.com')).answer.status, 401)
+  assert.equal((await login(mail('delete'))).answer.status, 401)
 })
 // #if totp
 
 test('two-factor login', async () => {
-  const email = 'totp@example.com'
+  const email = mail('totp')
   const ann = await newPerson(app, email)
   const setup = await ann.post(`${AUTH}/totp/setup`)
   assert.equal(setup.status, 200, setup.body.error)
@@ -107,14 +110,14 @@ test('two-factor login', async () => {
 // #if teams
 
 test('teams: invite, join, and nobody else gets in', async () => {
-  const ann = await newPerson(app, 'team-owner@example.com')
-  const bob = await newPerson(app, 'team-member@example.com')
-  const eve = await newPerson(app, 'team-outsider@example.com')
+  const ann = await newPerson(app, mail('team-owner'))
+  const bob = await newPerson(app, mail('team-member'))
+  const eve = await newPerson(app, mail('team-outsider'))
   const created = await ann.post(`${AUTH}/teams/create`, { name: 'Acme' })
   assert.equal(created.status, 201, created.body.error)
   const teamId = created.body.team.id
-  assert.equal((await ann.post(`${AUTH}/teams/invite`, { teamId, email: 'team-member@example.com' })).status, 200)
-  const token = (await link('team-member@example.com')).searchParams.get('token')
+  assert.equal((await ann.post(`${AUTH}/teams/invite`, { teamId, email: mail('team-member') })).status, 200)
+  const token = (await link(mail('team-member'))).searchParams.get('token')
   assert.equal((await eve.post(`${AUTH}/teams/join`, { token })).status, 403)
   assert.equal((await bob.post(`${AUTH}/teams/join`, { token })).status, 200)
   assert.equal((await bob.get(`${AUTH}/teams/members?teamId=${teamId}`)).body.members.length, 2)
@@ -124,7 +127,7 @@ test('teams: invite, join, and nobody else gets in', async () => {
 // #if passkeys
 
 test('passkeys: add one and sign in with it', async () => {
-  const ann = await newPerson(app, 'passkey@example.com')
+  const ann = await newPerson(app, mail('passkey'))
   const device = passkeyDevice(ann.base)
   const { options } = (await ann.post(`${AUTH}/passkeys/options`, { password: PASSWORD })).body
   const added = await ann.post(`${AUTH}/passkeys/add`, { name: 'Laptop', response: device.register(options) })
@@ -132,13 +135,13 @@ test('passkeys: add one and sign in with it', async () => {
   const visitor = app.visitor()
   const asked = (await visitor.post(`${AUTH}/passkeys/login/options`)).body.options
   assert.equal((await visitor.post(`${AUTH}/passkeys/login`, { response: device.signIn(asked) })).status, 200)
-  assert.equal((await visitor.get(`${AUTH}/session`)).body.user.email, 'passkey@example.com')
+  assert.equal((await visitor.get(`${AUTH}/session`)).body.user.email, mail('passkey'))
 })
 // #endif
 // #if jwt
 
 test('tokens for other services', async () => {
-  const ann = await newPerson(app, 'jwt@example.com')
+  const ann = await newPerson(app, mail('jwt'))
   const answer = await ann.post(`${AUTH}/refresh`)
   assert.equal(answer.status, 200, answer.body.error)
   assert.equal(answer.body.accessToken.split('.').length, 3)

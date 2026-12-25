@@ -25,7 +25,7 @@ interface PrismaClient {
   backupCode: PrismaModel<BackupCode, { id: string }, { id?: string; userId?: string; codeHash?: string; usedAt?: null }, { usedAt: Date }>
   // #if teams
   team: PrismaModel<Team, { id: string }, { id?: string | { in: string[] } }, { name: string }>
-  teamMember: PrismaModel<TeamMember, { teamId_userId: { teamId: string; userId: string } }, { teamId?: string; userId?: string }, { role: string }>
+  teamMember: PrismaModel<TeamMember, { teamId_userId: { teamId: string; userId: string } }, { teamId?: string; userId?: string; role?: string }, { role: string }>
   teamInvite: PrismaModel<TeamInvite, { id: string } | { tokenHash: string }, { id?: string; teamId?: string }, { expiresAt: Date }>
   // #endif
   // #if passkeys
@@ -233,8 +233,8 @@ export function createPrismaAdapter(prisma: PrismaClient): DatabaseAdapter {
         if (err.code !== 'P2002') throw err // they are a member already
       })
     },
-    async setTeamRole(teamId, userId, role) {
-      await prisma.teamMember.updateMany({ where: { teamId, userId }, data: { role } })
+    async setTeamRole(teamId, userId, from, to) {
+      return (await prisma.teamMember.updateMany({ where: { teamId, userId, role: from }, data: { role: to } })).count > 0
     },
     async removeTeamMember(teamId, userId) {
       await prisma.teamMember.deleteMany({ where: { teamId, userId } })

@@ -308,10 +308,19 @@ export function createChatService(config: ChatServiceConfig) {
       editedAt: null,
       deletedAt: null,
     }
-    const seq = await db.addMessage(draft)
+    // before the message, so it is never stored without its files, and two messages cannot share one
+    const detach = () => (files.length > 0 ? db.detachFiles(draft.id) : undefined)
+    if (files.length > 0 && (await db.attachFiles(files.map(f => f.id), draft)) < files.length) {
+      await detach()
+      throw new ChatError(404, 'file-not-found')
+    }
+    const seq = await db.addMessage(draft).catch(async err => {
+      await detach()
+      throw err
+    })
+    if (seq === null) await detach()
     if (seq === null) return viewOne((await db.findSent(conversationId, userId, clientId))!, member.joinedSeq)
     const message: Message = { ...draft, seq }
-    if (files.length > 0) await db.attachFiles(files.map(f => f.id), message)
     const more = { files, reactions: [] }
     const readers = await tellMessage('message', message, more)
     const shown = show(message, answered ?? undefined, member.joinedSeq, more)

@@ -188,7 +188,7 @@ export async function sendEmail(opts: EmailOptions, config: EmailTransportConfig
     const file = `${outbox}/${Date.now()}-${crypto.randomUUID()}`
     await writeFile(file, JSON.stringify(enriched))
     await rename(file, `${file}.json`) // so nobody reads half an email
-    if (config.transport !== 'custom') return
+    return
   }
 
   switch (config.transport) {

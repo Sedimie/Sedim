@@ -160,7 +160,8 @@ export interface DatabaseAdapter {
   listTeamMembers(by: { teamId: string } | { userId: string }): Promise<TeamMember[]>
   /** Does nothing if they are a member already. */
   addTeamMember(member: TeamMember): Promise<void>
-  setTeamRole(teamId: string, userId: string, role: TeamRole): Promise<void>
+  /** Changes `from` to `to`. Returns false if they do not have that role any more. */
+  setTeamRole(teamId: string, userId: string, from: TeamRole, to: TeamRole): Promise<boolean>
   removeTeamMember(teamId: string, userId: string): Promise<void>
   createTeamInvite(invite: TeamInvite): Promise<void>
   findTeamInvite(by: { id: string } | { tokenHash: string }): Promise<TeamInvite | null>

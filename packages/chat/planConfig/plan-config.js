@@ -14,7 +14,9 @@ function createChatPlanConfig(ctx, features) {
   const mount = MOUNT[framework];
   const push = features.includes("push");
   const themed = features.includes("themed");
-  const tokens = framework === "nextjs" ? path.join(ctx.projectRoot, src, "sedim/auth/ui/tokens.css") : `${ctx.frontend?.absPath}/src/sedim/auth/tokens.css`;
+  const react = ctx.frontend?.framework === "react" ? ctx.frontend.absPath : null;
+  const frontend = react && path.relative(ctx.projectRoot, react).replaceAll("\\", "/");
+  const tokens = framework === "nextjs" ? path.join(ctx.projectRoot, src, "sedim/auth/ui/tokens.css") : `${react}/src/sedim/auth/tokens.css`;
   const problems = [
     themed && !existsSync(tokens) && "A themed chat takes its look from themed auth. Run `sedim add auth --with themed` first, or choose styled.",
     !ctx.supports?.includes("feature-blocks") && "Chat needs a newer Sedim: npm install -g @sedim/cli@latest",
@@ -50,7 +52,7 @@ function createChatPlanConfig(ctx, features) {
   } else {
     templates.push(file(`templates/routes/${framework}`, `${dir}/index.ts`));
   }
-  const uiDir = framework === "nextjs" ? `${dir}/ui` : ctx.frontend?.framework === "react" ? `${ctx.frontend.absPath}/src/sedim/chat` : null;
+  const uiDir = framework === "nextjs" ? `${dir}/ui` : frontend ? `${frontend}/src/sedim/chat` : null;
   if (uiDir) {
     templates.push(
       file("ui/chat-client", `${uiDir}/chat-client.ts`),
@@ -60,7 +62,7 @@ function createChatPlanConfig(ctx, features) {
     if (features.includes("styled") || themed) templates.push(file("ui/chat.css", `${uiDir}/chat.css`));
     if (themed) templates.push(file("ui/chat-theme.css", `${uiDir}/chat-theme.css`));
     if (push) {
-      const root = framework === "nextjs" ? "" : `${ctx.frontend.absPath}/`;
+      const root = framework === "nextjs" ? "" : `${frontend}/`;
       templates.push(file("ui/PushButton", `${uiDir}/PushButton.tsx`), file("ui/chat-sw.js", `${root}public/chat-sw.js`));
     }
   }

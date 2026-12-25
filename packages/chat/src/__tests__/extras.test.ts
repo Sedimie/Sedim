@@ -192,3 +192,20 @@ it('keeps files on disk, out of git', async () => {
     await rm(dir, { recursive: true })
   }
 })
+
+it('a message that cannot be stored gives its files back, and one file goes into one message', async () => {
+  const db = await makeDb('sqlite')
+  const app = makeApp(db, { files: memoryFiles().store })
+  const group = await app.start('ann', ['ben'], 'Retry')
+  const upload = () => app.chat.upload('ann', group.id, { name: 'a.txt', type: 'text/plain', bytes: async () => new Uint8Array([1]) })
+  const { addMessage } = db
+  const file = await upload()
+  const send = (clientId: string, id: string) => app.call('ann', 'POST', `/conversations/${group.id}/messages`, { clientId, files: [id] })
+  db.addMessage = async () => Promise.reject(new Error('connection lost'))
+  expect((await send('one', file.id)).status).toBe(500)
+  db.addMessage = addMessage
+  expect((await send('one', file.id)).body.message.files).toHaveLength(1)
+  const other = await upload()
+  const both = await Promise.all([send('two', other.id), send('three', other.id)])
+  expect(both.map(r => r.status).sort()).toEqual([200, 404])
+})

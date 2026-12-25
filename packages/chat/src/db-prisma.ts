@@ -164,7 +164,11 @@ export function createChatDb(client: object): ChatDb {
       return (await chatFile.findMany({ where: { uploaderId, ...unsent } })) as ChatFile[]
     },
     async attachFiles(ids, { id: messageId, conversationId, senderId }) {
-      await chatFile.updateMany({ where: { id: { in: ids }, uploaderId: senderId, conversationId, messageId: null }, data: { messageId } })
+      const { count } = (await chatFile.updateMany({ where: { id: { in: ids }, uploaderId: senderId, conversationId, messageId: null }, data: { messageId } })) as { count: number }
+      return count
+    },
+    async detachFiles(messageId) {
+      await chatFile.updateMany({ where: { messageId }, data: { messageId: null } })
     },
     async removeFiles(ids) {
       await chatFile.deleteMany({ where: { id: { in: ids } } })

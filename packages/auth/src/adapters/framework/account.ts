@@ -150,8 +150,9 @@ export async function handleAccount(
     if (refusal) return refuse(refusal.status, refusal.error)
     const problem = await notThem(user, session, body['password'])
     if (problem) return problem
-    if (await rc.db.findUserByEmail(email)) return refuse(409, 'email-taken')
+    // counted first, or anyone could test which addresses have an account
     if (!(await emailLimiter.take(`change:${user.id}`))) return refuse(429, 'rate-limited')
+    if (await rc.db.findUserByEmail(email)) return refuse(409, 'email-taken')
     // the new address travels in the token, and the stored hash covers it
     const token = `${generateOtpToken()}.${Buffer.from(email).toString('base64url')}`
     await rc.db.deleteOtpTokensOfType(user.id, 'email-change')

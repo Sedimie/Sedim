@@ -30,6 +30,25 @@ describe('running add again', () => {
     expect(await onDisk('.sedim/new/src/sedim/auth/a.ts')).toBe('v2')
   })
 
+  it('counts a conflict as settled, and merges the versions after it', async () => {
+    const next = (first: string) => file(`${first}\na\nb\nc\nend\n`)
+    await writeFile(dir, next('v1'))
+    await write(path.join(dir, 'src/sedim/auth/a.ts'), 'mine\na\nb\nc\nend\n')
+    expect(await writeFile(dir, next('v2'))).toBe('kept-edited')
+    expect(await outdatedFiles(dir, [next('v2')])).toEqual([])
+    expect(await writeFile(dir, file('v2\na\nb\nc\nnew end\n'))).toBe('merged')
+    expect(await onDisk()).toBe('mine\na\nb\nc\nnew end\n')
+    await write(path.join(dir, 'src/sedim/auth/a.ts'), next('v4').content)
+    expect(await writeFile(dir, next('v4'))).toBe('skipped')
+    expect(await outdatedFiles(dir, [next('v4')])).toEqual([])
+  })
+
+  it('keeps its copies inside .sedim for a frontend next to the project', async () => {
+    const web = path.join(dir, 'apps/api')
+    await writeFile(web, { ...file('v1'), path: '../../web/a.ts' })
+    expect(await readFile(path.join(web, '.sedim/base/_up/_up/web/a.ts.txt'), 'utf8')).toBe('v1')
+  })
+
   it('merges a newer version into an edited file, and does it once', async () => {
     const lines = (first: string, last: string) => [first, 'a', 'b', 'c', 'd', last, ''].join('\n')
     await writeFile(dir, file(lines('v1', 'end')))
