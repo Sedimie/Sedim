@@ -277,12 +277,18 @@ export function createJobs<const D extends Definitions>(config: JobsConfig<D>) {
   }
 
   /** Starts with a job right away. In a transaction nobody sees it before that is stored. */
-  async function runSoon(id: string, isInTransaction: boolean): Promise<void> {
-    for (let i = 0; isInTransaction && i < 10; i++) {
-      await new Promise(resolve => setTimeout(resolve, 500))
-      if (await db.find(id)) break
+  function runSoon(id: string, isInTransaction = false): void {
+    wake()
+    shared.sedimJobs?.wake()
+    if (!serverless) return
+    const look = async () => {
+      for (let i = 0; isInTransaction && i < 10; i++) {
+        await new Promise(resolve => setTimeout(resolve, 500))
+        if (await db.find(id)) break
+      }
+      await runDue()
     }
-    await runDue()
+    keepAlive(look().catch(err => report('the timer has to start the job', err)))
   }
 
   return {
@@ -294,9 +300,7 @@ export function createJobs<const D extends Definitions>(config: JobsConfig<D>) {
       const id = key === undefined ? randomUUID() : idOf('key', name, key)
       const now = new Date()
       await (tx ? connect(tx) : db).add({ id, name, input: text, state: 'waiting', runAt: at ?? now, attempts: 0, maxAttempts: attemptsOf(name), error: null, createdAt: now, endedAt: null })
-      wake()
-      shared.sedimJobs?.wake()
-      if (serverless) keepAlive(runSoon(id, !!tx).catch(err => report('the timer has to start the job', err)))
+      runSoon(id, !!tx)
       return id
     },
     find: db.find,
@@ -307,7 +311,7 @@ export function createJobs<const D extends Definitions>(config: JobsConfig<D>) {
       const job = await db.find(id)
       if (!job) return false
       const isBack = await db.change(job, { state: 'waiting', runAt: new Date(), maxAttempts: job.attempts + attemptsOf(job.name), endedAt: null }, { states: ['failed'] })
-      if (isBack) shared.sedimJobs?.wake()
+      if (isBack) runSoon(id)
       return isBack
     },
     /** Takes back a job that is not running. False if it runs or has ended. A schedule ends when you remove its `cron`. */

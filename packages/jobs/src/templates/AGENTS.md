@@ -51,7 +51,7 @@ import { jobs } from './sedim/jobs'
 
 await jobs.add('send-report', { userId }) // await it: only then is the job safe
 await jobs.add('send-report', { userId }, { at: new Date(Date.now() + 3_600_000) }) // in an hour
-await jobs.add('handle-payment', { eventId }, { key: eventId }) // the same key adds it once, for 7 days after it is done
+await jobs.add('handle-payment', { eventId }, { key: eventId }) // the same key adds it once, for 7 days after it is done, or 30 if it failed
 ```
 
 - The input is stored as JSON, up to 100,000 characters: give ids, not whole records, and no secrets.
