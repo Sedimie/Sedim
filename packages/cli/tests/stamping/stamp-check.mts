@@ -232,7 +232,6 @@ async function checkPayments(dir: string, stack: string): Promise<void> {
   }
   for (const selected of [['own-users', 'headless'], ['sedim-auth', 'styled']]) {
     await rm(path.join(dir, 'src/sedim/payments'), { recursive: true, force: true })
-    await rm(path.join(dir, 'src/sedim/payment-users.ts'), { force: true })
     const config = createPaymentsPlanConfig(ctx, selected)
     if (config._unsupportedReasons) throw new Error(config._unsupportedReasons.join('\n'))
     for (const file of (await buildPlan(ctx, config, selected)).filesToCreate) await put(dir, file.path, file.content!)

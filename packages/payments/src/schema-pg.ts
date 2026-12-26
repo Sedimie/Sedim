@@ -1,7 +1,7 @@
 // src/sedim/payments/schema.ts
 // The table of payments for Drizzle on Postgres. Export it from your schema file, then run a migration.
 
-import { index, integer, type PgDatabase, type PgQueryResultHKT, pgTable, text, timestamp } from 'drizzle-orm/pg-core'
+import { boolean, index, integer, type PgDatabase, type PgQueryResultHKT, pgTable, text, timestamp } from 'drizzle-orm/pg-core'
 
 const time = (name: string) => timestamp(name, { withTimezone: true, precision: 3 })
 
@@ -19,6 +19,7 @@ export const paymentCustomers = pgTable(
     periodEnd: time('period_end'),
     cancelAt: time('cancel_at'),
     pastDueSince: time('past_due_since'),
+    isTold: boolean('is_told').notNull(),
   },
   t => ({ byCheck: index('payment_customers_checked').on(t.checkedAt) }),
 )

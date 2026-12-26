@@ -10,11 +10,20 @@ interface Insert extends PromiseLike<unknown> {
   onConflictDoNothing?(): PromiseLike<unknown>
   onDuplicateKeyUpdate?(config: { set: object }): PromiseLike<unknown>
 }
-interface Update extends PromiseLike<unknown> {
+interface Change extends PromiseLike<unknown> {
   returning?(): PromiseLike<unknown[]>
 }
 
+/** Whether a row was changed or deleted. */
+async function hasChanged(change: Change): Promise<boolean> {
+  if (change.returning) return (await change.returning()).length > 0
+  const [result] = (await change) as [{ affectedRows: number }]
+  return result.affectedRows > 0
+}
+
 export function createPaymentsDb(db: Db): PaymentsDb {
+  const isAt = (userId: string, version: number) => and(eq(customers.userId, userId), eq(customers.version, version))
+
   return {
     async find(userId) {
       return (await db.select().from(customers).where(eq(customers.userId, userId)))[0] ?? null
@@ -27,19 +36,18 @@ export function createPaymentsDb(db: Db): PaymentsDb {
       await (insert.onConflictDoNothing?.() ?? insert.onDuplicateKeyUpdate!({ set: { userId: customers.userId } }))
     },
     async update(userId, version, change) {
-      const update = db
-        .update(customers)
-        .set({ ...change, version: version + 1 })
-        .where(and(eq(customers.userId, userId), eq(customers.version, version))) as Update
-      if (update.returning) return (await update.returning()).length > 0
-      const [result] = (await update) as [{ affectedRows: number }]
-      return result.affectedRows > 0
+      return hasChanged(
+        db
+          .update(customers)
+          .set({ ...change, version: version + 1 })
+          .where(isAt(userId, version)) as Change,
+      )
     },
     async listUnchecked(checkedBefore, limit) {
       return db.select().from(customers).where(lt(customers.checkedAt, checkedBefore)).orderBy(asc(customers.checkedAt)).limit(limit)
     },
-    async delete(userId) {
-      await db.delete(customers).where(eq(customers.userId, userId))
+    async delete(userId, version) {
+      return hasChanged(db.delete(customers).where(isAt(userId, version)) as Change)
     },
   }
 }

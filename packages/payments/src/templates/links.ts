@@ -8,7 +8,6 @@ import type { PaymentsConfig } from './service.js'
 
 export const paymentLinks: Pick<PaymentsConfig, 'onPaymentFailed'> = {
   // #if notifications
-  // the same key again sends nothing, so each failed payment is told once
   onPaymentFailed: (userId, key) =>
     notifications.send('payments.failed', {
       to: userId,

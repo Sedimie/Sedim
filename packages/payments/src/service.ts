@@ -2,7 +2,7 @@
 // What your app asks for: the plan of a person, a checkout, the billing pages of Stripe.
 
 import { type AccessRules, needsCheck, planAt } from './access.js'
-import { isMissing, type Stripe } from './stripe.js'
+import { isMissing, type Stripe, UnknownCustomer } from './stripe.js'
 import { createSync, type SyncConfig } from './sync.js'
 import { type PaymentCustomer, PaymentError } from './types.js'
 import { customerOfEvent } from './webhook.js'
@@ -77,15 +77,20 @@ export function createPayments(config: PaymentsConfig) {
   /** Ends an open checkout. Fails if somebody just paid there. */
   const expire = (id: string) => stripe().checkout.sessions.expire(id)
 
-  const priceCache = new Map<string, { price: PriceView; until: number }>()
-  async function priceOf(id: string, interval: Interval): Promise<PriceView> {
-    const known = priceCache.get(id)
-    if (known && known.until > Date.now()) return known.price
+  async function readPrice(id: string, interval: Interval): Promise<PriceView> {
     const { unit_amount, currency } = await stripe().prices.retrieve(id)
     if (unit_amount === null) throw new Error(`${id} has no fixed amount`)
-    const price = { interval, amount: unit_amount, currency }
-    priceCache.set(id, { price, until: Date.now() + HOUR / 6 })
-    return price
+    return { interval, amount: unit_amount, currency }
+  }
+  // everybody can open the page with the plans, so it does not ask Stripe each time, also when that fails
+  const prices = new Map<string, { price: Promise<PriceView>; until: number }>()
+  function priceOf(id: string, interval: Interval): Promise<PriceView> {
+    const known = prices.get(id)
+    if (known && known.until > Date.now()) return known.price
+    const entry = { price: readPrice(id, interval), until: Date.now() + HOUR / 6 }
+    prices.set(id, entry)
+    entry.price.catch(() => (entry.until = Date.now() + 10_000))
+    return entry.price
   }
 
   return {
@@ -111,11 +116,11 @@ export function createPayments(config: PaymentsConfig) {
       Promise.all(
         Object.entries(plans).map(async ([name, plan]) => {
           const wanted = (['month', 'year'] as const).flatMap(interval => (plan!.prices[interval] ? [priceOf(plan!.prices[interval], interval)] : []))
-          const prices = await Promise.all(wanted).catch(err => {
+          const views = await Promise.all(wanted).catch(err => {
             console.error(`[sedim/payments] the prices of "${name}" could not be read. Are the ids in plans.ts right?`, err)
             return []
           })
-          return { name, label: plan!.label, includes: plan!.includes ?? [], prices }
+          return { name, label: plan!.label, includes: plan!.includes ?? [], prices: views }
         }),
       ),
 
@@ -125,7 +130,7 @@ export function createPayments(config: PaymentsConfig) {
       if (!price) throw new PaymentError(400, 'unknown-plan')
 
       if (!(await db.find(user.id))) {
-        const empty = { checkoutId: null, subscriptionId: null, priceId: null, status: null, periodEnd: null, cancelAt: null, pastDueSince: null }
+        const empty = { checkoutId: null, subscriptionId: null, priceId: null, status: null, periodEnd: null, cancelAt: null, pastDueSince: null, isTold: false }
         // with two at once, the first one counts, and the other customer stays empty in Stripe
         await db.add({ userId: user.id, customerId: await newCustomer(user), version: 0, checkedAt: new Date(), ...empty })
       }
@@ -155,13 +160,19 @@ export function createPayments(config: PaymentsConfig) {
           if (await db.update(user.id, row.version, { checkoutId: session.id })) return session.url!
           await expire(session.id).catch(err => console.error('[sedim/payments]', err))
         } catch (err) {
-          if (!isMissing(err, 'customer')) throw err
+          if (!(err instanceof UnknownCustomer) && !isMissing(err, 'customer')) throw err
           // deleted in Stripe, or from another sandbox: the person starts anew
           const now = await db.find(user.id)
           if (now?.customerId === known.customerId) await db.update(user.id, now.version, { customerId: await newCustomer(user), checkoutId: null, subscriptionId: null, priceId: null, status: null })
         }
       }
       throw new PaymentError(409, 'try-again')
+    },
+
+    /** Closes the page to pay at, if one is open. */
+    async closeCheckout(userId: string): Promise<void> {
+      const row = await db.find(userId)
+      if (row?.checkoutId) await expire(row.checkoutId)
     },
 
     /** The address of Stripe's page to change the card or the plan, to cancel, and to see invoices. */
@@ -181,13 +192,19 @@ export function createPayments(config: PaymentsConfig) {
 
     /** For deleted accounts: ends the subscription now. Delete the account only if this did not throw. */
     async endFor(userId: string): Promise<void> {
-      const row = await db.find(userId)
-      if (!row) return
-      if (row.checkoutId && (await stripe().checkout.sessions.retrieve(row.checkoutId)).status === 'open') await expire(row.checkoutId)
       for (let i = 0; i < TRIES; i++) {
-        const now = await sync(userId)
-        if (!now?.subscriptionId) return db.delete(userId)
-        await stripe().subscriptions.cancel(now.subscriptionId)
+        const row = await sync(userId).catch(async err => {
+          const known = await db.find(userId)
+          // the key can be the wrong one, so somebody who pays is not let go
+          if (err instanceof UnknownCustomer && known && !known.subscriptionId) return { ...known, checkoutId: null }
+          throw err
+        })
+        if (!row) return
+        // a page that is still open could be paid later. If this fails, somebody just paid, and the next round sees it
+        if (row.checkoutId) await expire(row.checkoutId).catch(() => {})
+        else if (row.subscriptionId) await stripe().subscriptions.cancel(row.subscriptionId)
+        // not if a new checkout came meanwhile
+        else if (await db.delete(userId, row.version)) return
       }
       throw new Error(`The subscriptions of ${userId} could not be ended`)
     },

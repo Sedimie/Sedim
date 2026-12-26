@@ -75,7 +75,8 @@
 }
 
 .billing [role='alert'] {
-  color: var(--b-danger);
+  /* mixed with the text color, so it can be read on light and dark */
+  color: color-mix(in srgb, var(--b-danger) 60%, var(--b-text));
 }
 
 .billing fieldset {
@@ -141,10 +142,10 @@
 }
 
 .billing li button {
-  background: var(--b-accent);
-  color: var(--b-bg);
+  background: var(--auth-btn-bg, var(--b-accent));
+  color: var(--auth-btn-fg, var(--b-bg));
 }
 
 .billing li button:hover {
-  background: color-mix(in srgb, var(--b-accent) 88%, var(--b-text));
+  background: var(--auth-btn-hover-bg, color-mix(in srgb, var(--b-accent) 88%, var(--b-text)));
 }

@@ -172,13 +172,15 @@ export async function handleAccount(
   const teams = await ownTeams(rc.db, user.id)
   if (!teams) return refuse(409, 'team-needs-owner')
   // #endif
-  // first, because it can fail, and then nothing should be gone
-  await rc.onDelete?.(user.id)
+  // your rule first, because it can refuse, and a subscription that was ended does not come back
   await rc.rules?.beforeDelete?.(user)
+  await rc.onDelete?.(user.id)
   // #if teams
   for (const id of teams) await rc.db.deleteTeam(id)
   // #endif
   await rc.db.deleteUser(user.id)
+  // once more, for what another tab began meanwhile. From here on nobody is signed in any more
+  await rc.onDelete?.(user.id).catch(console.error)
   // #if teams
   await passOnTeams(rc.db, user.id)
   // #endif

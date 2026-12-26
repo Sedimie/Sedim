@@ -55,9 +55,12 @@ export const paymentsApi = {
   portal: () => call<{ url: string }>('/portal', {}),
 }
 
+// how Stripe counts, which is not always what the browser knows about a currency. All others have 2 digits
+const NO_DIGITS = ['bif', 'clp', 'djf', 'gnf', 'jpy', 'kmf', 'krw', 'mga', 'pyg', 'rwf', 'vnd', 'vuv', 'xaf', 'xof', 'xpf']
+const THREE_DIGITS = ['bhd', 'jod', 'kwd', 'omr', 'tnd']
+
 export function formatPrice({ amount, currency }: Price): string {
-  const format = new Intl.NumberFormat([], { style: 'currency', currency, trailingZeroDisplay: 'stripIfInteger' } as Intl.NumberFormatOptions)
-  // Stripe counts these two in hundredths, although they have no smaller unit
-  const digits = ['isk', 'ugx'].includes(currency) ? 2 : (new Intl.NumberFormat('en', { style: 'currency', currency }).resolvedOptions().maximumFractionDigits ?? 2)
-  return format.format(amount / 10 ** digits)
+  const digits = NO_DIGITS.includes(currency) ? 0 : THREE_DIGITS.includes(currency) ? 3 : 2
+  const value = amount / 10 ** digits
+  return new Intl.NumberFormat([], { style: 'currency', currency, minimumFractionDigits: Number.isInteger(value) ? 0 : digits, maximumFractionDigits: digits }).format(value)
 }

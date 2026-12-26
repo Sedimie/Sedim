@@ -1,3 +1,4 @@
+import { createPaymentsHandler } from '../handler'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { type FakeStripe, startFakeStripe } from '../templates/fake-stripe'
 import type { PaymentsDb } from '../types'
@@ -121,11 +122,10 @@ describe.each<Dialect>(['sqlite', 'postgres'])('payments on %s', dialect => {
     await expect(payments.checkOld()).rejects.toThrow('could not be checked')
   })
 
-  it('a failed payment is told, and the days of grace do not start again', async () => {
-    const onPaymentFailed = vi.fn(async (_user: string, _key: string) => {
-      throw new Error('mail is away')
-    })
+  it('a failed payment is told once, and the days of grace do not start again', async () => {
+    const onPaymentFailed = vi.fn(async (_user: string, _key: string) => {}).mockRejectedValueOnce(new Error('mail is away'))
     const telling = makePayments(db, fake, { onPaymentFailed })
+    const second = makePayments(db, fake, { onPaymentFailed })
     const subscription = await subscribe()
     subscription.status = 'past_due'
     await telling.receive(webhook(fake.event(subscription.customer, 'invoice.payment_failed')))
@@ -135,8 +135,16 @@ describe.each<Dialect>(['sqlite', 'postgres'])('payments on %s', dialect => {
     subscription.items.data[0]!.current_period_end += 30 * DAY
     await telling.receive(webhook(fake.event(subscription.customer, 'invoice.payment_failed')))
     expect((await db.find(ann.id))!.pastDueSince).toEqual(since)
+    await Promise.all([telling, second, telling, second].map(p => p.sync(ann.id)))
+    // the first one failed, so there is a second one, and no third
     expect(onPaymentFailed.mock.calls).toHaveLength(2)
     expect(onPaymentFailed.mock.calls[0]).toEqual(onPaymentFailed.mock.calls[1])
+    subscription.status = 'active'
+    await telling.sync(ann.id)
+    await new Promise(resolve => setTimeout(resolve, 5))
+    subscription.status = 'past_due'
+    await telling.sync(ann.id)
+    expect(onPaymentFailed.mock.calls).toHaveLength(3)
     expect(await telling.statusOf(ann.id)).toMatchObject({ plan: 'pro', hasFailed: true })
   })
 
@@ -157,6 +165,48 @@ describe.each<Dialect>(['sqlite', 'postgres'])('payments on %s', dialect => {
     await payments.endFor('nobody')
   })
 
+  it('a checkout that begins while the account is deleted can not be paid', async () => {
+    fake.delay = () => Math.random() * 15
+    for (let i = 0; i < 15; i++) {
+      const user = { id: `gone-${dialect}-${i}` }
+      let isThere = true
+      const handler = createPaymentsHandler({ payments, basePath: '/payments', billingPage: '/billing', getUser: async () => (isThere ? user : null) })
+      const buy = async () => {
+        await new Promise(resolve => setTimeout(resolve, Math.random() * 60))
+        const answer = await handler(new Request('http://localhost/payments/checkout', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"plan":"pro","interval":"month"}' }))
+        return ((await answer.json()) as { url?: string }).url
+      }
+      const leave = async () => {
+        await payments.endFor(user.id)
+        await new Promise(resolve => setTimeout(resolve, Math.random() * 30))
+        isThere = false
+        await payments.endFor(user.id)
+      }
+      const [url] = await Promise.all([buy(), buy(), leave()])
+      if (url) expect(() => fake.pay(url)).toThrow('expired')
+    }
+  }, 30_000)
+
+  it('people of another sandbox can buy again and leave, unless they pay there', async () => {
+    await payments.checkout(ann, 'pro', 'month')
+    const forgetCustomer = async () => fake.customers.delete(await customerOf(ann.id))
+    await forgetCustomer()
+    fake.sessions.clear()
+    await payments.endFor(ann.id)
+    expect(await db.find(ann.id)).toBeNull()
+    await subscribe()
+    await forgetCustomer()
+    await expect(payments.endFor(ann.id)).rejects.toThrow('STRIPE_SECRET_KEY')
+    expect(await payments.checkout(ann, 'pro', 'month')).toContain('https://')
+  })
+
+  it('coming back from Stripe leads to the page, also after too many tries', async () => {
+    const handler = createPaymentsHandler({ payments, basePath: '/payments', billingPage: 'http://localhost/billing', getUser: async () => ann })
+    const answers = await Promise.all(Array.from({ length: 25 }, () => handler(new Request('http://localhost/payments/return'))))
+    expect(new Set(answers.map(a => `${a.status} ${a.headers.get('location')}`))).toEqual(new Set(['303 http://localhost/billing']))
+    expect((await handler(new Request('http://localhost/payments/portal', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }))).status).toBe(429)
+  })
+
   it('a customer who was deleted in Stripe has nothing, and can buy again', async () => {
     const subscription = await subscribe()
     fake.customers.get(subscription.customer)!.deleted = true
@@ -168,7 +218,7 @@ describe.each<Dialect>(['sqlite', 'postgres'])('payments on %s', dialect => {
     // a wrong key must not take the plan from everybody
     await payments.sync(ann.id)
     fake.customers.delete(await customerOf(ann.id))
-    await expect(payments.sync(ann.id)).rejects.toThrow('No such customer')
+    await expect(payments.sync(ann.id)).rejects.toThrow('STRIPE_SECRET_KEY')
     expect(await payments.planOf(ann.id)).toBe('pro')
   })
 

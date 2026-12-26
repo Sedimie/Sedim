@@ -8,7 +8,7 @@ interface Model {
   findUnique(args: { where: { userId: string } | { customerId: string } }): Promise<unknown>
   findMany(args: { where: object; orderBy: object; take: number }): Promise<unknown>
   updateMany(args: { where: object; data: object }): Promise<{ count: number }>
-  deleteMany(args: { where: object }): Promise<unknown>
+  deleteMany(args: { where: object }): Promise<{ count: number }>
 }
 
 export function createPaymentsDb(client: object): PaymentsDb {
@@ -33,8 +33,8 @@ export function createPaymentsDb(client: object): PaymentsDb {
     async listUnchecked(checkedBefore, limit) {
       return (await customers.findMany({ where: { checkedAt: { lt: checkedBefore } }, orderBy: { checkedAt: 'asc' }, take: limit })) as PaymentCustomer[]
     },
-    async delete(userId) {
-      await customers.deleteMany({ where: { userId } })
+    async delete(userId, version) {
+      return (await customers.deleteMany({ where: { userId, version } })).count > 0
     },
   }
 }

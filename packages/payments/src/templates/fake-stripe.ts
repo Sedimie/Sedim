@@ -55,7 +55,7 @@ export async function startFakeStripe(webhookSecret = 'whsec_test') {
   }
   function get<T>(from: Map<string, T>, key: string, param: string): T {
     const found = from.get(key)
-    if (!found) throw new Refusal(404, `No such ${param}: '${key}'`, 'resource_missing', param)
+    if (!found) throw new Refusal(404, `No such object: '${key}'`, 'resource_missing', param)
     return found
   }
   function customerFor(key: string): Customer {
@@ -71,7 +71,7 @@ export async function startFakeStripe(webhookSecret = 'whsec_test') {
       customers.set(customer.id, customer)
       return { ...customer, object: 'customer' }
     }
-    if (kind === 'customers') return get(customers, a, 'customer')
+    if (kind === 'customers') return get(customers, a, 'id')
     if (kind === 'subscriptions' && method === 'GET') {
       const customer = customerFor(input.get('customer') ?? '').id
       return { object: 'list', has_more: false, data: [...subscriptions.values()].filter(s => s.customer === customer && s.status !== 'canceled') }

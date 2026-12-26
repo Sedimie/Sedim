@@ -17,6 +17,7 @@ export const paymentCustomers = sqliteTable(
     periodEnd: integer('period_end', { mode: 'timestamp_ms' }),
     cancelAt: integer('cancel_at', { mode: 'timestamp_ms' }),
     pastDueSince: integer('past_due_since', { mode: 'timestamp_ms' }),
+    isTold: integer('is_told', { mode: 'boolean' }).notNull(),
   },
   t => ({ byCheck: index('payment_customers_checked').on(t.checkedAt) }),
 )

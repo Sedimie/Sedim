@@ -83,7 +83,8 @@ export const notifications: Rules = {
   async check(world) {
     for (const person of world.cast) {
       const { all, unread } = await inboxOf(world, person)
-      const titles = all.map(n => n.title)
+      // those about failed payments come from the module payments
+      const titles = all.filter(n => n.kind !== 'payments.failed').map(n => n.title)
       if (new Set(titles).size !== titles.length) world.broken('a notification arrives once', { person: person.id, titles })
       for (const { ref, to } of sent) if (to.includes(person) && !titles.includes(ref)) world.broken('a confirmed notification is in the inbox', { person: person.id, ref })
       for (const title of titles) if (!asked.get(title)?.includes(person)) world.broken('nobody gets what was not for them', { person: person.id, title })

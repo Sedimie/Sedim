@@ -22,6 +22,8 @@ export interface PaymentCustomer {
   cancelAt: Date | null
   /** When we first saw that a payment failed. */
   pastDueSince: Date | null
+  /** Whether the person was told about that. */
+  isTold: boolean
 }
 
 export interface PaymentsDb {
@@ -33,7 +35,8 @@ export interface PaymentsDb {
   update(userId: string, version: number, change: Partial<Omit<PaymentCustomer, 'userId' | 'version'>>): Promise<boolean>
   /** Those that were not checked for the longest time. */
   listUnchecked(checkedBefore: Date, limit: number): Promise<PaymentCustomer[]>
-  delete(userId: string): Promise<void>
+  /** Only if the row still has this version. Says whether it did. */
+  delete(userId: string, version: number): Promise<boolean>
 }
 
 export class PaymentError extends Error {

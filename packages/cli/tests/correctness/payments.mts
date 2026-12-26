@@ -104,7 +104,10 @@ async function leave(world: World): Promise<void> {
   buyers.push(buyer)
   await askPage(world, buyer)
   if (world.random() < 0.7) pay(world, buyer)
-  const answer = await person.browser.post('/auth/account/delete', { password: 'correct horse battery' })
+  // sometimes another tab opens a checkout at the same moment
+  const other = world.random() < 0.5 ? askPage(world, buyer) : null
+  const answer = await person.browser.copy().post('/auth/account/delete', { password: 'correct horse battery' })
+  await other
   world.note('leave', { person: person.id, status: answer.status })
   if (!ok(answer)) return // nobody knows
   count.deleted++

@@ -13,6 +13,7 @@ model PaymentCustomer {
   periodEnd      DateTime?
   cancelAt       DateTime?
   pastDueSince   DateTime?
+  isTold         Boolean
 
   @@index([checkedAt])
   @@map("payment_customers")

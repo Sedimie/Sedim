@@ -34,8 +34,8 @@ export function createPaymentsDb(db: Db): PaymentsDb {
       return (await customers.updateOne({ userId, version }, { $set: { ...change, version: version + 1 } })).matchedCount > 0
     },
     listUnchecked: (checkedBefore, limit) => customers.find({ checkedAt: { $lt: checkedBefore } }, plain).sort({ checkedAt: 1 }).limit(limit).toArray(),
-    async delete(userId) {
-      await customers.deleteOne({ userId })
+    async delete(userId, version) {
+      return (await customers.deleteOne({ userId, version })).deletedCount > 0
     },
   }
 }

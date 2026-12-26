@@ -17,6 +17,9 @@ export function connectStripe(key: string | undefined, testServer?: string): Str
   })
 }
 
+/** Stripe never had this customer. The key is one of another account, or the test data was removed. */
+export class UnknownCustomer extends Error {}
+
 /** Stripe does not know it. `param` says what: a customer, a price, or something else. */
 export const isMissing = (err: unknown, param?: string): boolean =>
   err instanceof Stripe.errors.StripeInvalidRequestError && err.code === 'resource_missing' && (param === undefined || err.param === param)

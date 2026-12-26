@@ -21,7 +21,7 @@ Work in this order: put your prices into `plans.ts`, ask `payments.planOf` where
 // #endif
 // #endif
 // #if own-users
-2. Fill in `getUser` in `{{SRC_DIR}}/sedim/payment-users.ts`. The module trusts it, so read a checked session there. When an account is deleted, call `await payments.endFor(userId)` first, and delete it only if that did not throw. Otherwise the person goes on paying.
+2. Fill in `getUser` in `{{SRC_DIR}}/sedim/payment-users.ts`. The module trusts it, so read a checked session there. When an account is deleted, call `await payments.endFor(userId)` first, and delete it only if that did not throw. Call it once more after the deletion, for a checkout that another tab opened meanwhile. Otherwise the person goes on paying.
 // #endif
 3. In Stripe, in a sandbox: make a product for each plan with a price per month or year, and put the ids (`price_...`) into `plans.ts`.
 4. `STRIPE_SECRET_KEY` is the secret test key (`sk_test_...`). A restricted key (`rk_test_...`) is safer. It needs to write customers, checkout sessions, subscriptions and the customer portal, and to read prices.
@@ -103,6 +103,8 @@ await payments.checkOld() // asks about everybody not checked for a day, 500 at 
 - **auth**: deleting an account ends its subscription first. If Stripe cannot be reached, the account stays, and the person can try again.
 - **jobs**: runs `checkOld` every hour. Without jobs, call it from a timer of your own.
 - **notifications**: tells people when a payment failed, once for each time.
+
+When you change to another sandbox, empty the table `payment_customers`, because its customers do not exist there.
 
 The order of installing does not matter.
 

@@ -23,15 +23,14 @@ export function createPaymentsHandler({ payments, basePath, billingPage, getUser
   // shortcut: counted per server, use a shared store if you run very many
   const used = new Map<string, number>()
   let since = Date.now()
-  function limited(user: PaymentUser): PaymentUser {
+  function isOverLimit(user: PaymentUser): boolean {
     if (Date.now() - since > MINUTE) {
       used.clear()
       since = Date.now()
     }
     const count = (used.get(user.id) ?? 0) + 1
     used.set(user.id, count)
-    if (count > PER_MINUTE) throw new PaymentError(429, 'rate-limited')
-    return user
+    return count > PER_MINUTE
   }
 
   async function route(request: Request): Promise<unknown> {
@@ -43,7 +42,8 @@ export function createPaymentsHandler({ payments, basePath, billingPage, getUser
     const user = await getUser(request)
     const needUser = () => {
       if (!user) throw new PaymentError(401, 'unauthorized')
-      return limited(user)
+      if (isOverLimit(user)) throw new PaymentError(429, 'rate-limited')
+      return user
     }
     switch (at) {
       case 'GET ':
@@ -51,14 +51,19 @@ export function createPaymentsHandler({ payments, basePath, billingPage, getUser
       case 'POST checkout': {
         const { plan, interval } = await readJson(request)
         if (typeof plan !== 'string' || typeof interval !== 'string') throw new PaymentError(400, 'bad-request')
-        return { url: await payments.checkout(needUser(), plan, interval as Interval) }
+        const { id, ...rest } = needUser()
+        const url = await payments.checkout({ id, ...rest }, plan, interval as Interval)
+        // the account can be deleted meanwhile, in another tab, and then nobody may pay for it
+        if (await getUser(request)) return { url }
+        await payments.closeCheckout(id)
+        throw new PaymentError(401, 'unauthorized')
       }
       case 'POST portal':
         await readJson(request)
         return { url: await payments.portal(needUser().id) }
       case 'GET return':
         // coming here proves nothing. Stripe is asked, in case its event is slower than the browser
-        if (user) await payments.sync(limited(user).id).catch(err => console.error('[sedim/payments]', err))
+        if (user && !isOverLimit(user)) await payments.sync(user.id).catch(err => console.error('[sedim/payments]', err))
         return new Response(null, { status: 303, headers: { location: billingPage, 'cache-control': 'no-store' } })
       default:
         throw new PaymentError(404, 'not-found')

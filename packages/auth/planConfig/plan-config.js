@@ -5148,7 +5148,9 @@ function createAuthPlanConfig(ctx, selectedFeatures) {
   });
   const added = (file) => existsSync(path.join(ctx.projectRoot, src, "sedim", file));
   const withJobs = added("jobs/engine.ts");
-  const modules = [...withJobs ? ["jobs"] : [], ...added("payments/config.ts") && !added("payment-users.ts") ? ["payments"] : []];
+  const payments = path.join(ctx.projectRoot, src, "sedim/payments/config.ts");
+  const withPayments = existsSync(payments) && readFileSync(payments, "utf8").includes("../auth/");
+  const modules = [...withJobs ? ["jobs"] : [], ...withPayments ? ["payments"] : []];
   const links = ctx.supports?.includes("feature-blocks") ? modules : [];
   templates.push({
     templateKey: `auth/templates/links${links.length > 0 ? "-modules" : ""}`,
