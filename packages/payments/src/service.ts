@@ -77,6 +77,14 @@ export function createPayments(config: PaymentsConfig) {
   /** Ends an open checkout. Fails if somebody just paid there. */
   const expire = (id: string) => stripe().checkout.sessions.expire(id)
 
+  const lookBeforeEnd = (userId: string) =>
+    sync(userId).catch(async err => {
+      const known = await db.find(userId)
+      // the key can be the wrong one, so somebody who pays is not let go
+      if (err instanceof UnknownCustomer && known && !known.subscriptionId) return { ...known, checkoutId: null }
+      throw err
+    })
+
   async function readPrice(id: string, interval: Interval): Promise<PriceView> {
     const { unit_amount, currency } = await stripe().prices.retrieve(id)
     if (unit_amount === null) throw new Error(`${id} has no fixed amount`)
@@ -130,7 +138,7 @@ export function createPayments(config: PaymentsConfig) {
       if (!price) throw new PaymentError(400, 'unknown-plan')
 
       if (!(await db.find(user.id))) {
-        const empty = { checkoutId: null, subscriptionId: null, priceId: null, status: null, periodEnd: null, cancelAt: null, pastDueSince: null, isTold: false }
+        const empty = { checkoutId: null, subscriptionId: null, priceId: null, status: null, periodEnd: null, cancelAt: null, pastDueSince: null, tellAfter: null }
         // with two at once, the first one counts, and the other customer stays empty in Stripe
         await db.add({ userId: user.id, customerId: await newCustomer(user), version: 0, checkedAt: new Date(), ...empty })
       }
@@ -157,7 +165,10 @@ export function createPayments(config: PaymentsConfig) {
             cancel_url: returnUrl,
           })
           // stored before anybody gets the address, so there is never a second one to pay at
-          if (await db.update(user.id, row.version, { checkoutId: session.id })) return session.url!
+          // an event can have changed the row meanwhile, which is fine as long as nothing was opened or bought
+          for (let now: PaymentCustomer | null = row; now?.customerId === row.customerId && !now.checkoutId && !now.subscriptionId; now = await db.find(user.id)) {
+            if (await db.update(user.id, now.version, { checkoutId: session.id })) return session.url!
+          }
           await expire(session.id).catch(err => console.error('[sedim/payments]', err))
         } catch (err) {
           if (!(err instanceof UnknownCustomer) && !isMissing(err, 'customer')) throw err
@@ -190,19 +201,20 @@ export function createPayments(config: PaymentsConfig) {
       if (row) await sync(row.userId)
     },
 
+    /** Throws if `endFor` would not work now, for example while Stripe is away. Ask before you delete anything. */
+    async checkEnd(userId: string): Promise<void> {
+      await lookBeforeEnd(userId)
+    },
+
     /** For deleted accounts: ends the subscription now. Delete the account only if this did not throw. */
     async endFor(userId: string): Promise<void> {
       for (let i = 0; i < TRIES; i++) {
-        const row = await sync(userId).catch(async err => {
-          const known = await db.find(userId)
-          // the key can be the wrong one, so somebody who pays is not let go
-          if (err instanceof UnknownCustomer && known && !known.subscriptionId) return { ...known, checkoutId: null }
-          throw err
-        })
+        const row = await lookBeforeEnd(userId)
         if (!row) return
         // a page that is still open could be paid later. If this fails, somebody just paid, and the next round sees it
         if (row.checkoutId) await expire(row.checkoutId).catch(() => {})
-        else if (row.subscriptionId) await stripe().subscriptions.cancel(row.subscriptionId)
+        // somebody else can have ended it just now, and the next round sees it
+        else if (row.subscriptionId) await stripe().subscriptions.cancel(row.subscriptionId).catch(err => { if (!isMissing(err)) throw err })
         // not if a new checkout came meanwhile
         else if (await db.delete(userId, row.version)) return
       }

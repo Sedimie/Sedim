@@ -32,6 +32,7 @@ if ((await payments.planOf(userId)) === 'free') return refuse(402)
 | `payments.planOf(userId)` | `free`, or a name from `plans.ts` |
 | `payments.statusOf(userId)` | `plan`, `hasFailed`, `endsAt`, `renewsAt`, `isSubscribed` |
 | `payments.sync(userId)` | Asks Stripe now |
+| `payments.checkEnd(userId)` | Throws if `endFor` would not work now. Call it before you remove data of the person |
 | `payments.endFor(userId)` | Ends the subscription at once, without a refund. For accounts that are deleted |
 | `payments.checkOld()` | Asks about everybody who was not checked for a day. Run it every hour |
 
@@ -75,4 +76,4 @@ It does not matter which module you add first.
 - A subscription that is ended by hand in Stripe, and whose event is lost, is noticed within a day or two if `checkOld` runs.
 - An auth from an older Sedim has to be upgraded first: `sedim upgrade auth`.
 - With Prisma on MySQL, two user ids that differ only in capital letters cannot both pay, until you run the line in `AGENTS.md`.
-- Tested against a small Stripe of our own, not yet against a real sandbox.
+- Tested in a real Stripe sandbox: buying, changing and cancelling a plan, a failed card, deleting an account. A renewal after a whole month was not, because Stripe only lets claimed sandboxes jump in time.

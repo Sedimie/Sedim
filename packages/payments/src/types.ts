@@ -22,8 +22,8 @@ export interface PaymentCustomer {
   cancelAt: Date | null
   /** When we first saw that a payment failed. */
   pastDueSince: Date | null
-  /** Whether the person was told about that. */
-  isTold: boolean
+  /** From when on the person has to be told about that. Null when they were told, or have nothing to hear. */
+  tellAfter: Date | null
 }
 
 export interface PaymentsDb {

@@ -13,6 +13,7 @@ export const authLinks: Partial<AuthConfig> = {
   // #endif
   // #if payments
   // nobody keeps paying for a deleted account. Loaded when it is used, because payments import auth
+  checkDelete: async userId => (await import('../payments/config.js')).payments.checkEnd(userId),
   onDelete: async userId => (await import('../payments/config.js')).payments.endFor(userId),
   // #endif
 }

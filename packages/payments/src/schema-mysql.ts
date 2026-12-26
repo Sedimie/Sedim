@@ -1,7 +1,7 @@
 // src/sedim/payments/schema.ts
 // The table of payments for Drizzle on MySQL. Export it from your schema file, then run a migration.
 
-import { boolean, datetime, index, int, mysqlTable, varbinary, varchar } from 'drizzle-orm/mysql-core'
+import { datetime, index, int, mysqlTable, varbinary, varchar } from 'drizzle-orm/mysql-core'
 import type { MySql2Database } from 'drizzle-orm/mysql2'
 
 // Text ignores case on MySQL, and "cus_A" and "cus_a" are two customers, so these are varbinary
@@ -22,7 +22,7 @@ export const paymentCustomers = mysqlTable(
     periodEnd: time('period_end'),
     cancelAt: time('cancel_at'),
     pastDueSince: time('past_due_since'),
-    isTold: boolean('is_told').notNull(),
+    tellAfter: time('tell_after'),
   },
   t => ({ byCheck: index('payment_customers_checked').on(t.checkedAt) }),
 )

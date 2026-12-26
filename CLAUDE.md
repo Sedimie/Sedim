@@ -171,7 +171,7 @@ Routes, limits and known gaps: `apps/web/content/reference/uploads/api.md`.
 - **`access.ts` is pure:** a row goes in, a plan comes out. What is not clearly paid is `free`.
 - **The checkout is stored before anybody gets its address**, so nobody has two pages to pay at.
 - **Express:** `/payments/webhook` is mounted before `express.json()`, because Stripe signs the exact bytes. That is what `exact` on an injection is for.
-- **Auth** calls `onDelete` from its `links.ts` before it deletes an account, which ends the subscription. If that fails, the account stays.
+- **Auth** calls `checkDelete` from its `links.ts` before the rule `beforeDelete`, so nothing is removed while Stripe is away, and then `onDelete`, which ends the subscription. If one fails, the account stays.
 - `templates/fake-stripe.ts` is the Stripe of all tests, also of `sedim check`.
 - After changing `plan-config.ts`, run `pnpm --filter @sedim/payments build:plan`.
 

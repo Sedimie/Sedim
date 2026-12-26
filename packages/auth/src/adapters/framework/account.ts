@@ -172,7 +172,9 @@ export async function handleAccount(
   const teams = await ownTeams(rc.db, user.id)
   if (!teams) return refuse(409, 'team-needs-owner')
   // #endif
-  // your rule first, because it can refuse, and a subscription that was ended does not come back
+  // so your rule does not remove data while Stripe is away and the account has to stay
+  await rc.checkDelete?.(user.id)
+  // your rule comes before the end, because it can refuse, and a subscription that was ended does not come back
   await rc.rules?.beforeDelete?.(user)
   await rc.onDelete?.(user.id)
   // #if teams

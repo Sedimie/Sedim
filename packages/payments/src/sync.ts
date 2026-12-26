@@ -58,7 +58,7 @@ export function createSync({ db, stripe, plans, onPaymentFailed }: SyncConfig): 
     if (found.length > 1) console.error(`[sedim/payments] ${row.customerId} has ${found.length} subscriptions and pays for each. Cancel all but one in Stripe.`)
 
     const [best] = found
-    if (!best) return { checkedAt, checkoutId, subscriptionId: null, priceId: null, status: null, periodEnd: null, cancelAt: null, pastDueSince: null, isTold: false }
+    if (!best) return { checkedAt, checkoutId, subscriptionId: null, priceId: null, status: null, periodEnd: null, cancelAt: null, pastDueSince: null, tellAfter: null }
     const { subscription, item } = best
     if (item && !planOfPrice(plans, item.price.id)) console.error(`[sedim/payments] ${row.customerId} pays for ${item.price.id}, which is not in plans.ts`)
     const periodEnd = item ? new Date(item.current_period_end * 1000) : null
@@ -73,19 +73,25 @@ export function createSync({ db, stripe, plans, onPaymentFailed }: SyncConfig): 
       periodEnd,
       cancelAt: subscription.cancel_at ? new Date(subscription.cancel_at * 1000) : subscription.cancel_at_period_end ? periodEnd : null,
       pastDueSince: wasPastDue ? row.pastDueSince : isPastDue ? checkedAt : null,
-      isTold: wasPastDue && row.isTold,
+      tellAfter: wasPastDue ? row.tellAfter : isPastDue ? checkedAt : null,
     }
   }
 
-  async function tell(row: PaymentCustomer): Promise<PaymentCustomer | null> {
-    const { userId, version, subscriptionId, pastDueSince } = row
-    // marked first, so two servers do not both send it
-    if (onPaymentFailed && (await db.update(userId, version, { isTold: true }))) {
-      await onPaymentFailed(userId, `${subscriptionId}:${pastDueSince!.getTime()}`).catch(async err => {
-        console.error('[sedim/payments] will be tried again', err)
-        // a failed payment is checked again and again, and then it is sent
-        await db.update(userId, version + 1, { isTold: false })
-      })
+  /** Only what was sent is ticked off, so a crash can make it late or double, but not lose it. */
+  async function tell({ userId, version, subscriptionId, pastDueSince }: PaymentCustomer, send: NonNullable<SyncConfig['onPaymentFailed']>): Promise<PaymentCustomer | null> {
+    // the others wait, and one of them sends it if we are not done by then
+    if (!(await db.update(userId, version, { tellAfter: new Date(Date.now() + 60_000) }))) return db.find(userId)
+    try {
+      await send(userId, `${subscriptionId}:${pastDueSince!.getTime()}`)
+    } catch (err) {
+      console.error('[sedim/payments] will be tried again', err)
+      return db.find(userId)
+    }
+    for (let i = 0; i < TRIES; i++) {
+      const row = await db.find(userId)
+      // a newer failure has to be told too
+      if (!row?.tellAfter || row.pastDueSince?.getTime() !== pastDueSince!.getTime()) return row
+      if (await db.update(userId, row.version, { tellAfter: null })) break
     }
     return db.find(userId)
   }
@@ -98,7 +104,7 @@ export function createSync({ db, stripe, plans, onPaymentFailed }: SyncConfig): 
       // refused if somebody else wrote meanwhile: what they saw can be newer than what we saw
       if (await db.update(userId, row.version, change)) {
         const now = { ...row, ...change, version: row.version + 1 }
-        return change.pastDueSince && !change.isTold ? tell(now) : now
+        return onPaymentFailed && change.tellAfter && change.tellAfter <= new Date() ? tell(now, onPaymentFailed) : now
       }
       await new Promise(resolve => setTimeout(resolve, Math.random() * 50 * (i + 1)))
     }

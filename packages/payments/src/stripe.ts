@@ -8,7 +8,8 @@ export type { Stripe }
 /** Null without a key, so an app can be built before it has one. */
 export function connectStripe(key: string | undefined, testServer?: string): Stripe | null {
   if (!key) return null
-  if (!/^(sk|rk)_test_/.test(key)) throw new Error('Payments only work with a test key of Stripe. STRIPE_SECRET_KEY has to start with sk_test_ or rk_test_')
+  // rkcs_ is the key of a sandbox that nobody has claimed yet
+  if (!/^(sk|rk|rkcs)_test_/.test(key)) throw new Error('Payments only work with a test key of Stripe. STRIPE_SECRET_KEY has to start with sk_test_ or rk_test_')
   const server = testServer ? new URL(testServer) : null
   return new Stripe(key, {
     timeout: 8000,

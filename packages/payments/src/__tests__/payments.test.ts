@@ -122,6 +122,39 @@ describe.each<Dialect>(['sqlite', 'postgres'])('payments on %s', dialect => {
     await expect(payments.checkOld()).rejects.toThrow('could not be checked')
   })
 
+  /** For the message about a failed payment that waits. */
+  async function aMinuteLater() {
+    const row = (await db.find(ann.id))!
+    expect(row.tellAfter!.getTime()).toBeGreaterThan(Date.now())
+    await db.update(ann.id, row.version, { tellAfter: new Date(Date.now() - 1) })
+  }
+
+  it('a failed payment is told, also when the server stops while it sends, or others write meanwhile', async () => {
+    const subscription = await subscribe()
+    subscription.status = 'past_due'
+    let begun = () => {}
+    const hasBegun = new Promise<void>(resolve => (begun = resolve))
+    const stopped = makePayments(db, fake, { onPaymentFailed: () => new Promise<void>(() => begun()) })
+    void stopped.sync(ann.id)
+    await hasBegun
+    const keys: string[] = []
+    const next = makePayments(db, fake, {
+      onPaymentFailed: async (user, key) => {
+        keys.push(key)
+        await payments.sync(user) // as an event that comes in now
+      },
+    })
+    await next.sync(ann.id)
+    expect(keys).toEqual([])
+    await aMinuteLater()
+    await next.sync(ann.id)
+    await next.sync(ann.id)
+    const row = (await db.find(ann.id))!
+    expect(row.tellAfter).toBeNull()
+    // the same key as the one that stopped had, so nobody has it twice in the inbox
+    expect(keys).toEqual([`${subscription.id}:${row.pastDueSince!.getTime()}`])
+  })
+
   it('a failed payment is told once, and the days of grace do not start again', async () => {
     const onPaymentFailed = vi.fn(async (_user: string, _key: string) => {}).mockRejectedValueOnce(new Error('mail is away'))
     const telling = makePayments(db, fake, { onPaymentFailed })
@@ -135,6 +168,10 @@ describe.each<Dialect>(['sqlite', 'postgres'])('payments on %s', dialect => {
     subscription.items.data[0]!.current_period_end += 30 * DAY
     await telling.receive(webhook(fake.event(subscription.customer, 'invoice.payment_failed')))
     expect((await db.find(ann.id))!.pastDueSince).toEqual(since)
+    // not again and again, but after a minute
+    await telling.sync(ann.id)
+    expect(onPaymentFailed.mock.calls).toHaveLength(1)
+    await aMinuteLater()
     await Promise.all([telling, second, telling, second].map(p => p.sync(ann.id)))
     // the first one failed, so there is a second one, and no third
     expect(onPaymentFailed.mock.calls).toHaveLength(2)
@@ -152,9 +189,12 @@ describe.each<Dialect>(['sqlite', 'postgres'])('payments on %s', dialect => {
     const { customer } = await subscribe()
     fake.subscribe(customer, 'price_team_month') // made by hand in Stripe
     fake.isDown = true
+    await expect(payments.checkEnd(ann.id)).rejects.toThrow()
     await expect(payments.endFor(ann.id)).rejects.toThrow()
     expect(await db.find(ann.id)).not.toBeNull()
     fake.isDown = false
+    await payments.checkEnd(ann.id)
+    expect(await payments.planOf(ann.id)).toBe('pro')
     await payments.endFor(ann.id)
     expect([...fake.subscriptions.values()].filter(s => s.customer === customer && s.status !== 'canceled')).toEqual([])
     expect(await db.find(ann.id)).toBeNull()
@@ -163,6 +203,21 @@ describe.each<Dialect>(['sqlite', 'postgres'])('payments on %s', dialect => {
     await payments.endFor(ann.id)
     expect(() => fake.pay(url)).toThrow('expired')
     await payments.endFor('nobody')
+  })
+
+  it('another plan can be chosen while Stripe tells about the page that was closed', async () => {
+    await payments.checkout(ann, 'pro', 'month')
+    const other = makePayments(db, fake)
+    // its event comes while the next page is made, each time
+    fake.delay = () => {
+      if (fake.asked.at(-1) !== 'POST /v1/checkout/sessions') return 0
+      void other.sync(ann.id)
+      return 60
+    }
+    const url = await payments.checkout(ann, 'team', 'month')
+    fake.delay = () => 0
+    const customer = await customerOf(ann.id)
+    expect([...fake.sessions.values()].filter(s => s.customer === customer && s.status === 'open').map(s => s.url)).toEqual([url])
   })
 
   it('a checkout that begins while the account is deleted can not be paid', async () => {

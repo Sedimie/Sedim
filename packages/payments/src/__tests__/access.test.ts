@@ -8,7 +8,7 @@ import { plans } from './setup'
 const DAY = 86_400_000
 const now = new Date('2026-06-15T12:00:00Z')
 const days = (n: number) => new Date(now.getTime() + n * DAY)
-const paid: PaymentCustomer = { userId: 'u', customerId: 'cus_1', version: 1, checkedAt: days(-1), checkoutId: null, subscriptionId: 'sub_1', priceId: 'price_pro_month', status: 'active', periodEnd: days(10), cancelAt: null, pastDueSince: null, isTold: false }
+const paid: PaymentCustomer = { userId: 'u', customerId: 'cus_1', version: 1, checkedAt: days(-1), checkoutId: null, subscriptionId: 'sub_1', priceId: 'price_pro_month', status: 'active', periodEnd: days(10), cancelAt: null, pastDueSince: null, tellAfter: null }
 
 it.each<[string, Partial<PaymentCustomer>, string]>([
   ['paid', {}, 'pro'],
@@ -42,8 +42,8 @@ it('asks Stripe only when something seems to be missing, and once a minute', () 
 })
 
 it('takes test keys only', () => {
-  for (const key of ['sk_live_x', 'rk_live_x', 'pk_test_x', ' sk_test_x', 'x']) expect(() => connectStripe(key)).toThrow('test key')
-  expect(connectStripe('rk_test_x')).not.toBeNull()
+  for (const key of ['sk_live_x', 'rk_live_x', 'rkcs_live_x', 'pk_test_x', ' sk_test_x', 'x']) expect(() => connectStripe(key)).toThrow('test key')
+  for (const key of ['rk_test_x', 'rkcs_test_x']) expect(connectStripe(key)).not.toBeNull()
   expect(connectStripe(undefined)).toBeNull()
 })
 

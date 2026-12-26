@@ -21,12 +21,14 @@ Work in this order: put your prices into `plans.ts`, ask `payments.planOf` where
 // #endif
 // #endif
 // #if own-users
-2. Fill in `getUser` in `{{SRC_DIR}}/sedim/payment-users.ts`. The module trusts it, so read a checked session there. When an account is deleted, call `await payments.endFor(userId)` first, and delete it only if that did not throw. Call it once more after the deletion, for a checkout that another tab opened meanwhile. Otherwise the person goes on paying.
+2. Fill in `getUser` in `{{SRC_DIR}}/sedim/payment-users.ts`. The module trusts it, so read a checked session there. When an account is deleted, call `await payments.checkEnd(userId)` before you remove anything, then `await payments.endFor(userId)`, and delete the account only if both did not throw. Call it once more after the deletion, for a checkout that another tab opened meanwhile. Otherwise the person goes on paying.
 // #endif
 3. In Stripe, in a sandbox: make a product for each plan with a price per month or year, and put the ids (`price_...`) into `plans.ts`.
-4. `STRIPE_SECRET_KEY` is the secret test key (`sk_test_...`). A restricted key (`rk_test_...`) is safer. It needs to write customers, checkout sessions, subscriptions and the customer portal, and to read prices.
+4. `STRIPE_SECRET_KEY` is the secret test key (`sk_test_...`). A restricted key (`rk_test_...`) is safer, and the key of a sandbox you have not claimed yet (`rkcs_test_...`) works too. It needs to write customers, checkout sessions, subscriptions and the customer portal, and to read prices.
 5. In Stripe, under Settings, Billing, Customer portal: save the settings once. Allow to update cards, to cancel at the end of the period, and to switch between your prices.
-6. The webhook. On your computer run `stripe listen --forward-to localhost:3000{{API_BASE_PATH}}/webhook` and put the secret it shows into `STRIPE_WEBHOOK_SECRET`. For a site, add `https://yourdomain.com{{API_BASE_PATH}}/webhook` in Stripe with these events: `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `customer.deleted`, `checkout.session.completed`, `checkout.session.expired`, `invoice.paid`, `invoice.payment_failed`.
+6. The webhook. On your computer run this, and put the secret it shows into `STRIPE_WEBHOOK_SECRET`:
+   `stripe listen --forward-to localhost:3000{{API_BASE_PATH}}/webhook --events customer.subscription.created,customer.subscription.updated,customer.subscription.deleted,customer.deleted,checkout.session.completed,checkout.session.expired,invoice.paid,invoice.payment_failed`
+   For a site, add `https://yourdomain.com{{API_BASE_PATH}}/webhook` in Stripe with the same events.
 // #if express
 7. `app.use('/payments/webhook', paymentsRouter)` has to come before `express.json()`, because Stripe signs the exact bytes. `sedim add` puts it there.
 // #endif
@@ -94,15 +96,16 @@ The files that decide this are `plans.ts`, `access.ts`, `sync.ts` and `webhook.t
 await payments.planOf(userId) // 'free' or a name from plans.ts
 await payments.statusOf(userId) // { plan, hasFailed, endsAt, renewsAt, isSubscribed }
 await payments.sync(userId) // asks Stripe now
+await payments.checkEnd(userId) // throws if endFor would not work now, such as while Stripe is away
 await payments.endFor(userId) // ends the subscription at once, without a refund, and forgets the person
 await payments.checkOld() // asks about everybody not checked for a day, 500 at most. Run it every hour
 ```
 
 ## Together with other modules
 
-- **auth**: deleting an account ends its subscription first. If Stripe cannot be reached, the account stays, and the person can try again.
+- **auth**: deleting an account asks Stripe first, before your `beforeDelete` rule runs, and then ends the subscription. If Stripe cannot be reached, the account and its data stay, and the person can try again.
 - **jobs**: runs `checkOld` every hour. Without jobs, call it from a timer of your own.
-- **notifications**: tells people when a payment failed, once for each time.
+- **notifications**: tells people when a payment failed, once for each time. If your server stops while it sends, the message comes later, and in rare cases the email comes twice.
 
 When you change to another sandbox, empty the table `payment_customers`, because its customers do not exist there.
 
