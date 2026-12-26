@@ -1,3 +1,5 @@
+import { CopyButton } from "./copy-button"
+
 type DocsTerminalProps = {
   children: string
 }
@@ -13,9 +15,12 @@ export function DocsTerminal({ children }: DocsTerminalProps) {
         </div>
         <span className="docs-terminal-label">Terminal</span>
       </div>
-      <pre className="docs-terminal-body">
-        <code>{children}</code>
-      </pre>
+      <div className="docs-terminal-body">
+        <pre>
+          <code>{children}</code>
+        </pre>
+        <CopyButton text={children} />
+      </div>
     </div>
   )
 }

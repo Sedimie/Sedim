@@ -32,5 +32,9 @@
     "turbo": "2.9.12",
     "vitest": "^4.1.6"
   },
-  "packageManager": "pnpm@9.0.0"
+  "packageManager": "pnpm@9.0.0",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ]
 }

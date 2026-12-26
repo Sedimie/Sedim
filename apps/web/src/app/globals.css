@@ -174,7 +174,21 @@ img { max-width: 100%; display: block; }
 
 .btn-lg { padding: 0.875rem 1.5rem; font-size: 0.9375rem; }
 
+.code-block-wrapper {
+  position: relative;
+  overflow: hidden;
+}
+
+.code-block-wrapper pre {
+  position: relative;
+  padding-top: 0.75rem;
+  padding-bottom: 0.75rem;
+}
+
 .copy-btn {
+  position: absolute;
+  top: 0.6rem;
+  right: 0.35rem;
   font-family: var(--font-sans);
   font-size: 0.6875rem;
   font-weight: 600;
@@ -188,6 +202,7 @@ img { max-width: 100%; display: block; }
   cursor: pointer;
   transition: transform 0.15s ease, opacity 0.15s ease;
   flex-shrink: 0;
+  z-index: 10;
 }
 
 .copy-btn:hover { opacity: 0.9; transform: scale(1.04); }
@@ -2332,7 +2347,7 @@ img { max-width: 100%; display: block; }
 
 .docs-terminal-body {
   margin: 0;
-  padding: 1.25rem 1.5rem;
+  padding: 0.15rem 0.25rem;
   font-family: var(--font-mono);
   font-size: 0.8125rem;
   line-height: 1.75;
@@ -2340,6 +2355,7 @@ img { max-width: 100%; display: block; }
   overflow-x: auto;
   background: transparent;
   border-radius: 0;
+  position: relative;
 }
 
 .docs-terminal-body code {
@@ -2349,6 +2365,29 @@ img { max-width: 100%; display: block; }
   font-size: inherit;
   color: inherit;
 }
+
+.docs-terminal-body .copy-btn {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.75rem;
+  font-family: var(--font-sans);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  background: var(--accent);
+  color: var(--accent-fg);
+  border: none;
+  border-radius: var(--radius-full);
+  padding: 0.375rem 0.75rem;
+  cursor: pointer;
+  transition: transform 0.15s ease, opacity 0.15s ease;
+  flex-shrink: 0;
+  z-index: 10;
+}
+
+.docs-terminal-body .copy-btn:hover { opacity: 0.9; transform: scale(1.04); }
+.docs-terminal-body .copy-btn:active { transform: scale(0.97); }
 
 /* Docs flags table */
 .docs-flags {
