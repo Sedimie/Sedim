@@ -1,4 +1,6 @@
 import Link from 'next/link'
+import { CodeBlock } from '~/components/code-block'
+import { CopyButton } from '~/components/copy-button'
 
 export const metadata = {
   title: 'Documentation',
@@ -70,23 +72,16 @@ export default function DocsPage() {
         </div>
 
         <h3>1. Install the CLI</h3>
-        <pre>
-          <code>{`npm install -g @sedim/cli\nsedim --version`}</code>
-        </pre>
-
+        <CodeBlock code={`npm install -g @sedim/cli\nsedim --version`}></CodeBlock>
         <h3>2. Initialize your project</h3>
-        <pre>
-          <code>{`cd my-project\nsedim init`}</code>
-        </pre>
+        <CodeBlock code={`cd my-project\nsedim init`}></CodeBlock>
         <p>
           Sedim auto-detects your framework, ORM, and language, then writes{' '}
           <code>sedim.config.ts</code>. Edit it directly if anything is detected incorrectly.
         </p>
 
         <h3>3. Add auth</h3>
-        <pre>
-          <code>sedim add auth</code>
-        </pre>
+        <CodeBlock code="sedim add auth"></CodeBlock>
         <p>The CLI walks you through:</p>
         <ul>
           <li>Feature selection - email/password, OAuth, TOTP, magic links, JWT, RBAC/ABAC</li>
@@ -96,10 +91,7 @@ export default function DocsPage() {
         </ul>
 
         <h3>4. Migrate and run</h3>
-        <pre>
-          <code>{`# Drizzle\nnpx drizzle-kit push\n\n# or Prisma\nnpx prisma migrate dev --name add_auth\n\nnpm run dev`}</code>
-        </pre>
-
+          <CodeBlock code={`# Drizzle\nnpx drizzle-kit push\n\n# or Prisma\nnpx prisma migrate dev --name add_auth\n\nnpm run dev`}></CodeBlock>
         <h2 id="configuration">Configuration</h2>
         <p>
           After <code>sedim init</code>, a <code>sedim.config.ts</code> file is written to your
@@ -132,49 +124,36 @@ export default function DocsPage() {
           and dependencies to identify your framework, ORM, and language. Writes{' '}
           <code>sedim.config.ts</code> with the results.
         </p>
-        <pre>
-          <code>{`sedim init\nsedim init --force   # reinitialize even if already set up`}</code>
-        </pre>
-
+         <CodeBlock code={`sedim init\nsedim init --force   # reinitialize even if already set up`}></CodeBlock>       
         <h3 id="sedim-add">sedim add</h3>
         <p>
           The main command. Loads the module manifest from the registry, runs the Thinker to build
           an install plan tailored to your stack and feature selections, shows the plan via
           Showbaby, then executes it with the Writer.
         </p>
-        <pre>
-          <code>{`sedim add auth\nsedim add auth --dry-run   # preview without writing\nsedim add auth --force     # skip conflict checks`}</code>
-        </pre>
-
+        
+              <CodeBlock code={`sedim add auth\nsedim add auth --dry-run   # preview without writing\nsedim add auth --force     # skip conflict checks`}></CodeBlock>
         <h3 id="sedim-plan">sedim plan</h3>
         <p>Compute and preview the install plan without writing any files.</p>
-        <pre>
-          <code>sedim plan auth</code>
-        </pre>
+        <CodeBlock code="sedim plan auth"></CodeBlock>
 
         <h3 id="sedim-diff">sedim diff</h3>
         <p>Show per-file diffs of what a module install would change in your codebase.</p>
-        <pre>
-          <code>sedim diff auth</code>
-        </pre>
+        <CodeBlock code="sedim diff auth"></CodeBlock>
 
         <h3 id="sedim-continue">sedim continue</h3>
         <p>
           Resume an interrupted module install. Sedim preserves session state when an install is
           cancelled mid-flow - run continue to pick up where you left off.
         </p>
-        <pre>
-          <code>sedim continue auth</code>
-        </pre>
+        <CodeBlock code="sedim continue auth"></CodeBlock>
 
         <h3 id="sedim-doctor">sedim doctor</h3>
         <p>
           Validate your setup and diagnose common issues before stamping. Checks for sedim
           initialization, pending sessions, config validity, and environment readiness.
         </p>
-        <pre>
-          <code>sedim doctor</code>
-        </pre>
+        <CodeBlock code={`sedim doctor`}></CodeBlock>
 
         <h2 id="pipeline">Pipeline overview</h2>
         <p>
