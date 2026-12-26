@@ -151,7 +151,7 @@ export interface AuthRules {
    * without this one, addresses cannot be changed, so nobody gets around your signup rule.
    */
   beforeEmailChange?(user: User, email: string): Promise<Refusal | void> | Refusal | void
-  /** Runs before an account is deleted. Delete your own data of this person here. */
+  /** Runs before an account is deleted. Delete your own data of this person here. It can run again if a later step fails. */
   beforeDelete?(user: User): Promise<void> | void
 }
 
@@ -184,6 +184,10 @@ export interface AuthConfig {
   email?: EmailTransportConfig
   /** From links.ts. Emails go through it, and it sends them with the settings above. */
   queueEmail?: NonNullable<EmailTransportConfig['queue']>
+  /** From links.ts. Runs before your `beforeDelete` rule. If it throws, nothing is deleted. */
+  checkDelete?: (userId: string) => Promise<void>
+  /** From links.ts. Runs before an account is deleted, and once more after it. If the first one throws, the account stays. */
+  onDelete?: (userId: string) => Promise<void>
 }
 
 export interface ResolvedAuthConfig {
@@ -197,6 +201,8 @@ export interface ResolvedAuthConfig {
   basePath: string
   /** APP_URL env var, without a trailing slash */
   appUrl: string
+  checkDelete?: (userId: string) => Promise<void>
+  onDelete?: (userId: string) => Promise<void>
   providerMap: Map<string, OAuthProviderConfig>
   email: EmailTransportConfig
 }

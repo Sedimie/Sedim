@@ -62,7 +62,7 @@ jobsRoutes.post('/order', async (req, res) => {
 })
 jobsRoutes.get('/state', async (_req, res) => {
   const [waiting, running, failed] = await Promise.all([jobs.list('waiting', 5000), jobs.list('running'), jobs.list('failed')])
-  res.json({ open: [...waiting, ...running].filter(job => !['minute', 'uploads.clean-up'].includes(job.name)), failed, effects: await all() })
+  res.json({ open: [...waiting, ...running].filter(job => !['minute', 'uploads.clean-up', 'payments.check'].includes(job.name)), failed, effects: await all() })
 })
 `,
   }

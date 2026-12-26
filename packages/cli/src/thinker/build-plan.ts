@@ -1,3 +1,5 @@
+import { readFile } from 'node:fs/promises'
+import path from 'node:path'
 import type {
   DetectedContext,
   FileToCreate,
@@ -94,6 +96,15 @@ export async function buildPlan(
       const payload = injection.variants[framework]?.payload
       if (payload) manualSteps.push(payload)
       continue
+    }
+
+    const exact = injection.variants[framework]
+    if (exact?.exact) {
+      const text = await readFile(path.join(ctx.projectRoot, targetFile), 'utf8').catch(() => '')
+      if (!text.includes(exact.anchor)) {
+        if (!text.includes(exact.payload)) manualSteps.push(exact.payload)
+        continue
+      }
     }
 
     // resolve the variant to use — priority order:
@@ -229,7 +240,7 @@ function resolveVariant(
   // priority 1 — AST-found anchor from detect-code-architecture
   // most precise because it was found by actually reading the code
   const astAnchor = ctx.codeArchitecture.injectionAnchors[injectionType]
-  if (astAnchor?.anchorText && astAnchor.file === targetFile) {
+  if (!variants[framework]?.exact && astAnchor?.anchorText && astAnchor.file === targetFile) {
     // we have an AST anchor — but we still need the payload from the variant
     // the AST anchor tells us WHERE, the variant tells us WHAT
     const variant = variants[framework] ?? fallback

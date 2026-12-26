@@ -43,7 +43,7 @@ export function createNotificationsPlanConfig(ctx: DetectedContext, features: st
   })
 
   const jobs = (email || push) && installed('jobs/links.ts')
-  const links = [...(email || push ? [jobs ? 'jobs' : 'alone'] : []), ...(push && installed('chat/links.ts') ? ['chat'] : [])]
+  const links = [...(email || push ? [jobs ? 'jobs' : 'alone'] : []), ...(push && installed('chat/links.ts') ? ['chat'] : []), ...(installed('payments/links.ts') ? ['payments'] : [])]
   const templates = [
     ...['types', 'service', 'handler'].map(name => file(name, `${dir}/${name}.ts`)),
     file(`db-${orm}`, `${dir}/db.ts`),

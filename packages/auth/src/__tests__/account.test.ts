@@ -116,6 +116,27 @@ describe('account/delete', () => {
     expect(await validateRequest(db, u.token)).toBeNull()
   })
 
+  it('asks the other modules before your rule removes anything, and lets your rule refuse before they end anything', async () => {
+    const u = await person()
+    const steps: string[] = []
+    let failing = 'checkDelete'
+    const step = (name: string) => async () => {
+      steps.push(name)
+      if (failing === name) throw new Error(name)
+    }
+    const rc = { ...setup({ beforeDelete: step('beforeDelete') }), checkDelete: step('checkDelete'), onDelete: step('onDelete') }
+    const leave = () => handleAccount(rc, 'account/delete', u.token, { password: PASSWORD })
+    await expect(leave()).rejects.toThrow('checkDelete')
+    expect(steps.splice(0)).toEqual(['checkDelete'])
+    failing = 'beforeDelete'
+    await expect(leave()).rejects.toThrow('beforeDelete')
+    expect(steps.splice(0)).toEqual(['checkDelete', 'beforeDelete'])
+    expect(await db.findUserById(u.id)).not.toBeNull()
+    failing = ''
+    expect(await leave()).toMatchObject({ status: 200 })
+    expect(steps).toEqual(['checkDelete', 'beforeDelete', 'onDelete', 'onDelete'])
+  })
+
   it('asks people without a password to have signed in just now', async () => {
     const rc = setup()
     const u = await person()

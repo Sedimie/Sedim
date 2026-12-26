@@ -1,0 +1,123 @@
+{
+  "name": "payments",
+  "version": "0.1.0",
+  "layers": {
+    "protocol": [
+      "http",
+      "stripe"
+    ],
+    "logic": [
+      "subscriptions",
+      "checkout",
+      "billing-portal",
+      "webhooks"
+    ],
+    "persistence": {
+      "tables": [
+        "payment_customers"
+      ],
+      "requires": []
+    },
+    "contract": {
+      "types": "./src/types.ts"
+    },
+    "adapter": {
+      "frameworks": [
+        "nextjs",
+        "express",
+        "hono",
+        "fastify"
+      ],
+      "orms": [
+        "drizzle",
+        "prisma"
+      ]
+    },
+    "delivery": {
+      "stamps": [
+        "schema",
+        "config",
+        "routes"
+      ]
+    },
+    "ui": {
+      "headless": true,
+      "tailwind": false,
+      "themes": []
+    }
+  },
+  "features": {
+    "users": [
+      "sedim-auth",
+      "own-users"
+    ],
+    "ui": [
+      "styled",
+      "headless"
+    ]
+  },
+  "featureMeta": {
+    "users": {
+      "prompt": "Who signs people in?",
+      "type": "select",
+      "options": {
+        "sedim-auth": {
+          "label": "Sedim auth",
+          "hint": "already connected"
+        },
+        "own-users": {
+          "label": "My own login",
+          "hint": "you connect it in one file, payment-users.ts"
+        }
+      }
+    },
+    "ui": {
+      "prompt": "Page with the plans?",
+      "type": "select",
+      "options": {
+        "styled": {
+          "label": "Styled",
+          "hint": "plain CSS with your colors, light and dark, or those of your themed auth"
+        },
+        "headless": {
+          "label": "Unstyled",
+          "hint": "same screens, you write the CSS"
+        }
+      }
+    }
+  },
+  "requires": {
+    "envVars": [],
+    "peerModules": []
+  },
+  "envVarMeta": {
+    "STRIPE_SECRET_KEY": {
+      "description": "Test key of Stripe. Live keys are refused",
+      "example": "sk_test_...",
+      "required": true
+    },
+    "STRIPE_WEBHOOK_SECRET": {
+      "description": "Shown by \"stripe listen\", or at the webhook in Stripe",
+      "example": "whsec_...",
+      "required": true
+    },
+    "APP_URL": {
+      "description": "Your app public base URL. Stripe sends people back to it",
+      "example": "https://yourdomain.com",
+      "default": "http://localhost:3000",
+      "required": true
+    }
+  },
+  "adapters": {
+    "frameworks": [
+      "nextjs",
+      "express",
+      "hono",
+      "fastify"
+    ],
+    "orms": [
+      "drizzle",
+      "prisma"
+    ]
+  }
+}

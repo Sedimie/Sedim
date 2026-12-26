@@ -36,6 +36,8 @@ An answer with status 0 means that nobody knows if it happened. Never count it a
 
 `S3_BUCKET_URL`, `S3_KEY` and `S3_SECRET` let uploads and the attachments of chat go into a bucket, such as one of MinIO. Without them, files go into a folder.
 
+Payments use a small Stripe that runs inside the tests. It is away now and then, and its events come late, twice, in any order or never.
+
 `DATABASE_SERVER` and `REDIS_SERVER` name servers that run already, for example `mysql://root:test@db:3306` and `redis://redis:6379`. Each run makes its own database there. MySQL and MongoDB always need this.
 
 After the database drops its connections, Prisma 6 answers with P1017 for up to 15 seconds. That is Prisma, and the tests wait for it.

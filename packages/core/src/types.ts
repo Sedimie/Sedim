@@ -250,6 +250,8 @@ export interface InjectionVariant {
   payload: string
   anchor: string
   position: 'before' | 'after'
+  /** The place matters, so it is this anchor and never another one that was found. Without it, people add the line themselves. */
+  exact?: true
 }
 
 export interface InjectionConfig {

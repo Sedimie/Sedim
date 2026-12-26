@@ -27,7 +27,8 @@ Sedim/
 │   ├── jobs/          @sedim/jobs   — background jobs, works alone
 │   ├── notifications/ @sedim/notifications: inbox, email, push and preferences
 │   ├── uploads/       @sedim/uploads: private files, in a folder or an S3 bucket
-│   ├── cli/           @sedim/cli    — the Sedim CLI engine (v1.0.0)
+│   ├── payments/      @sedim/payments: subscriptions with Stripe, test mode only
+│   ├── cli/           @sedim/cli    — the Sedim CLI engine (v0.8.0)
 │   └── core/          @sedim/core   — shared types used by both
 ├── apps/
 │   └── playground/    — fixture apps for testing stamping
@@ -40,6 +41,7 @@ Sedim/
 │   ├── jobs/latest.json
 │   ├── notifications/latest.json
 │   ├── uploads/latest.json
+│   ├── payments/latest.json
 │   └── auth/latest.json             Module manifest (loaded by CLI thinker)
 └── packages/cli/src/
     ├── commands/       8 commands: init, add, upgrade, check, continue, doctor, plan, diff
@@ -158,6 +160,22 @@ Routes, limits and known gaps: `apps/web/content/reference/notifications/api.md`
 - After changing `plan-config.ts`, run `pnpm --filter @sedim/uploads build:plan`. `S3_BUCKET_URL`, `S3_KEY` and `S3_SECRET` turn on the test with a real bucket.
 
 Routes, limits and known gaps: `apps/web/content/reference/uploads/api.md`.
+
+---
+
+## Payments Module Architecture
+
+- **Test mode only.** `stripe.ts` refuses live keys, `webhook.ts` refuses live events. Do not change that without the owner of this repository.
+- **Stripe is the truth.** The table `payment_customers` is a copy, one row per person. Only `sync.ts` writes what somebody has, and only what Stripe answered. An event says only whom to ask about.
+- **`version` in the row:** a change that is based on an older version is refused and asked again. So an old answer never overwrites a newer one.
+- **`access.ts` is pure:** a row goes in, a plan comes out. What is not clearly paid is `free`.
+- **The checkout is stored before anybody gets its address**, so nobody has two pages to pay at.
+- **Express:** `/payments/webhook` is mounted before `express.json()`, because Stripe signs the exact bytes. That is what `exact` on an injection is for.
+- **Auth** calls `checkDelete` from its `links.ts` before the rule `beforeDelete`, so nothing is removed while Stripe is away, and then `onDelete`, which ends the subscription. If one fails, the account stays.
+- `templates/fake-stripe.ts` is the Stripe of all tests, also of `sedim check`.
+- After changing `plan-config.ts`, run `pnpm --filter @sedim/payments build:plan`.
+
+Routes, limits and known gaps: `apps/web/content/reference/payments/api.md`.
 
 ---
 

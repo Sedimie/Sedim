@@ -44,6 +44,13 @@ export default defineConfig({
       },
       {
         test: {
+          name: 'payments',
+          include: ['packages/payments/src/__tests__/**/*.test.ts'],
+          environment: 'node',
+        },
+      },
+      {
+        test: {
           name: 'jobs',
           include: ['packages/jobs/src/__tests__/**/*.test.ts'],
           environment: 'node',
