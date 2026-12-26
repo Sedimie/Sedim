@@ -172,6 +172,8 @@ export async function handleAccount(
   const teams = await ownTeams(rc.db, user.id)
   if (!teams) return refuse(409, 'team-needs-owner')
   // #endif
+  // first, because it can fail, and then nothing should be gone
+  await rc.onDelete?.(user.id)
   await rc.rules?.beforeDelete?.(user)
   // #if teams
   for (const id of teams) await rc.db.deleteTeam(id)

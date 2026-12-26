@@ -7,6 +7,10 @@ export const linkedKinds = {
   // #if chat
   'chat.message': { label: 'Chat messages', channels: ['push'] },
   // #endif
+  // #if payments
+  // on every channel there is, and nobody can turn it off
+  'payments.failed': { label: 'Failed payments', required: true },
+  // #endif
 } satisfies Kinds
 
 // #if jobs

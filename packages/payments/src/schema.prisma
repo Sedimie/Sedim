@@ -1,0 +1,19 @@
+// ── Payments ──────────────────────────────────────────────────
+// sedim add and sedim upgrade put what is missing here into your Prisma schema. Then run: npx prisma migrate dev
+
+model PaymentCustomer {
+  userId         String    @id
+  customerId     String    @unique
+  version        Int
+  checkedAt      DateTime
+  checkoutId     String?
+  subscriptionId String?
+  priceId        String?
+  status         String?
+  periodEnd      DateTime?
+  cancelAt       DateTime?
+  pastDueSince   DateTime?
+
+  @@index([checkedAt])
+  @@map("payment_customers")
+}

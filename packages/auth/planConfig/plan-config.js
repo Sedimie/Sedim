@@ -5146,12 +5146,15 @@ function createAuthPlanConfig(ctx, selectedFeatures) {
     outputPath: () => `${authDir}/adapters/framework/operations.ts`,
     overwriteStrategy: "skip"
   });
-  const withJobs = existsSync(path.join(ctx.projectRoot, src, "sedim/jobs/engine.ts"));
+  const added = (file) => existsSync(path.join(ctx.projectRoot, src, "sedim", file));
+  const withJobs = added("jobs/engine.ts");
+  const modules = [...withJobs ? ["jobs"] : [], ...added("payments/config.ts") && !added("payment-users.ts") ? ["payments"] : []];
+  const links = ctx.supports?.includes("feature-blocks") ? modules : [];
   templates.push({
-    templateKey: `auth/templates/links${withJobs ? "-jobs" : ""}`,
+    templateKey: `auth/templates/links${links.length > 0 ? "-modules" : ""}`,
     outputPath: () => `${authDir}/links.ts`,
     overwriteStrategy: "skip",
-    links: []
+    links
   });
   if (withJobs) templates.push({ templateKey: "auth/templates/jobs", outputPath: () => `${authDir}/jobs.ts`, overwriteStrategy: "skip", links: [] });
   templates.push({

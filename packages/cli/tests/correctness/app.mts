@@ -5,6 +5,7 @@ import { connect, createServer, type Socket } from 'node:net'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { EFFECT_MODEL, hasTransactions, jobsApp } from './jobs-app.mts'
+import { startFakeStripe } from '../../../payments/src/templates/fake-stripe'
 import { notificationsApp } from './notifications-app.mts'
 import { MOST_BYTES } from './uploads.mts'
 
@@ -21,6 +22,7 @@ const FEATURES: Record<string, (database: Database, hasAuth: boolean) => string[
   jobs: () => ['always-on'],
   // with S3_BUCKET_URL, S3_KEY and S3_SECRET, files go into that bucket
   uploads: (_, hasAuth) => [process.env['S3_BUCKET_URL'] ? 's3' : 'disk', 'headless', hasAuth ? 'sedim-auth' : 'own-users'],
+  payments: (_, hasAuth) => ['headless', hasAuth ? 'sedim-auth' : 'own-users'],
   notifications: (_, hasAuth) => ['email', 'push', 'headless', hasAuth ? 'sedim-auth' : 'own-users'],
 }
 
@@ -100,6 +102,16 @@ export const limitsOf = async () => ({ files: 1e6, bytes: ${MOST_BYTES} })
       ...(!modules.includes('auth') && { 'src/sedim/upload-users.ts': "export const uploadUsers = { getUserId: async (request: Request) => request.headers.get('x-user') }\n" }),
     })
   }
+  if (modules.includes('payments')) {
+    put({
+      'src/sedim/payments/plans.ts': `import type { Plans } from './access'
+
+export const plans = { pro: { label: 'Pro', prices: { month: 'price_pro_month' } }, team: { label: 'Team', prices: { month: 'price_team_month' } } } satisfies Plans
+export const graceDays = 7
+`,
+      ...(!modules.includes('auth') && { 'src/sedim/payment-users.ts': "export const paymentUsers = {\n  getUser: async (request: Request) => {\n    const id = request.headers.get('x-user')\n    return id ? { id } : null\n  },\n}\n" }),
+    })
+  }
   if (modules.includes('jobs')) {
     put(jobsApp(database, orm))
     if (isPrisma) appendFileSync(path.join(dir, 'prisma/schema.prisma'), EFFECT_MODEL)
@@ -118,6 +130,8 @@ export const limitsOf = async () => ({ files: 1e6, bytes: ${MOST_BYTES} })
   }
   change('auth/core/rate-limit.ts', /maxAttempts: \d+/g, 'maxAttempts: 1e9')
   change('chat/rules.ts', /ChatRules = \{/, 'ChatRules = {\n  limits: { sendsPerMinute: 1e9, invitesPerHour: 1e9, uploadsPerHour: 1e9 },')
+  change('payments/handler.ts', /const PER_MINUTE = \d+/, 'const PER_MINUTE = 1e9')
+  change('payments/access.ts', /const MINUTE = 60_000/, 'const MINUTE = 500')
   change('jobs/engine.ts', /const waitAfter = .*/, 'const waitAfter = (_: number) => 200')
   // a stopped server and a push service that is away use up tries, and waiting 200 ms does not outlast them as the real wait does
   if (modules.includes('jobs') && (modules.includes('auth') || modules.includes('notifications'))) change('jobs/links.ts', /attempts: \d+/g, 'attempts: 1e6')
@@ -227,7 +241,8 @@ export async function start(dir: string, database: Database, orm: Orm, random: R
     redis = `redis://127.0.0.1:${redisPort}`
     await sleep(1500)
   }
-  const base = { ...process.env, AUTH_SECRET: 'only-for-tests-only-for-tests-only-for-tests', SEDIM_TEST_OUTBOX: outbox, CHAT_FILES_DIR: path.join(data, 'files'), UPLOADS_DIR: path.join(data, 'uploads'), JOBS_LOG: path.join(data, 'jobs.log'), PUSH_LOG: path.join(data, 'push.log'), NOTIFICATIONS_SECRET: 'only-for-tests', REDIS_URL: redis }
+  const stripe = await startFakeStripe()
+  const base = { ...process.env, STRIPE_SECRET_KEY: 'sk_test_only', STRIPE_WEBHOOK_SECRET: stripe.webhookSecret, STRIPE_TEST_SERVER: stripe.url, AUTH_SECRET: 'only-for-tests-only-for-tests-only-for-tests', SEDIM_TEST_OUTBOX: outbox, CHAT_FILES_DIR: path.join(data, 'files'), UPLOADS_DIR: path.join(data, 'uploads'), JOBS_LOG: path.join(data, 'jobs.log'), PUSH_LOG: path.join(data, 'push.log'), NOTIFICATIONS_SECRET: 'only-for-tests', REDIS_URL: redis }
   if (database === 'mysql' && orm === 'drizzle') {
     // drizzle-kit does not create the database, Prisma does
     const create = "const [url, name] = process.argv.slice(1); const c = await (await import('mysql2/promise')).createConnection(url); await c.query('create database ' + name); await c.end()"
@@ -277,6 +292,7 @@ export async function start(dir: string, database: Database, orm: Orm, random: R
   await Promise.all(servers.map(boot))
 
   return {
+    stripe,
     dir,
     data,
     hasTransactions: hasTransactions(database, orm),
@@ -308,6 +324,7 @@ export async function start(dir: string, database: Database, orm: Orm, random: R
     async stop(): Promise<void> {
       stopping = true
       await Promise.all(servers.map(kill))
+      stripe.stop()
       proxy?.close()
       stopHelpers()
     },

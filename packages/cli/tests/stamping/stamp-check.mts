@@ -11,6 +11,7 @@ import { createAuthPlanConfig } from '../../../auth/src/plan-config'
 import { createChatPlanConfig } from '../../../chat/src/plan-config'
 import { createJobsPlanConfig } from '../../../jobs/src/plan-config'
 import { createNotificationsPlanConfig } from '../../../notifications/src/plan-config'
+import { createPaymentsPlanConfig } from '../../../payments/src/plan-config'
 import { createUploadsPlanConfig } from '../../../uploads/src/plan-config'
 import { detect } from '../../src/detector/index'
 import { buildPlan } from '../../src/thinker/index'
@@ -220,6 +221,39 @@ async function checkUploads(dir: string, stack: string): Promise<void> {
   await run('npx', ['tsx', '--test', 'src/sedim/uploads/check.ts'], { cwd: dir, env: { ...prismaEnv, AUTH_SECRET: 'x'.repeat(32) } })
 }
 
+// Payments go on top of everything, and auth, jobs and notifications connect with them.
+async function checkPayments(dir: string, stack: string): Promise<void> {
+  const ctx = { ...(await detect(dir)), supports: ['feature-blocks' as const] }
+  await run('npm', ['install', '--ignore-scripts', '--legacy-peer-deps', '--no-audit', '--no-fund', '--prefer-offline', 'stripe@23'], { cwd: dir })
+  const plans = {
+    auth: () => buildPlan(ctx, createAuthPlanConfig(ctx, features as never), features),
+    jobs: () => buildPlan(ctx, createJobsPlanConfig(ctx, ['always-on']), ['always-on']),
+    notifications: () => buildPlan(ctx, createNotificationsPlanConfig(ctx, ['sedim-auth', 'email', 'push', 'styled']), ['sedim-auth', 'email', 'push', 'styled']),
+  }
+  for (const selected of [['own-users', 'headless'], ['sedim-auth', 'styled']]) {
+    await rm(path.join(dir, 'src/sedim/payments'), { recursive: true, force: true })
+    await rm(path.join(dir, 'src/sedim/payment-users.ts'), { force: true })
+    const config = createPaymentsPlanConfig(ctx, selected)
+    if (config._unsupportedReasons) throw new Error(config._unsupportedReasons.join('\n'))
+    for (const file of (await buildPlan(ctx, config, selected)).filesToCreate) await put(dir, file.path, file.content!)
+    for (const [name, plan] of Object.entries(plans)) {
+      for (const file of (await plan()).filesToCreate) if (file.path.endsWith(`${name}/links.ts`)) await put(dir, file.path, file.content!)
+      const isConnected = /payments[/.]/.test(await readFile(path.join(dir, `src/sedim/${name}/links.ts`), 'utf8'))
+      if (isConnected !== (name !== 'auth' || selected.includes('sedim-auth'))) throw new Error(`${name} and payments with ${selected.join(', ')}: connected is ${isConnected}`)
+    }
+    await run('npx', ['tsc', '--noEmit'], { cwd: dir }).catch(err => {
+      throw new Error(`payments with ${selected.join(', ')}\n${err.stdout}`)
+    })
+  }
+  if (stack !== 'prisma') return
+  await addToPrisma(dir, await readFile(path.join(dir, 'src/sedim/payments/schema.prisma'), 'utf8'))
+  await run('npx', ['prisma', 'db', 'push'], { cwd: dir, env: prismaEnv })
+  const entry = path.join(dir, 'src/server.ts')
+  await write(entry, (await readFile(entry, 'utf8')).replace("import { chatRouter }", "import { paymentsRouter } from './sedim/payments'\nimport { chatRouter }").replace('express()', "express()\napp.use('/payments/webhook', paymentsRouter)").replace("app.use('/chat', chatRouter)", "app.use('/chat', chatRouter)\napp.use('/payments', paymentsRouter)"))
+  await run('npx', ['tsc', '--noEmit'], { cwd: dir })
+  await run('npx', ['tsx', '--test', 'src/sedim/payments/check.ts'], { cwd: dir, env: { ...prismaEnv, AUTH_SECRET: 'x'.repeat(32) } })
+}
+
 const server = `import express from 'express'
 import { authRouter } from './sedim/auth'
 import { chatRouter } from './sedim/chat'
@@ -280,6 +314,7 @@ async function check(stack: string): Promise<string> {
     await checkJobs(dir, stack)
     await checkNotifications(dir, stack)
     await checkUploads(dir, stack)
+    await checkPayments(dir, stack)
     return `${stack}: ${plan.filesToCreate.length} files, compiles${stack === 'prisma' ? ', all login and chat flows work' : ''}`
   } catch (err) {
     process.exitCode = 1

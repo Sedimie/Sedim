@@ -119,6 +119,16 @@ describe('buildPlan', () => {
     expect(paths).toContain('src/app/api/auth/[...all]/route.ts')
   })
 
+  it('an exact line goes to its own anchor, or is left to the user', async () => {
+    const file = 'src/app.ts'
+    const ctx = makeCtx({ projectRoot: fix('express-prisma-ts'), framework: { value: 'express', confidence: 'high', evidence: [] } })
+    ctx.codeArchitecture.injectionAnchors = { route: { file, anchorText: "app.use('/auth', authRouter)", position: 'after', description: '' } }
+    const plan = (anchor: string) =>
+      buildPlan(ctx, makePlanConfig({ injections: [{ type: 'route', target: () => file, variants: { express: { payload: 'mount()', anchor, position: 'after', exact: true } } }] }), [])
+    expect((await plan('express()')).injectionActions).toMatchObject([{ anchor: 'express()', payload: 'mount()' }])
+    expect(await plan('fastify()')).toMatchObject({ injectionActions: [], manualSteps: ['mount()'] })
+  })
+
   it('resolves injection variant for nextjs framework', async () => {
     const ctx = makeCtx()
     const plan = await buildPlan(ctx, makePlanConfig(), [])

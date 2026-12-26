@@ -184,6 +184,8 @@ export interface AuthConfig {
   email?: EmailTransportConfig
   /** From links.ts. Emails go through it, and it sends them with the settings above. */
   queueEmail?: NonNullable<EmailTransportConfig['queue']>
+  /** From links.ts. Runs before an account is deleted. If it throws, the account stays. */
+  onDelete?: (userId: string) => Promise<void>
 }
 
 export interface ResolvedAuthConfig {
@@ -197,6 +199,7 @@ export interface ResolvedAuthConfig {
   basePath: string
   /** APP_URL env var, without a trailing slash */
   appUrl: string
+  onDelete?: (userId: string) => Promise<void>
   providerMap: Map<string, OAuthProviderConfig>
   email: EmailTransportConfig
 }

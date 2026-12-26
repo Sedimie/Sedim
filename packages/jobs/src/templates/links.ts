@@ -15,4 +15,8 @@ export const linkedJobs = {
   // removes uploads that were never finished, and what is left of removed ones
   'uploads.clean-up': { cron: '17 * * * *', run: async () => (await import('../uploads/config.js')).uploads.cleanUp() },
   // #endif
+  // #if payments
+  // asks Stripe about everybody once a day, in case one of its events was lost
+  'payments.check': { cron: '37 * * * *', run: async () => (await import('../payments/config.js')).payments.checkOld() },
+  // #endif
 }
