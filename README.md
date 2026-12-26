@@ -310,7 +310,7 @@ Module manifests live in the [`registry/`](https://github.com/Sedimie/Sedim/tree
 | `jobs` | Available: background jobs, retries and schedules ([reference](./apps/web/content/reference/jobs/api.md)) |
 | `notifications` | Available: in-app inbox, email, push and preferences ([reference](./apps/web/content/reference/notifications/api.md)) |
 | `uploads` | Available: private files, limits, in a folder or an S3 bucket ([reference](./apps/web/content/reference/uploads/api.md)) |
-| `payments` | Not released yet: subscriptions with Stripe, test mode only ([reference](./apps/web/content/reference/payments/api.md)) |
+| `payments` | Available: subscriptions with Stripe, test mode only ([reference](./apps/web/content/reference/payments/api.md)) |
 | `chat` | Available, needs `auth` ([reference](./apps/web/content/reference/chat/api.md)) |
 | `WebRTC` | On the roadmap |
 | `WalletAdapters` | On the roadmap |

@@ -28,7 +28,7 @@ Sedim/
 │   ├── notifications/ @sedim/notifications: inbox, email, push and preferences
 │   ├── uploads/       @sedim/uploads: private files, in a folder or an S3 bucket
 │   ├── payments/      @sedim/payments: subscriptions with Stripe, test mode only
-│   ├── cli/           @sedim/cli    — the Sedim CLI engine (v1.0.0)
+│   ├── cli/           @sedim/cli    — the Sedim CLI engine (v0.8.0)
 │   └── core/          @sedim/core   — shared types used by both
 ├── apps/
 │   └── playground/    — fixture apps for testing stamping

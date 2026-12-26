@@ -370,7 +370,7 @@ export type FooterLink = (typeof footerColumns)[number]['links'][number]
 
 export const terminalLines = [
   { type: 'command' as const, text: '$ npm install -g @sedim/cli' },
-  { type: 'success' as const, text: '✓ sedim@1.0.0 installed globally' },
+  { type: 'success' as const, text: '✓ sedim@0.8.0 installed globally' },
   { type: 'command' as const, text: '$ sedim init' },
   { type: 'info' as const, text: 'detector  scanning repository...' },
   { type: 'detail' as const, text: 'framework   next.js 14 · app router' },
