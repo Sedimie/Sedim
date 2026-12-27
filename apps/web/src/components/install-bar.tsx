@@ -12,7 +12,7 @@ export function InstallBar({ id, variant = 'hero' }: InstallBarProps) {
       <code className="install-bar-cmd">
         <span className="install-bar-prefix">$</span> {INSTALL_CMD}
       </code>
-      <CopyButton text={INSTALL_CMD} />
+      <CopyButton text={INSTALL_CMD} className="install-bar-copy-btn" />
     </div>
   )
 }

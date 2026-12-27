@@ -369,6 +369,11 @@ img { max-width: 100%; display: block; }
   user-select: none;
 }
 
+.install-bar .install-bar-copy-btn {
+  position: static;
+  align-self: center;
+}
+
 .install-bar-banner {
   width: 100%;
   max-width: var(--container);
