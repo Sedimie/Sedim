@@ -2,7 +2,7 @@
 
 import { useState } from 'react'
 
-export function CopyButton({ text, label = 'Copy' }: { text: string; label?: string }) {
+export function CopyButton({ text, label = 'Copy', className }: { text: string; label?: string; className?: string }) {
   const [copied, setCopied] = useState(false)
 
   async function handleCopy() {
@@ -16,7 +16,7 @@ export function CopyButton({ text, label = 'Copy' }: { text: string; label?: str
   }
 
   return (
-    <button type="button" className="copy-btn" onClick={handleCopy} aria-label={`Copy: ${text}`}>
+    <button type="button" className={`copy-btn${className ? ` ${className}` : ''}`} onClick={handleCopy} aria-label={`Copy: ${text}`}>
       {copied ? 'Copied' : label}
     </button>
   )
